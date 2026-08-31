@@ -534,6 +534,15 @@ type RegistryRow = {
     version: number;
     summary: string;
     learningGoals: Prisma.JsonValue;
+    requiredTeachingRuleIds: Prisma.JsonValue | null;
+    requiredMimicIds: Prisma.JsonValue | null;
+    requiredPitfalls: Prisma.JsonValue | null;
+    keyInvestigations: Prisma.JsonValue | null;
+    managementAnchors: Prisma.JsonValue | null;
+    difficultyGuidance: Prisma.JsonValue | null;
+    caseGenerationGuidance: Prisma.JsonValue | null;
+    educationGuidance: Prisma.JsonValue | null;
+    graphGuidance: Prisma.JsonValue | null;
     updatedAt: Date;
   } | null;
   cases: CaseRow[];
@@ -1551,6 +1560,15 @@ export class DiagnosisEditorialWorkspaceService {
             version: true,
             summary: true,
             learningGoals: true,
+            requiredTeachingRuleIds: true,
+            requiredMimicIds: true,
+            requiredPitfalls: true,
+            keyInvestigations: true,
+            managementAnchors: true,
+            difficultyGuidance: true,
+            caseGenerationGuidance: true,
+            educationGuidance: true,
+            graphGuidance: true,
             updatedAt: true,
           },
         },
@@ -5391,6 +5409,16 @@ export class DiagnosisEditorialWorkspaceService {
       status: string;
       version: number;
       summary: string;
+      learningGoals?: Prisma.JsonValue | null;
+      requiredTeachingRuleIds?: Prisma.JsonValue | null;
+      requiredMimicIds?: Prisma.JsonValue | null;
+      requiredPitfalls?: Prisma.JsonValue | null;
+      keyInvestigations?: Prisma.JsonValue | null;
+      managementAnchors?: Prisma.JsonValue | null;
+      difficultyGuidance?: Prisma.JsonValue | null;
+      caseGenerationGuidance?: Prisma.JsonValue | null;
+      educationGuidance?: Prisma.JsonValue | null;
+      graphGuidance?: Prisma.JsonValue | null;
       updatedAt: Date | string;
     } | null,
   ) {
@@ -5400,6 +5428,16 @@ export class DiagnosisEditorialWorkspaceService {
       activeForGeneration:
         brief?.status === 'APPROVED' || brief?.status === 'ACTIVE',
       summary: brief?.summary ?? null,
+      learningGoals: brief?.learningGoals ?? [],
+      requiredTeachingRuleIds: brief?.requiredTeachingRuleIds ?? [],
+      requiredMimicIds: brief?.requiredMimicIds ?? [],
+      requiredPitfalls: brief?.requiredPitfalls ?? [],
+      keyInvestigations: brief?.keyInvestigations ?? [],
+      managementAnchors: brief?.managementAnchors ?? [],
+      difficultyGuidance: brief?.difficultyGuidance ?? [],
+      caseGenerationGuidance: brief?.caseGenerationGuidance ?? [],
+      educationGuidance: brief?.educationGuidance ?? [],
+      graphGuidance: brief?.graphGuidance ?? [],
       updatedAt: brief ? this.toIso(brief.updatedAt) : null,
     };
   }

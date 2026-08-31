@@ -1,4 +1,5 @@
 import { CurriculumCoverageBoard } from '../boards/CurriculumCoverageBoard.tsx';
+import { EditorialBriefBoard } from '../boards/EditorialBriefBoard.tsx';
 import { TeachingRulesBoard } from '../boards/TeachingRulesBoard.tsx';
 import { BoardVerdict, toneToBadge } from '../components/BoardVerdict.tsx';
 import type { WorkspaceWorkflowComponentProps } from '../WorkspaceWorkflowRegistry.ts';
@@ -15,7 +16,9 @@ export function TeachingWorkflow({
 }: WorkspaceWorkflowComponentProps) {
   const workflow = viewModel.teaching;
   const activeBoard =
-    activeBoardId === 'teachingRules' ? 'teachingRules' : 'curriculumCoverage';
+    activeBoardId === 'teachingRules' || activeBoardId === 'curriculumCoverage'
+      ? activeBoardId
+      : 'editorialBrief';
 
   return (
     <div className="space-y-4">
@@ -36,7 +39,14 @@ export function TeachingWorkflow({
         }
       />
 
-      {activeBoard === 'teachingRules' ? (
+      {activeBoard === 'editorialBrief' ? (
+        <EditorialBriefBoard
+          board={workflow.editorialBrief}
+          actionAccess={actionAccess}
+          pendingAction={pendingAction}
+          onRunAction={onRunAction}
+        />
+      ) : activeBoard === 'teachingRules' ? (
         <TeachingRulesBoard
           board={workflow.teachingRules}
           actionAccess={actionAccess}

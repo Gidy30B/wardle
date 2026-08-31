@@ -2459,6 +2459,16 @@ export type DiagnosisEditorialWorkspace = {
     version: number | null;
     activeForGeneration: boolean;
     summary: string | null;
+    learningGoals?: JsonValue | null;
+    requiredTeachingRuleIds?: JsonValue | null;
+    requiredMimicIds?: JsonValue | null;
+    requiredPitfalls?: JsonValue | null;
+    keyInvestigations?: JsonValue | null;
+    managementAnchors?: JsonValue | null;
+    difficultyGuidance?: JsonValue | null;
+    caseGenerationGuidance?: JsonValue | null;
+    educationGuidance?: JsonValue | null;
+    graphGuidance?: JsonValue | null;
     updatedAt: string | null;
   };
   education: {

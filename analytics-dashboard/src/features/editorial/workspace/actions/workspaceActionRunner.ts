@@ -6,6 +6,7 @@ import {
   runEducationPublicationAction,
   runEducationRevisionAction,
 } from './educationGovernanceActions.ts';
+import { runEditorialBriefAction } from './editorialBriefActions.ts';
 import { runEducationAction } from './educationActions.ts';
 import { runEvidenceAction } from './evidenceActions.ts';
 import {
@@ -30,6 +31,7 @@ import type {
 } from './workspaceActionTypes.ts';
 
 export const DEFAULT_WORKSPACE_ACTION_EXECUTORS: WorkspaceActionExecutorMap = {
+  editorialBrief: runEditorialBriefAction,
   caseAnnotation: runCaseAnnotationAction,
   caseDraft: runCaseDraftAction,
   caseRevision: runCaseRevisionAction,

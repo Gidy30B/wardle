@@ -22,6 +22,7 @@ export type KnowledgeReviewItemKind =
   | 'workspace_blocker'
   | 'workspace_warning'
   | 'coverage_gap'
+  | 'editorial_brief'
   | 'unsupported_claim'
   | 'graph_candidate'
   | 'teaching_relationship'
@@ -54,6 +55,7 @@ export type KnowledgeReviewItem = {
     | 'publish';
   targetBoard?:
     | 'diagnosisHealth'
+    | 'editorialBrief'
     | 'curriculumCoverage'
     | 'teachingRules'
     | 'diagnosticReasoning'

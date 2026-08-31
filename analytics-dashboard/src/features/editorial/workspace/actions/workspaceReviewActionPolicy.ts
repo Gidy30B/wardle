@@ -12,6 +12,7 @@ import type {
 export type SafeReviewSubject = {
   kind:
     | 'teachingRule'
+    | 'editorialBrief'
     | 'evidenceRelationship'
     | 'reasoningPath'
     | 'clueRevision'
@@ -58,6 +59,10 @@ const WORKFLOW_SAFE_ACTIONS = new Set<WorkspaceActionId>([
   'teachingRule.approve',
   'teachingRule.reject',
   'teachingRule.requestChanges',
+  'editorialBrief.generate',
+  'editorialBrief.reviewApprove',
+  'editorialBrief.reviewReject',
+  'editorialBrief.requestChanges',
   'evidence.approveRelationship',
   'evidence.rejectRelationship',
   'reasoningPath.approve',
@@ -154,6 +159,8 @@ export function getReviewActionSubject(
   switch (item.kind) {
     case 'teaching_rule':
       return { kind: 'teachingRule', ...common };
+    case 'editorial_brief':
+      return { kind: 'editorialBrief', ...common };
     case 'evidence_relationship':
       return { kind: 'evidenceRelationship', ...common };
     case 'reasoning_path':
@@ -189,6 +196,16 @@ export function getReviewActionPayload(
   source?: { raw?: unknown },
 ): WorkspaceActionPayload {
   if (actionId.startsWith('teachingRule.')) return { ruleId: sourceId };
+  if (actionId === 'editorialBrief.reviewApprove') {
+    return { action: 'approve', note: 'Workspace Editorial Brief approval.' };
+  }
+  if (actionId === 'editorialBrief.reviewReject') {
+    return { action: 'deprecate', note: 'Workspace Editorial Brief rejection.' };
+  }
+  if (actionId === 'editorialBrief.requestChanges') {
+    return { action: 'needs_review', note: 'Workspace Editorial Brief changes requested.' };
+  }
+  if (actionId === 'editorialBrief.generate') return {};
   if (actionId.startsWith('evidence.')) return { relationshipId: sourceId };
   if (actionId.startsWith('reasoningPath.')) {
     return { reasoningPathId: sourceId };
@@ -310,6 +327,19 @@ function applicableActions(subject: SafeReviewSubject): WorkspaceActionId[] {
     if (subject.status === 'ACCEPTED') return ['caseDraft.apply'];
   }
 
+  if (subject.kind === 'editorialBrief') {
+    if (subject.status === 'DRAFT' || subject.status === 'NEEDS_REVIEW') {
+      return [
+        'editorialBrief.reviewApprove',
+        'editorialBrief.requestChanges',
+        'editorialBrief.reviewReject',
+      ];
+    }
+    if (subject.status === 'APPROVED') {
+      return ['editorialBrief.reviewApprove', 'editorialBrief.reviewReject'];
+    }
+  }
+
   if (subject.kind === 'educationCandidate') {
     if (subject.status === 'PENDING_REVIEW') {
       return [
@@ -359,7 +389,9 @@ function applicableActions(subject: SafeReviewSubject): WorkspaceActionId[] {
   }
 
   if (subject.kind === 'generation') {
-    return ['teachingRule.generateCandidates'];
+    return subject.status === 'editorialBrief'
+      ? ['editorialBrief.generate']
+      : ['teachingRule.generateCandidates'];
   }
   if (subject.kind === 'lifecycle') {
     return ['publication.performLifecycleAction'];

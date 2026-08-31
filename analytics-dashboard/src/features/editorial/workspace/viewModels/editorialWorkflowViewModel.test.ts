@@ -25,7 +25,10 @@ describe('buildEditorialWorkflowViewModel', () => {
     ]);
     assert.equal(viewModel.reviewQueue.question, 'Editorial review queue');
     assert.equal(viewModel.overview.boards[0]?.id, 'diagnosisHealth');
-    assert.equal(viewModel.teaching.boards.length, 2);
+    assert.deepEqual(
+      viewModel.teaching.boards.map((board) => board.id),
+      ['editorialBrief', 'teachingRules', 'curriculumCoverage'],
+    );
     assert.equal(viewModel.reasoning.boards.length, 4);
     assert.equal(viewModel.reasoning.boards[0]?.id, 'diagnosticReasoning');
     assert.deepEqual(
@@ -492,6 +495,173 @@ describe('buildEditorialWorkflowViewModel', () => {
       viewModel.teaching.teachingRules.activeRules[0]
         ?.supportsDiagnosticDiscrimination,
       true,
+    );
+  });
+
+  it('exposes missing Editorial Brief as the first Teaching board with generation action', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            missing: ['Editorial Brief missing'],
+            summary: 'Editorial Brief missing.',
+            nextAction: 'Generate Editorial Brief',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-editorial-brief',
+            label: 'Generate Editorial Brief',
+            targetTab: 'editorial-brief',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(viewModel.teaching.boards[0]?.id, 'editorialBrief');
+    assert.equal(viewModel.teaching.editorialBrief.exists, false);
+    assert.equal(
+      viewModel.teaching.editorialBrief.generationAction?.actionId,
+      'editorialBrief.generate',
+    );
+    assert.equal(viewModel.teaching.editorialBrief.generationAction?.enabled, true);
+    assert.deepEqual(viewModel.teaching.editorialBrief.scaffoldReadiness.missing, [
+      'Editorial Brief missing',
+    ]);
+  });
+
+  it('queues NEEDS_REVIEW Editorial Brief and blocks Teaching Rule generation with exact reason', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'NEEDS_REVIEW',
+          version: 2,
+          summary: 'Teach abrupt thunderclap onset and migraine mimic separation.',
+          learningGoals: ['Separate SAH from migraine.'],
+          requiredMimicIds: ['migraine'],
+          requiredPitfalls: ['Do not anchor on benign headache.'],
+          caseGenerationGuidance: ['Keep migraine plausible until late clues.'],
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            blockers: ['Editorial Brief not approved'],
+            summary: 'Editorial Brief must be approved before Teaching Rule generation.',
+            nextAction: 'Review Editorial Brief',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-teaching-rule-candidates',
+            label: 'Generate teaching rule candidates',
+            targetTab: 'teaching-rules',
+            enabled: false,
+            disabledReason: 'Editorial Brief must be approved first.',
+          },
+        ],
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.needsReview, true);
+    assert.deepEqual(viewModel.teaching.editorialBrief.reviewActions, [
+      'editorialBrief.reviewApprove',
+      'editorialBrief.requestChanges',
+      'editorialBrief.reviewReject',
+    ]);
+    assert.equal(
+      viewModel.teaching.teachingRules.generationAction?.enabled,
+      false,
+    );
+    assert.match(
+      viewModel.teaching.teachingRules.generationBlockedReason ?? '',
+      /approved before Teaching Rule generation/,
+    );
+    assert.ok(
+      viewModel.reviewQueue.items.some(
+        (item) =>
+          item.kind === 'editorial_brief' &&
+          item.targetWorkflow === 'teaching' &&
+          item.targetBoard === 'editorialBrief',
+      ),
+    );
+  });
+
+  it('represents active Editorial Brief and backend-enabled Teaching Rule generation', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+          summary: 'Use thunderclap onset and meningismus as anchors.',
+          educationGuidance: ['Explain why normal early CT may not end workup.'],
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            missing: ['Insufficient approved Teaching Rules'],
+            summary: 'Editorial Brief active; approved Teaching Rules are insufficient.',
+            nextAction: 'Generate Teaching Rule Candidates',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-teaching-rule-candidates',
+            label: 'Generate teaching rule candidates',
+            targetTab: 'teaching-rules',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.activeForGeneration, true);
+    assert.equal(viewModel.teaching.editorialBrief.tone, 'success');
+    assert.equal(viewModel.teaching.teachingRules.generationAction?.enabled, true);
+    assert.equal(viewModel.teaching.teachingRules.generationBlockedReason, null);
+  });
+
+  it('surfaces SCAFFOLD_READY from backend readiness without inventing readiness', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 4,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: true,
+            stage: 'SCAFFOLD_READY',
+            summary: 'Scaffold is ready for downstream generation.',
+            nextAction: null,
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 2,
+            active: 2,
+            approved: 0,
+            candidates: 0,
+            needsReview: 0,
+            critical: 2,
+          },
+          items: [teachingRule('ACTIVE'), teachingRule('ACTIVE')],
+        },
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.scaffoldReadiness.ready, true);
+    assert.equal(
+      viewModel.teaching.editorialBrief.scaffoldReadiness.status,
+      'SCAFFOLD_READY',
     );
   });
 
@@ -1121,6 +1291,82 @@ function baseWorkspace(
     availableActions: [],
     ...overrides,
   } as DiagnosisEditorialWorkspace;
+}
+
+function editorialBrief(
+  overrides: Partial<DiagnosisEditorialWorkspace['editorialBrief']> = {},
+): DiagnosisEditorialWorkspace['editorialBrief'] {
+  return {
+    status: 'APPROVED',
+    version: 1,
+    activeForGeneration: false,
+    summary: 'Brief summary.',
+    learningGoals: [],
+    requiredTeachingRuleIds: [],
+    requiredMimicIds: [],
+    requiredPitfalls: [],
+    keyInvestigations: [],
+    managementAnchors: [],
+    difficultyGuidance: [],
+    caseGenerationGuidance: [],
+    educationGuidance: [],
+    graphGuidance: [],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+type ScaffoldReadinessFixture =
+  Partial<Omit<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>, 'metadata' | 'bootstrap' | 'scaffold' | 'educationGeneration' | 'caseGeneration'>> & {
+    metadata?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['metadata']>;
+    bootstrap?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['bootstrap']>;
+    scaffold?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['scaffold']>;
+    educationGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['educationGeneration']>;
+    caseGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['caseGeneration']>;
+  };
+
+function scaffoldReadiness(
+  overrides: ScaffoldReadinessFixture = {},
+): NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']> {
+  const evaluation = {
+    stage: 'SCAFFOLD_IN_REVIEW' as const,
+    ready: false,
+    blockers: [],
+    warnings: [],
+    missing: [],
+    nextAction: null,
+    summary: 'Not ready.',
+  };
+
+  return {
+    diagnosisRegistryId: overrides.diagnosisRegistryId ?? 'dx-1',
+    metadata: {
+      ...evaluation,
+      stage: 'METADATA_READY',
+      ready: true,
+      summary: 'Metadata ready.',
+      ...overrides.metadata,
+    },
+    bootstrap: {
+      ...evaluation,
+      stage: 'BOOTSTRAP_READY',
+      ready: true,
+      summary: 'Bootstrap ready.',
+      ...overrides.bootstrap,
+    },
+    scaffold: {
+      ...evaluation,
+      ...overrides.scaffold,
+    },
+    educationGeneration: {
+      ...evaluation,
+      ...overrides.educationGeneration,
+    },
+    caseGeneration: {
+      ...evaluation,
+      ...overrides.caseGeneration,
+    },
+  };
 }
 
 function contentWorkspace(

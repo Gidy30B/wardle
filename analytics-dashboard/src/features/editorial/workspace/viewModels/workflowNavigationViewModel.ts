@@ -9,6 +9,7 @@ export type WorkspaceWorkflowId =
 
 export type WorkspaceBoardId =
   | 'diagnosisHealth'
+  | 'editorialBrief'
   | 'curriculumCoverage'
   | 'teachingRules'
   | 'diagnosticReasoning'
@@ -68,7 +69,7 @@ export const WORKSPACE_WORKFLOW_NAV_ITEMS: WorkspaceWorkflowNavItem[] = [
     id: 'teaching',
     label: 'Teaching Objectives',
     question: 'Teaching objective coverage',
-    boardIds: ['curriculumCoverage', 'teachingRules'],
+    boardIds: ['editorialBrief', 'teachingRules', 'curriculumCoverage'],
   },
   {
     id: 'reasoning',
@@ -112,6 +113,7 @@ const WORKFLOW_IDS = new Set<WorkspaceWorkflowId>(
 
 const BOARD_TO_WORKFLOW: Record<WorkspaceBoardId, WorkspaceWorkflowId> = {
   diagnosisHealth: 'overview',
+  editorialBrief: 'teaching',
   curriculumCoverage: 'teaching',
   teachingRules: 'teaching',
   diagnosticReasoning: 'reasoning',
@@ -136,7 +138,7 @@ const LEGACY_TAB_TARGETS: Record<
   overview: { workflowId: 'overview', boardId: 'diagnosisHealth' },
   'editorial-brief': {
     workflowId: 'teaching',
-    boardId: 'curriculumCoverage',
+    boardId: 'editorialBrief',
   },
   'teaching-rules': { workflowId: 'teaching', boardId: 'teachingRules' },
   graph: { workflowId: 'reasoning', boardId: 'differentials' },

@@ -41,6 +41,7 @@ describe('workflowNavigationViewModel', () => {
   });
 
   it('falls back to the workflow default board when the board belongs elsewhere', () => {
+    assert.equal(resolveBoardId(null, 'teaching'), 'editorialBrief');
     assert.equal(resolveBoardId('education', 'reasoning'), 'diagnosticReasoning');
     assert.equal(resolveBoardId('education', 'cases'), 'diagnosticCases');
     assert.equal(resolveBoardId('publicationReadiness', 'publish'), 'publicationReadiness');
@@ -54,6 +55,11 @@ describe('workflowNavigationViewModel', () => {
       'differentials',
     );
     assert.equal(
+      buildWorkflowNavigationViewModel({ legacyTabParam: 'editorial-brief' })
+        .activeBoardId,
+      'editorialBrief',
+    );
+    assert.equal(
       buildWorkflowNavigationViewModel({ legacyTabParam: 'integrity' })
         .activeBoardId,
       'publicationReadiness',
@@ -61,6 +67,7 @@ describe('workflowNavigationViewModel', () => {
   });
 
   it('knows which workflow owns each board', () => {
+    assert.equal(getWorkflowForBoard('editorialBrief'), 'teaching');
     assert.equal(getWorkflowForBoard('diagnosticReasoning'), 'reasoning');
     assert.equal(getWorkflowForBoard('curriculumCoverage'), 'teaching');
     assert.equal(getWorkflowForBoard('clueProgression'), 'cases');

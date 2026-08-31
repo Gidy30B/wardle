@@ -34,6 +34,42 @@ test('teaching rule candidates expose approve, reject, and request changes', () 
   );
 });
 
+test('Editorial Brief review is senior-gated while generation remains editorial-gated', () => {
+  const nonSenior = {
+    canAccessEditorial: true,
+    canPublishEditorial: false,
+  };
+
+  assert.deepEqual(
+    getReviewItemActions({
+      kind: 'editorialBrief',
+      sourceId: 'dx-1',
+      status: 'NEEDS_REVIEW',
+    }),
+    [
+      'editorialBrief.reviewApprove',
+      'editorialBrief.requestChanges',
+      'editorialBrief.reviewReject',
+    ],
+  );
+  assert.deepEqual(getReviewActionPayload('editorialBrief.reviewApprove', 'dx-1'), {
+    action: 'approve',
+    note: 'Workspace Editorial Brief approval.',
+  });
+  assert.equal(canRunWorkspaceAction('editorialBrief.generate', nonSenior), true);
+  assert.equal(
+    classifyReviewItemActions(
+      {
+        kind: 'editorialBrief',
+        sourceId: 'dx-1',
+        status: 'NEEDS_REVIEW',
+      },
+      nonSenior,
+    )[0]?.state,
+    'blockedByPermission',
+  );
+});
+
 test('evidence candidates expose approve and reject', () => {
   assert.deepEqual(
     getReviewItemActions({

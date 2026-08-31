@@ -10,6 +10,50 @@ export const WORKSPACE_ACTION_REGISTRY: Record<
   WorkspaceActionId,
   WorkspaceActionDescriptor
 > = {
+  'editorialBrief.generate': descriptor({
+    id: 'editorialBrief.generate',
+    domain: 'editorialBrief',
+    intent: 'generate',
+    label: 'Generate Editorial Brief',
+    description: 'Generate a diagnosis Editorial Brief draft for human review.',
+    requiredAccess: 'editorial',
+    successMessage: 'Editorial Brief draft generated.',
+    failureMessage: 'Unable to generate Editorial Brief.',
+    sourceWorkflows: ['teaching'],
+  }),
+  'editorialBrief.reviewApprove': descriptor({
+    id: 'editorialBrief.reviewApprove',
+    domain: 'editorialBrief',
+    intent: 'approve',
+    label: 'Approve Editorial Brief',
+    description: 'Approve the diagnosis Editorial Brief for scaffold use.',
+    requiredAccess: 'seniorEditorial',
+    successMessage: 'Editorial Brief approved.',
+    failureMessage: 'Unable to approve Editorial Brief.',
+    sourceWorkflows: ['teaching', 'reviewQueue'],
+  }),
+  'editorialBrief.reviewReject': descriptor({
+    id: 'editorialBrief.reviewReject',
+    domain: 'editorialBrief',
+    intent: 'reject',
+    label: 'Deprecate Editorial Brief',
+    description: 'Reject the current Editorial Brief from scaffold use.',
+    requiredAccess: 'seniorEditorial',
+    successMessage: 'Editorial Brief deprecated.',
+    failureMessage: 'Unable to reject Editorial Brief.',
+    sourceWorkflows: ['teaching', 'reviewQueue'],
+  }),
+  'editorialBrief.requestChanges': descriptor({
+    id: 'editorialBrief.requestChanges',
+    domain: 'editorialBrief',
+    intent: 'requestChanges',
+    label: 'Request Editorial Brief changes',
+    description: 'Return the Editorial Brief to review state for changes.',
+    requiredAccess: 'seniorEditorial',
+    successMessage: 'Editorial Brief marked for review.',
+    failureMessage: 'Unable to request Editorial Brief changes.',
+    sourceWorkflows: ['teaching', 'reviewQueue'],
+  }),
   'teachingRule.approve': descriptor({
     id: 'teachingRule.approve',
     domain: 'teachingRule',
@@ -551,6 +595,7 @@ export const WORKSPACE_ACTION_REGISTRY: Record<
 };
 
 export const WORKSPACE_ACTION_DOMAINS: WorkspaceActionDomain[] = [
+  'editorialBrief',
   'teachingRule',
   'evidence',
   'reasoningPath',

@@ -2,6 +2,7 @@ import type {
   DiagnosisEditorialWorkspace,
   DiagnosisEducationCandidate,
   DiagnosisTeachingRule,
+  JsonValue,
   WorkspaceClinicalCaseDraft,
   WorkspaceCoverageGap,
   WorkspaceCoverageMatrixRow,
@@ -206,9 +207,50 @@ export type TeachingRulesBoardViewModel = WorkflowBoardSummary & {
   activeRules: TeachingRuleCardViewModel[];
   candidateRules: TeachingRuleCardViewModel[];
   weakRules: TeachingRuleCardViewModel[];
+  generationAction: WorkspaceScaffoldActionViewModel | null;
+  generationBlockedReason: string | null;
+};
+
+export type WorkspaceScaffoldActionViewModel = {
+  actionId: 'editorialBrief.generate' | 'teachingRule.generateCandidates';
+  label: string;
+  enabled: boolean;
+  disabledReason: string | null;
+};
+
+export type EditorialBriefBoardViewModel = WorkflowBoardSummary & {
+  exists: boolean;
+  status: string | null;
+  version: number | null;
+  activeForGeneration: boolean;
+  needsReview: boolean;
+  summary: string | null;
+  updatedAt: string | null;
+  learningGoals: string[];
+  requiredMimics: string[];
+  requiredPitfalls: string[];
+  keyInvestigations: string[];
+  managementAnchors: string[];
+  educationGuidance: string[];
+  caseGenerationGuidance: string[];
+  graphGuidance: string[];
+  scaffoldReadiness: {
+    status: string;
+    ready: boolean;
+    summary: string;
+    blockers: string[];
+    warnings: string[];
+    missing: string[];
+    nextAction: string | null;
+  };
+  generationAction: WorkspaceScaffoldActionViewModel | null;
+  reviewActions: Array<
+    'editorialBrief.reviewApprove' | 'editorialBrief.requestChanges' | 'editorialBrief.reviewReject'
+  >;
 };
 
 export type TeachingWorkflowViewModel = WorkflowSectionViewModel & {
+  editorialBrief: EditorialBriefBoardViewModel;
   curriculumCoverage: CurriculumCoverageBoardViewModel;
   teachingRules: TeachingRulesBoardViewModel;
 };
@@ -372,6 +414,7 @@ export function buildEditorialWorkflowViewModel(
     knowledge,
     diagnosticReasoning,
   );
+  const editorialBriefBoard = buildEditorialBriefBoard(workspace);
   const teachingRulesBoard = buildTeachingRulesBoard(
     workspace,
     diagnosticReasoning,
@@ -459,15 +502,16 @@ export function buildEditorialWorkflowViewModel(
     id: 'teaching',
     label: 'Teaching Objectives',
     question: 'Teaching objective coverage',
-    verdict: buildTeachingVerdict(curriculumCoverageBoard, teachingRulesBoard),
-    detail: `${workspace.teachingRules.summary.active} active rule(s), ${workspace.teachingRules.summary.needsReview} needing review.`,
-    tone: curriculumCoverageBoard.tone === 'danger' || teachingRulesBoard.tone === 'danger'
+    verdict: buildTeachingVerdict(editorialBriefBoard, curriculumCoverageBoard, teachingRulesBoard),
+    detail: `Brief ${editorialBriefBoard.status ?? 'missing'}, ${workspace.teachingRules.summary.active} active rule(s), ${workspace.teachingRules.summary.needsReview} needing review.`,
+    tone: editorialBriefBoard.tone === 'danger' || curriculumCoverageBoard.tone === 'danger' || teachingRulesBoard.tone === 'danger'
       ? 'danger'
-      : curriculumCoverageBoard.tone === 'warning' || teachingRulesBoard.tone === 'warning'
+      : editorialBriefBoard.tone === 'warning' || curriculumCoverageBoard.tone === 'warning' || teachingRulesBoard.tone === 'warning'
         ? 'warning'
         : 'success',
     reviewItems: reviewItemsForWorkflow(knowledge.reviewItems, 'teaching'),
-    boards: [curriculumCoverageBoard, teachingRulesBoard],
+    boards: [editorialBriefBoard, teachingRulesBoard, curriculumCoverageBoard],
+    editorialBrief: editorialBriefBoard,
     curriculumCoverage: curriculumCoverageBoard,
     teachingRules: teachingRulesBoard,
   } satisfies TeachingWorkflowViewModel);
@@ -725,6 +769,80 @@ function mapCoverageGap(
   };
 }
 
+function buildEditorialBriefBoard(
+  workspace: DiagnosisEditorialWorkspace,
+): EditorialBriefBoardViewModel {
+  const brief = workspace.editorialBrief;
+  const scaffold = workspace.scaffoldReadiness?.scaffold;
+  const exists = Boolean(brief.version);
+  const needsReview = ['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '');
+  const blockers = scaffold?.blockers ?? [];
+  const warnings = scaffold?.warnings ?? [];
+  const missing = scaffold?.missing ?? [];
+  const tone: WorkflowTone = !exists
+    ? 'warning'
+    : needsReview || blockers.length
+      ? 'warning'
+      : brief.activeForGeneration
+        ? 'success'
+        : 'danger';
+
+  return {
+    id: 'editorialBrief',
+    label: 'Editorial Brief',
+    question: 'Diagnosis scaffold intent',
+    verdict: !exists
+      ? 'Editorial Brief not created.'
+      : needsReview
+        ? 'Brief generated - review required.'
+        : brief.activeForGeneration
+          ? 'Editorial Brief active.'
+          : `Editorial Brief ${brief.status ?? 'inactive'}.`,
+    tone,
+    itemCount: exists ? 1 : 0,
+    exists,
+    status: brief.status,
+    version: brief.version,
+    activeForGeneration: brief.activeForGeneration,
+    needsReview,
+    summary: brief.summary,
+    updatedAt: brief.updatedAt,
+    learningGoals: jsonList(brief.learningGoals),
+    requiredMimics: jsonList(brief.requiredMimicIds),
+    requiredPitfalls: jsonList(brief.requiredPitfalls),
+    keyInvestigations: jsonList(brief.keyInvestigations),
+    managementAnchors: jsonList(brief.managementAnchors),
+    educationGuidance: jsonList(brief.educationGuidance),
+    caseGenerationGuidance: jsonList(brief.caseGenerationGuidance),
+    graphGuidance: jsonList(brief.graphGuidance),
+    scaffoldReadiness: {
+      status: scaffold?.stage ?? 'SCAFFOLD_IN_REVIEW',
+      ready: scaffold?.ready ?? false,
+      summary:
+        scaffold?.summary ??
+        (exists
+          ? 'Scaffold readiness has not been projected.'
+          : 'Editorial Brief is missing.'),
+      blockers,
+      warnings,
+      missing,
+      nextAction: scaffold?.nextAction ?? null,
+    },
+    generationAction: actionFromWorkspace(
+      workspace,
+      'generate-editorial-brief',
+      'editorialBrief.generate',
+    ),
+    reviewActions: needsReview
+      ? [
+          'editorialBrief.reviewApprove',
+          'editorialBrief.requestChanges',
+          'editorialBrief.reviewReject',
+        ]
+      : [],
+  };
+}
+
 function buildTeachingRulesBoard(
   workspace: DiagnosisEditorialWorkspace,
   diagnosticReasoning: DiagnosticReasoningViewModel,
@@ -757,6 +875,17 @@ function buildTeachingRulesBoard(
     activeRules,
     candidateRules,
     weakRules,
+    generationAction: actionFromWorkspace(
+      workspace,
+      'generate-teaching-rule-candidates',
+      'teachingRule.generateCandidates',
+    ),
+    generationBlockedReason:
+      workspace.scaffoldReadiness?.scaffold.ready === false &&
+      workspace.scaffoldReadiness.scaffold.nextAction !==
+        'Generate Teaching Rule Candidates'
+        ? workspace.scaffoldReadiness.scaffold.summary
+        : null,
   };
 }
 
@@ -906,9 +1035,18 @@ function buildReasoningPathsBoard(
 }
 
 function buildTeachingVerdict(
+  editorialBrief: EditorialBriefBoardViewModel,
   curriculumCoverage: CurriculumCoverageBoardViewModel,
   teachingRules: TeachingRulesBoardViewModel,
 ): string {
+  if (!editorialBrief.exists) {
+    return 'Teaching scaffold is blocked until an Editorial Brief is generated.';
+  }
+
+  if (!editorialBrief.activeForGeneration) {
+    return 'Teaching scaffold is blocked until the Editorial Brief is reviewed.';
+  }
+
   if (curriculumCoverage.tone === 'danger' || teachingRules.tone === 'danger') {
     return 'Teaching is blocked by coverage or rule logic gaps.';
   }
@@ -1247,9 +1385,51 @@ function buildReviewQueueItems(
     })),
     ...clinicalCaseDrafts.flatMap(mapClinicalCaseDraftQueueItem),
     ...educationCandidates.flatMap(mapEducationCandidateQueueItem),
+    ...mapEditorialBriefQueueItems(workspace),
     ...mapEducationGovernanceQueueItems(workspace),
     ...reasoningReviewItems,
   ]);
+}
+
+function mapEditorialBriefQueueItems(
+  workspace: DiagnosisEditorialWorkspace | undefined,
+): ReviewQueueItemViewModel[] {
+  const brief = workspace?.editorialBrief;
+  if (!workspace || !brief?.version) {
+    return [];
+  }
+
+  if (!['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '')) {
+    return [];
+  }
+
+  return [
+    {
+      id: `editorial-brief-review:${workspace.diagnosis.id}:${brief.version}`,
+      kind: 'editorial_brief',
+      severity: 'warning',
+      title: 'Review Editorial Brief',
+      detail:
+        brief.summary ??
+        'The Editorial Brief exists but must be reviewed before scaffold use.',
+      targetWorkflow: 'teaching',
+      targetBoard: 'editorialBrief',
+      sourceId: workspace.diagnosis.id,
+      reviewStatus: brief.status,
+      raw: {
+        diagnosisRegistryId: workspace.diagnosis.id,
+        version: brief.version,
+      },
+      groupId: 'drafts',
+      editorialReason:
+        'The diagnosis scaffold cannot drive Teaching Rule generation until the Editorial Brief is approved or active.',
+      metadata: [
+        `Diagnosis: ${workspace.diagnosis.id}`,
+        `Version: v${brief.version}`,
+        `Status: ${brief.status}`,
+      ],
+    },
+  ];
 }
 
 function mapEducationGovernanceQueueItems(
@@ -1973,6 +2153,45 @@ function reviewItemsForWorkflow(
   workflowId: WorkspaceWorkflowId,
 ): KnowledgeReviewItem[] {
   return reviewItems.filter((item) => item.targetWorkflow === workflowId);
+}
+
+function actionFromWorkspace(
+  workspace: DiagnosisEditorialWorkspace,
+  backendActionId: string,
+  actionId: WorkspaceScaffoldActionViewModel['actionId'],
+): WorkspaceScaffoldActionViewModel | null {
+  const action = workspace.availableActions.find(
+    (item) => item.id === backendActionId,
+  );
+  if (!action) return null;
+
+  return {
+    actionId,
+    label: action.label,
+    enabled: action.enabled,
+    disabledReason: action.disabledReason,
+  };
+}
+
+function jsonList(value: JsonValue | null | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, JsonValue>;
+        return firstString(record.title, record.label, record.content, record.name);
+      }
+      return null;
+    })
+    .filter((item): item is string => Boolean(item?.trim()));
+}
+
+function firstString(...values: Array<JsonValue | undefined>) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
 }
 
 function warningCount(items: KnowledgeReviewItem[]): number {

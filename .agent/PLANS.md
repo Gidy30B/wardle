@@ -334,40 +334,158 @@ migration is planned, rollback does not require data repair.
 
 - Initial deterministic concept matching will be intentionally bounded and not a
   full medical ontology.
-- Current section regeneration already created candidates and did not directly
-  mutate Education; the UAT defect was contract drift between structured fields
-  and quality recognition.
-- Recent local Cerebral Palsy section candidates showed generated
-  Investigations using phrases like "helps exclude" and "characterizes", and
-  Exam Pearls using "reflecting"; these were clinically meaningful but missed
-  by narrow validator patterns.
-- Candidate validation runs scored the merged Education artifact, so unrelated
-  weak sections could appear in a section candidate's validation packet; this
-  package preserved that behavior and fixed only semantic recognition.
-- `ReasoningDraftValidationService` intentionally maps `trustScore < 45` to
-  `BLOCKED` even when `blockers=[]`; the local Education run with
-  `trustScore=21` had warnings for unconstrained draft, no active evidence
-  overlap, and absent/generic discriminator.
-- Focused backend specs, candidate/application regressions, backend build,
-  dashboard tests/build, Docker compose build, service recreation, health
-  check, and `git diff --check` passed.
-- Read-only live validation of existing Cerebral Palsy Education version 7
-  after rebuild returned `blockers: []`; item-level Investigation and Exam
-  warnings remain for weaker individual cards.
+
+---
+
+# ExecPlan: WEOS UAT SCAFFOLD-UI-001 Default Workspace Scaffold Workflow
+
+## Purpose
+
+Expose the canonical scaffold lifecycle in the default diagnosis workspace shell
+so editors can progress from Diagnosis Registry to Editorial Brief, Teaching
+Rules, scaffold readiness, and downstream generation without switching to
+legacy mode.
+
+## Approved Authority
+
+Implementation package: user-provided `WEOS UAT REMEDIATION -
+SCAFFOLD-UI-001 Expose Canonical Scaffold Workflow in the Default Diagnosis
+Workspace`. Starting branch and commit: `weos/editorial-consolidation` at
+`462a28f2fdb64ba1ed98c09e7f0b9eb166cb39af`. Remote tracking:
+`origin/weos/editorial-consolidation`. Do not merge/rebase/push master. Do not
+touch the populated database destructively.
+
+## Current Behavior
+
+Backend Editorial Brief generation/review exists and frontend API helpers
+exist. The legacy `ObjectivesTab` exposes `EditorialBriefCard`, but the default
+`WorkspacePageShell` Teaching workflow only exposes Curriculum Coverage and
+Teaching Rules. The centralized workspace action registry has Teaching Rule
+generation/review actions but no Editorial Brief actions. The workspace payload
+already includes `editorialBrief` summary fields and `scaffoldReadiness`.
+
+## Required Invariant
+
+The default Teaching workflow presents boards in canonical scaffold order:
+Editorial Brief, Teaching Rules, Curriculum Coverage. Missing Brief state shows
+the governed next action to generate a Brief. NEEDS_REVIEW Brief state is
+visible in the board and Review Queue, with senior-editor review actions gated
+by existing access. Teaching Rule generation remains blocked until backend
+readiness allows it, and downstream Education/Case gates remain backend-driven.
+
+## Scope
+
+Included: default-shell workflow view model, Teaching workflow board/component,
+centralized Editorial Brief action IDs/executor, review queue item for Brief
+review, board navigation/deep-link tests, and focused dashboard workspace tests.
+
+Excluded: backend endpoint changes unless proven necessary, schema migration,
+new authority model, new top-level Scaffold workflow, legacy tab removal,
+database reset, destructive DB/volume commands, Education/Case gate weakening,
+publication/scheduling changes, Knowledge Graph changes, and remote master push.
+
+## Files Expected To Change
+
+- `.agent/PLANS.md`
+- `analytics-dashboard/src/features/editorial/workspace/viewModels/editorialWorkflowViewModel.ts`
+- `analytics-dashboard/src/features/editorial/workspace/viewModels/editorialWorkflowViewModel.test.ts`
+- `analytics-dashboard/src/features/editorial/workspace/viewModels/workflowNavigationViewModel.ts`
+- `analytics-dashboard/src/features/editorial/workspace/viewModels/workflowNavigationViewModel.test.ts`
+- `analytics-dashboard/src/features/editorial/workspace/workflows/TeachingWorkflow.tsx`
+- `analytics-dashboard/src/features/editorial/workspace/boards/EditorialBriefBoard.tsx`
+- `analytics-dashboard/src/features/editorial/workspace/actions/workspaceActionTypes.ts`
+- `analytics-dashboard/src/features/editorial/workspace/actions/workspaceActionRegistry.ts`
+- `analytics-dashboard/src/features/editorial/workspace/actions/workspaceActionRunner.ts`
+- `analytics-dashboard/src/features/editorial/workspace/actions/workspaceReviewActionPolicy.ts`
+- `analytics-dashboard/src/features/editorial/workspace/actions/editorialBriefActions.ts`
+- focused dashboard action tests if needed
+
+## Prohibited Changes
+
+No schema or migration. No destructive populated DB work. No duplicate backend
+workflow or endpoint. No permission weakening. No automatic Brief approval or
+Teaching Rule authority. No learner exposure, publication, scheduling, graph, or
+case-generation semantic changes.
+
+## Data Model Implications
+
+None expected.
+
+## API Implications
+
+No new backend route expected. The default shell may fetch full Brief detail
+through the existing `getDiagnosisEditorialBrief` helper and mutate through
+existing generate/review helpers.
+
+## Migration Plan
+
+None.
+
+## Compatibility Strategy
+
+Keep `?workspaceShell=legacy` and `ObjectivesTab` functional. Map legacy
+`editorial-brief` navigation to the new Teaching → Editorial Brief board.
+
+## Testing Strategy
+
+Run focused dashboard tests for workflow navigation, workflow view model,
+workspace review action policy, workspace action runner, and any new board/action
+tests. If backend read-model code changes, run focused backend workspace/scaffold
+tests. Then run backend build, analytics dashboard build, `git diff --check`,
+and final `git status`.
+
+## Rollback/Recovery
+
+Dashboard-only changes can be reverted by the final commit. No data migration or
+live data mutation is planned.
+
+## Progress
+
+- [x] Verify starting branch, HEAD, and clean worktree.
+- [x] Read package and WEOS authority reminders.
+- [x] Audit current default shell, legacy Brief surface, action registry, API helpers, and workspace payload.
+- [x] Add Editorial Brief board/view-model and scaffold readiness surface.
+- [x] Add centralized Editorial Brief workspace actions.
+- [x] Add Review Queue/deep-link integration.
+- [x] Add focused dashboard tests.
+- [x] Run verification/builds.
+- [ ] Complete live UAT.
+- [ ] Commit after verification.
+
+## Discoveries
+
+- `DiagnosisEditorialWorkspace` already exposes `editorialBrief` summary and
+  `scaffoldReadiness`, so no backend read-model change is expected.
+- Existing Brief API helpers already cover generate, create/update, and review.
+- Default Teaching workflow board navigation currently omits Editorial Brief and
+  maps legacy `editorial-brief` links to Curriculum Coverage.
+- The workspace read model already joined the current Brief; this package added
+  only the missing Brief detail fields needed for the default-shell board.
+- Dashboard action execution can call existing Brief generation/review helpers
+  through a new centralized `editorialBrief` action executor.
+- The Review Queue already supports workflow/board deep links and could point
+  NEEDS_REVIEW Briefs to Teaching -> Editorial Brief without new decision
+  semantics.
+- Docker compose build for backend, worker and frontend passed, and those
+  services were recreated with `--no-deps`.
+- Live UAT could not proceed because the dxlab `db` and `cache` containers were
+  not running, while host ports `5432` and `6379` were already occupied by
+  non-dxlab containers (`csection_db`, `csection_redis`). Backend health stayed
+  blocked by Prisma `P1001: Can't reach database server at db:5432`.
 
 ## Decisions
 
-- Preserve section blockers and thresholds until proven code-level defect; fix
-  contract semantics rather than scoring policy.
-- Keep reasoning trust governance unchanged in this package; recommend a later
-  clarification so score-derived `BLOCKED` is surfaced distinctly from
-  explicit blocker-code-derived `BLOCKED`.
+- Keep Editorial Brief inside the Teaching workflow, first in local board order.
+- Use existing backend Brief endpoints and add only centralized frontend action
+  wiring.
 
 ## Remaining Risks
 
-- Governed regenerate/review/apply live UAT was not simulated with direct DB
-  mutation. The package was verified through tests, rebuilt services, and
-  read-only validation of the already-applied local UAT artifact.
+- Full live UAT remains pending. Do not approve generated Brief content or
+  generated Teaching Rule candidates automatically; those governed decisions
+  require deliberate human review.
+- Resolving the local Docker port conflict requires human direction; do not
+  stop or reconfigure unrelated containers automatically.
 
 ---
 
@@ -1750,3 +1868,98 @@ Verification completed: focused Teaching Rule generation/admin/validator specs,
 Editorial Brief/lifecycle/workspace regressions, Education/Case
 generation-context regressions, Graph extraction regression, backend build,
 dashboard tests, dashboard build and `git diff --check`.
+
+## WEOS MASTER-PROMOTION-20260831 - Editorial Consolidation Promotion
+
+Date: 2026-08-31
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Expected pre-Scaffold HEAD: `462a28f2fdb64ba1ed98c09e7f0b9eb166cb39af`
+
+## Purpose
+
+Promote the automated-verified WEOS editorial consolidation and SCAFFOLD-UI-001
+work to `master` while preserving the later learner auth hotfix and preventing
+the obsolete pre-WEOS workspace rollback content from replacing current
+workspace architecture.
+
+## Approved Authority
+
+Implementation and promotion package: user-provided `WEOS MASTER PROMOTION -
+Promote Editorial Consolidation Without Reintroducing the Pre-WEOS Workspace
+Rollback`. The user explicitly authorizes committing current SCAFFOLD-UI-001,
+using an `ours` merge strategy to reconcile `origin/master`, cherry-picking
+auth fix `44f6416cf0f30b48b7c678894ebd25a9f60d7554`, and ordinary
+fast-forward pushes to `master` and `weos/editorial-consolidation`.
+
+## Required Invariant
+
+`origin/master` must become an ancestor-preserving promotion of current WEOS
+editorial consolidation plus SCAFFOLD-UI-001 and the legitimate auth fix, with
+no content reintroduced from obsolete rollback commit `b891c3e9...`.
+
+## Scope
+
+Included: safety branch/tag, automated verification, SCAFFOLD-UI-001 commit,
+integration branch, `ours` reconciliation merge, auth hotfix cherry-pick,
+WEOS-tree regression proof, ordinary remote pushes, and remote-state
+verification.
+
+Excluded: Docker live UAT, schema/migration changes, destructive DB or Git
+commands, force-push, normal content merge from rollback commit, authority
+semantic changes, automatic approval/publication/scheduling, and branch cleanup.
+
+## Files Expected To Change
+
+- `.agent/PLANS.md`
+- current uncommitted SCAFFOLD-UI-001 dashboard/backend files
+- learner auth hotfix files from commit `44f6416...`
+
+## Prohibited Changes
+
+No `git reset`, `git restore .`, `git checkout .`, `git stash`, `git clean`,
+`git rebase`, `git pull`, `git push --force`, or destructive data scripts. Do
+not import rollback content over current WEOS workspace files.
+
+## Data Model Implications
+
+None expected. Schema changes must remain no.
+
+## API Implications
+
+None expected beyond already-implemented SCAFFOLD-UI-001 and learner auth
+hotfix behavior.
+
+## Testing Strategy
+
+Run focused dashboard scaffold/workspace tests, dashboard build, focused backend
+WEOS/scaffold tests, backend build, doctordle-game test/build after auth
+cherry-pick, `git diff --check`, and manual diff/path proofs.
+
+## Rollback/Recovery
+
+Retain `backup/weos-pre-master-promotion-20260831`,
+`weos-pre-master-promotion-20260831`, and
+`integration/weos-master-promotion-20260831` until live master UAT succeeds.
+Remote rollback, if needed, should be a deliberate revert package rather than a
+force push.
+
+## Progress
+
+- [x] Verify branch, pre-Scaffold HEAD, dirty SCAFFOLD state and master-only commits.
+- [x] Create safety branch/tag.
+- [x] Run automated SCAFFOLD-UI-001 verification.
+- [x] Commit SCAFFOLD-UI-001.
+- [ ] Push consolidation checkpoint.
+- [ ] Create integration branch.
+- [ ] Reconcile `origin/master` with `ours` and prove zero tree change.
+- [ ] Cherry-pick auth hotfix.
+- [ ] Prove WEOS tree did not regress.
+- [ ] Run promotion verification.
+- [ ] Fast-forward push `master` and consolidation branch.
+- [ ] Verify final remote refs.
+
+## Remaining Risks
+
+SCAFFOLD-UI-001 live UAT remains deferred by user decision and must be reported
+as pending against master/runtime.

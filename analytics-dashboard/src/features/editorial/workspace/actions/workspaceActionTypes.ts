@@ -10,6 +10,7 @@ import type {
   RegenerateEducationSectionPayload,
   ReviewDiagnosisEducationCandidatePayload,
   ReviewClinicalCaseDraftPayload,
+  DiagnosisEditorialBriefReviewAction,
   UpdateCaseClueDiscriminatorAnnotationPayload,
 } from '../../../../api/admin.types.ts';
 import type {
@@ -17,6 +18,7 @@ import type {
 } from '../viewModels/workflowNavigationViewModel.ts';
 
 export type WorkspaceActionDomain =
+  | 'editorialBrief'
   | 'teachingRule'
   | 'evidence'
   | 'reasoningPath'
@@ -50,6 +52,10 @@ export type WorkspaceActionIntent =
   | 'delete';
 
 export type WorkspaceActionId =
+  | 'editorialBrief.generate'
+  | 'editorialBrief.reviewApprove'
+  | 'editorialBrief.reviewReject'
+  | 'editorialBrief.requestChanges'
   | 'teachingRule.approve'
   | 'teachingRule.reject'
   | 'teachingRule.requestChanges'
@@ -176,6 +182,11 @@ export type EducationActionPayload = BaseActionPayload & {
   note?: string;
 };
 
+export type EditorialBriefActionPayload = BaseActionPayload & {
+  action?: DiagnosisEditorialBriefReviewAction;
+  note?: string;
+};
+
 export type EducationCandidateActionPayload = BaseActionPayload & {
   candidateId?: string;
   note?: string;
@@ -248,6 +259,7 @@ export type CaseAnnotationActionPayload = BaseActionPayload & {
 };
 
 export type WorkspaceActionPayload =
+  | EditorialBriefActionPayload
   | TeachingRuleActionPayload
   | EvidenceRelationshipActionPayload
   | ReasoningPathActionPayload
