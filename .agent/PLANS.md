@@ -2091,3 +2091,65 @@ Phase 2 does not materially alter the provider prompt or JSON schema.
 Until later phases land, the workspace will still show governed Brief absence
 even when a candidate exists. Full candidate review-packet visibility is
 deferred to Phase 6 by the task brief.
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Generator + Quality Assessment Phase 3
+
+Date: 2026-09-01
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `62763a962038d50e2c81efb17c79df2c0a167fc5`
+
+## Purpose
+
+Improve Editorial Brief candidate prompt/schema quality and deterministic
+quality assessment while preserving the candidate-first authority boundary.
+
+## Scope
+
+Included: prompt v2, structured proposed investigation fields, structured
+validator findings with compatibility status/codes, diagnosis-aware generic
+learning-goal detection, weak discriminator-shell detection, bounded internal
+polarity contradiction detection, resolution-aware findings from existing
+mimic resolution results, candidate persistence of structured findings, OI and
+Osteomalacia regression fixtures, good controls, and focused verification.
+
+Excluded: controlled candidate apply, candidate Review Packet UI, scaffold
+readiness changes, Graph/Registry/Teaching Relationship authority creation,
+diagnosis-specific medical truth rules, destructive migration, and push.
+
+## Baseline
+
+- Phase 2 canonical generation creates `DiagnosisEditorialBriefCandidate`,
+  never `DiagnosisEditorialBrief`.
+- Candidate stores exact generated draft, mapped compatibility payload, base
+  Brief identity/version/hash, current validator result, resolved/unresolved
+  mimic data and provenance.
+- Teaching Rule generation still consumes only approved/active governed Brief
+  context and ignores candidates.
+- Candidate JSON validation fields can store structured findings without a
+  schema change.
+- No duplicate Brief-specific quality service exists.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Re-audit Phase 2 path and current validator.
+- [x] Add structured validator findings.
+- [x] Add prompt/schema/sanitizer v2 investigation contract.
+- [x] Persist structured findings on candidates.
+- [x] Add Phase 3 regression and prompt tests.
+- [x] Run Phase 3 verification.
+- [x] Commit Phase 3 and stop.
+
+## Remaining Risks
+
+Phase 3 still does not decide clinical truth or create authority; findings are
+review signals only. Full UI exposure remains deferred to Phase 6.
+
+## Verification
+
+- `npm test -- --runInBand src/modules/education/editorial-brief-draft-quality-validator.service.spec.ts src/modules/education/diagnosis-editorial-brief-generation.service.spec.ts src/modules/education/diagnosis-editorial-brief.service.spec.ts src/modules/education/diagnosis-editorial-brief-candidate.service.spec.ts`: passed, 4 suites / 32 tests.
+- `npx prisma validate --schema prisma/schema.prisma`: passed after approved engine access.
+- `npx prisma generate --schema prisma/schema.prisma`: passed after approved engine access.
+- `npm run build`: passed.
+- `git diff --check`: passed; Git reported CRLF normalization warnings only.

@@ -23,7 +23,7 @@ import {
 const OPENAI_BRIEF_MODEL = 'gpt-4o-mini';
 const OPENAI_BRIEF_TIMEOUT_MS = 45_000;
 const BRIEF_GENERATOR_VERSION = 'DiagnosisEditorialBriefGenerationService.v2';
-const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v1';
+const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v2';
 const PROVIDER_FAILURE_CODE = 'BOOTSTRAP_GENERATION_FAILED';
 
 type EditorialBriefOpenAiClient = Pick<OpenAI, 'chat'>;
@@ -145,6 +145,7 @@ export class DiagnosisEditorialBriefGenerationService {
         canonicalName: context.registry.canonicalName,
         aliases: context.registry.aliases.map((alias) => alias.term),
       },
+      mimicResolution: resolved,
     });
     const provenance = {
       provider: 'openai' as const,
@@ -313,13 +314,19 @@ export class DiagnosisEditorialBriefGenerationService {
       task: 'Generate a clinically specific Editorial Brief draft for scaffold bootstrap.',
       qualityRequirements: [
         'Prioritize diagnostic reasoning over textbook completeness.',
-        'Identify important mimics and discriminators.',
+        'Important mimics must be genuine alternative diagnoses that could plausibly be confused with the target diagnosis.',
+        'Do not force etiologies, risk factors, complications, mechanisms, associations, findings, tests, or management issues into importantMimics; place uncertainty about relationship type in uncertainties.',
+        'Write diagnosis-specific reasoning goals, not generic shells with the diagnosis name inserted.',
+        'Use meaningful discriminators that explain how a clue, context, trajectory, or test interpretation changes diagnostic likelihood.',
         'Distinguish pattern recognition from confirmatory evidence.',
-        'Describe investigation roles, not merely test names.',
+        'Cross-check the draft for internal consistency before returning it, especially opposing polarity about the same finding or test result.',
+        'For every key investigation include the clinical question, role, context/priority, expected interpretation, and caution.',
+        'Explain specialist, invasive, conditional, or second-line sequencing; do not present these as ordinary initial testing without context.',
+        'Use confirmatory language narrowly and avoid implying clinical truth beyond the supplied registry context.',
         'Describe management principles, not treatment lists.',
         'Identify common reasoning traps.',
         'Adapt to clinical setting and difficulty when provided.',
-        'State uncertainty when appropriate.',
+        'State uncertainty when relationship type, sequencing, evidence support, or registry identity resolution is uncertain.',
       ],
       rejectGenericFiller: [
         'recognize common clinical features',
@@ -371,13 +378,19 @@ export class DiagnosisEditorialBriefGenerationService {
       ),
       keyInvestigations: draft.keyInvestigations.map((investigation) =>
         [
-          investigation.investigation,
-          investigation.role,
-          investigation.expectedInterpretation,
-          investigation.caution,
+          `Investigation: ${investigation.investigation}`,
+          investigation.clinicalQuestion
+            ? `Clinical question: ${investigation.clinicalQuestion}`
+            : null,
+          investigation.role ? `Role: ${investigation.role}` : null,
+          investigation.priority ? `Priority: ${investigation.priority}` : null,
+          investigation.expectedInterpretation
+            ? `Expected interpretation: ${investigation.expectedInterpretation}`
+            : null,
+          investigation.caution ? `Caution: ${investigation.caution}` : null,
         ]
           .filter(Boolean)
-          .join(': '),
+          .join(' | '),
       ),
       managementAnchors: draft.managementAnchors.map((anchor) =>
         [anchor.principle, anchor.reason, anchor.scope]
@@ -489,7 +502,11 @@ export class DiagnosisEditorialBriefGenerationService {
       keyInvestigations: this.objectArray(record.keyInvestigations)
         .map((investigation) => ({
           investigation: this.requiredString(investigation.investigation),
+          clinicalQuestion: this.requiredString(
+            investigation.clinicalQuestion,
+          ),
           role: this.requiredString(investigation.role),
+          priority: this.requiredString(investigation.priority),
           expectedInterpretation: this.requiredString(
             investigation.expectedInterpretation,
           ),
@@ -651,7 +668,10 @@ const EDITORIAL_BRIEF_BOOTSTRAP_RESPONSE_SHAPE = {
   keyInvestigations: [
     {
       investigation: 'string',
-      role: 'string',
+      clinicalQuestion: 'string',
+      role:
+        'SCREENING | SUPPORTIVE | CONFIRMATORY | EXCLUSION | ETIOLOGIC | SEVERITY_OR_STAGING | MONITORING | COMPLICATION_ASSESSMENT | OTHER',
+      priority: 'INITIAL | SECOND_LINE | CONDITIONAL | SPECIALIST',
       expectedInterpretation: 'string',
       caution: 'string',
     },
@@ -679,6 +699,24 @@ const stringSchema = { type: 'string' };
 const stringArraySchema = {
   type: 'array',
   items: stringSchema,
+};
+const investigationRoleSchema = {
+  type: 'string',
+  enum: [
+    'SCREENING',
+    'SUPPORTIVE',
+    'CONFIRMATORY',
+    'EXCLUSION',
+    'ETIOLOGIC',
+    'SEVERITY_OR_STAGING',
+    'MONITORING',
+    'COMPLICATION_ASSESSMENT',
+    'OTHER',
+  ],
+};
+const investigationPrioritySchema = {
+  type: 'string',
+  enum: ['INITIAL', 'SECOND_LINE', 'CONDITIONAL', 'SPECIALIST'],
 };
 const EDITORIAL_BRIEF_BOOTSTRAP_SCHEMA = {
   type: 'object',
@@ -722,13 +760,17 @@ const EDITORIAL_BRIEF_BOOTSTRAP_SCHEMA = {
         additionalProperties: false,
         required: [
           'investigation',
+          'clinicalQuestion',
           'role',
+          'priority',
           'expectedInterpretation',
           'caution',
         ],
         properties: {
           investigation: stringSchema,
-          role: stringSchema,
+          clinicalQuestion: stringSchema,
+          role: investigationRoleSchema,
+          priority: investigationPrioritySchema,
           expectedInterpretation: stringSchema,
           caution: stringSchema,
         },

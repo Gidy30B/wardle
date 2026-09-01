@@ -177,6 +177,52 @@ describe('DiagnosisEditorialBriefService', () => {
     expect(baseReadOrder).toBeLessThan(generationOrder);
   });
 
+  it('persists structured quality findings on generated candidates', async () => {
+    const warningFinding = {
+      code: 'generic_learning_goal_shell',
+      severity: 'warning' as const,
+      domain: 'LEARNING_GOALS' as const,
+      message: 'A learning goal appears generic.',
+      affectedPaths: ['learningGoals.0'],
+      confidence: 'high' as const,
+    };
+    const generation = generatedBrief({
+      validation: {
+        status: 'PASS_WITH_WARNINGS',
+        blockers: [],
+        warnings: ['generic_learning_goal_shell'],
+        findings: [warningFinding],
+        blockerFindings: [],
+        warningFindings: [warningFinding],
+        infoFindings: [],
+        qualitySignals: ['model_generated', 'editor_review_required'],
+      },
+    });
+    const { prisma, service, briefCandidateService } = buildService(generation);
+    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(null);
+
+    await service.generateBrief('registry-1');
+
+    expect(briefCandidateService.createCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        validation: expect.objectContaining({
+          blockers: [],
+          warnings: [warningFinding],
+          metadata: expect.objectContaining({
+            findings: [warningFinding],
+            warningCodes: ['generic_learning_goal_shell'],
+          }),
+          summary: expect.objectContaining({
+            status: 'PASS_WITH_WARNINGS',
+            blockerCount: 0,
+            warningCount: 1,
+            infoCount: 0,
+          }),
+        }),
+      }),
+    );
+  });
+
   it('provider failure does not fall back to generic successful content', async () => {
     const { prisma, service, briefGenerationService, briefCandidateService } =
       buildService();
@@ -296,6 +342,10 @@ function generatedBrief(
       status: 'PASS',
       blockers: [],
       warnings: [],
+      findings: [],
+      blockerFindings: [],
+      warningFindings: [],
+      infoFindings: [],
       qualitySignals: [
         'model_generated',
         'diagnosis_identity_present',
@@ -307,7 +357,7 @@ function generatedBrief(
       provider: 'openai',
       model: 'gpt-4o-mini',
       generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
-      promptVersion: 'diagnosis_editorial_brief_bootstrap.v1',
+      promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
       generatedAt: '2026-01-01T00:00:00.000Z',
       diagnosisRegistryId: 'registry-1',
       contextHash: 'context-hash',
@@ -335,7 +385,7 @@ function candidateRow(overrides: Record<string, unknown> = {}) {
     generationProvider: 'openai',
     generationModel: 'gpt-4o-mini',
     generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
-    promptVersion: 'diagnosis_editorial_brief_bootstrap.v1',
+    promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
     generatedAt: new Date('2026-01-01T00:00:00.000Z'),
     inputContext: {},
     contextHash: 'context-hash',

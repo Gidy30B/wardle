@@ -119,6 +119,23 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     ).toEqual(
       expect.arrayContaining(['patient data', 'learner data', 'user data']),
     );
+    expect(parsedPrompt.qualityRequirements).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('genuine alternative diagnoses'),
+        expect.stringContaining('Do not force etiologies, risk factors, complications, mechanisms, associations'),
+        expect.stringContaining('diagnosis-specific reasoning goals'),
+        expect.stringContaining('internal consistency'),
+        expect.stringContaining('clinical question, role, context/priority'),
+        expect.stringContaining('State uncertainty'),
+      ]),
+    );
+    expect(parsedPrompt.expectedShape.keyInvestigations[0]).toEqual(
+      expect.objectContaining({
+        clinicalQuestion: 'string',
+        role: expect.stringContaining('CONFIRMATORY'),
+        priority: expect.stringContaining('INITIAL'),
+      }),
+    );
   });
 
   it('maps a diagnosis-specific provider response into a review-required Brief payload', async () => {
@@ -135,7 +152,7 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
         provider: 'openai',
         model: 'gpt-4o-mini',
         diagnosisRegistryId: 'registry-1',
-        promptVersion: 'diagnosis_editorial_brief_bootstrap.v1',
+        promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
       }),
     );
   });
@@ -338,8 +355,12 @@ function validProviderPayload() {
     keyInvestigations: [
       {
         investigation: 'Perilesional direct immunofluorescence',
-        role: 'Confirmatory discriminator',
-        expectedInterpretation: 'Granular IgA deposition in dermal papillae',
+        clinicalQuestion:
+          'Does immunopathology support Dermatitis herpetiformis rather than another blistering eruption?',
+        role: 'CONFIRMATORY',
+        priority: 'SECOND_LINE',
+        expectedInterpretation:
+          'Granular IgA deposition in dermal papillae supports the proposed diagnosis.',
         caution:
           'Biopsy site matters; routine lesional histology alone is not the core discriminator.',
       },
@@ -396,7 +417,9 @@ function genericProviderPayload() {
     keyInvestigations: [
       {
         investigation: 'Relevant test',
+        clinicalQuestion: '',
         role: 'Use appropriate investigations.',
+        priority: '',
         expectedInterpretation: 'Relevant result',
         caution: 'Interpret carefully.',
       },
