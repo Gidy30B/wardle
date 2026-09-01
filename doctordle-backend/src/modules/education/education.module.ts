@@ -27,6 +27,7 @@ import { EducationTeachingRulesService } from './education-teaching-rules.servic
 import { DiagnosisCurriculumProviderService } from './diagnosis-curriculum-provider.service';
 import { DiagnosisTeachingRuleSeedService } from './diagnosis-teaching-rule-seed.service';
 import { DiagnosisEditorialBriefService } from './diagnosis-editorial-brief.service';
+import { DiagnosisEditorialBriefCandidateService } from './diagnosis-editorial-brief-candidate.service';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
 import { EditorialBriefDraftQualityValidator } from './editorial-brief-draft-quality-validator.service';
 import { DiagnosisEducationCandidateService } from './diagnosis-education-candidate.service';
@@ -48,6 +49,7 @@ import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/d
     DiagnosisCurriculumProviderService,
     DiagnosisTeachingRuleSeedService,
     DiagnosisEditorialBriefService,
+    DiagnosisEditorialBriefCandidateService,
     DiagnosisEditorialBriefGenerationService,
     EditorialBriefDraftQualityValidator,
     DiagnosisRegistryLifecyclePolicyService,
@@ -73,6 +75,7 @@ import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/d
     EducationTeachingRulesService,
     DiagnosisCurriculumProviderService,
     DiagnosisEditorialBriefService,
+    DiagnosisEditorialBriefCandidateService,
     DiagnosisEditorialBriefGenerationService,
     EditorialBriefDraftQualityValidator,
   ],

@@ -1963,3 +1963,66 @@ force push.
 
 SCAFFOLD-UI-001 live UAT remains deferred by user decision and must be reported
 as pending against master/runtime.
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Candidate Lifecycle Phase 1
+
+Date: 2026-09-01
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `2ab26e6fd5be40e0429d0618f45ee85494d3e9d2`
+
+## Purpose
+
+Introduce the first-class AI Editorial Brief candidate domain before changing
+provider generation, dashboard review packets, or downstream scaffold gates.
+
+## Scope
+
+Included: additive Prisma candidate/review/application-command schema,
+deterministic governed Brief material hash helper, candidate lifecycle service,
+focused tests proving review decisions and idempotent command behavior do not
+mutate governed Brief rows, Prisma validation/generate, backend focused tests,
+backend build, and diff checks.
+
+Excluded: changing `generateBrief`, changing provider prompt/version, applying
+candidates into `DiagnosisEditorialBrief`, dashboard review packets, broad
+quality validator v2, mimic resolver replacement, downstream readiness changes,
+publication/learner exposure, graph/registry/teaching relationship creation,
+data backfill, destructive migration, and remote push.
+
+## Phase 0 Baseline
+
+- Current AI generation still writes directly to `DiagnosisEditorialBrief`.
+- Regeneration overwrites/demotes an existing Brief row to `NEEDS_REVIEW`.
+- Full structured generated output is retained only in `AiDraftRevisionAudit`,
+  not in a reviewable Brief candidate read model.
+- Existing Education Candidate and Clinical Case Draft patterns provide the
+  nearest lifecycle examples; no existing model satisfies Brief candidate
+  semantics exactly.
+- Teaching Rule generation consumes only `APPROVED`/`ACTIVE` governed Brief
+  context, and scaffold readiness remains backend-owned.
+
+## Constraints
+
+No destructive migration, reset, stash, clean, rebase, database reset, fake
+historical candidates, automatic Brief mutation, automatic authority,
+publication/scheduling changes, Graph Fact/Graph Candidate/Teaching
+Relationship/Registry entry creation, or push.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Audit current Brief generation, Brief service, schema, candidate patterns,
+  application command patterns, hash helpers and workspace path.
+- [x] Add additive Prisma candidate schema and migration.
+- [x] Add Brief material hash helper.
+- [x] Add candidate lifecycle service.
+- [x] Add focused tests.
+- [x] Run Phase 1 verification.
+- [x] Commit Phase 1 and stop.
+
+## Remaining Risks
+
+Generator v2, validator v2, identity-resolution improvements, dashboard review
+packet exposure and downstream invariant matrix are intentionally deferred to
+later phases in the user-supplied package.
