@@ -183,6 +183,10 @@ export class DiagnosisEditorialBriefService {
       proposedBrief: {
         generatedDraft: generation.generatedDraft,
         mappedBriefPayload: generation.payload,
+        proposedMimicResolutions:
+          generation.provenance.proposedMimicResolutions,
+        identityResolutionBoundary:
+          'Resolved identity matches are not clinical relationship approval, Graph authority, Brief authority, or apply authorization.',
       },
       inputContext: {
         contextHash: generation.provenance.contextHash,
@@ -191,7 +195,13 @@ export class DiagnosisEditorialBriefService {
       },
       contextHash: generation.provenance.contextHash,
       resolvedMimics: generation.provenance.resolvedMimics,
-      unresolvedMimics: generation.provenance.unresolvedMimics,
+      unresolvedMimics: [
+        ...generation.provenance.unresolvedMimics,
+        ...generation.provenance.ambiguousMimics,
+        ...generation.provenance.proposedMimicResolutions
+          .filter((item) => item.resolution.status === 'SELF')
+          .map((item) => item.proposedName),
+      ],
       validation: {
         status: this.toValidationOutcome(generation.validation.status),
         blockers: generation.validation.blockerFindings,
@@ -202,6 +212,10 @@ export class DiagnosisEditorialBriefService {
           blockerCodes: generation.validation.blockers,
           warningCodes: generation.validation.warnings,
           infoFindings: generation.validation.infoFindings,
+          proposedMimicResolutions:
+            generation.provenance.proposedMimicResolutions,
+          identityResolutionBoundary:
+            'Identity resolution does not establish clinical relationship approval.',
         },
         summary: {
           status: generation.validation.status,

@@ -108,6 +108,18 @@ describe('DiagnosisEditorialBriefService', () => {
               expect.stringContaining('Dermatitis herpetiformis'),
             ]),
           }),
+          proposedMimicResolutions: expect.arrayContaining([
+            expect.objectContaining({
+              proposedName: 'Bullous pemphigoid',
+              resolution: expect.objectContaining({
+                status: 'RESOLVED',
+                diagnosisRegistryId: 'mimic-1',
+              }),
+            }),
+          ]),
+          identityResolutionBoundary: expect.stringContaining(
+            'not clinical relationship approval',
+          ),
         },
       }),
     );
@@ -211,6 +223,11 @@ describe('DiagnosisEditorialBriefService', () => {
           metadata: expect.objectContaining({
             findings: [warningFinding],
             warningCodes: ['generic_learning_goal_shell'],
+            proposedMimicResolutions:
+              generation.provenance.proposedMimicResolutions,
+            identityResolutionBoundary: expect.stringContaining(
+              'does not establish clinical relationship approval',
+            ),
           }),
           summary: expect.objectContaining({
             status: 'PASS_WITH_WARNINGS',
@@ -366,9 +383,41 @@ function generatedBrief(
           name: 'Bullous pemphigoid',
           diagnosisRegistryId: 'mimic-1',
           displayLabel: 'Bullous pemphigoid',
+          canonicalName: 'bullous pemphigoid',
+          matchType: 'display_label',
+          confidence: 1,
+          proposedIndex: 0,
         },
       ],
       unresolvedMimics: [],
+      ambiguousMimics: [],
+      proposedMimicResolutions: [
+        {
+          proposedIndex: 0,
+          proposedName: 'Bullous pemphigoid',
+          whyConfused:
+            'Both may present with pruritic blistering eruptions in adults.',
+          keyDiscriminator:
+            'Dermatitis herpetiformis favors grouped extensor papulovesicles.',
+          resolution: {
+            status: 'RESOLVED',
+            diagnosisRegistryId: 'mimic-1',
+            displayLabel: 'Bullous pemphigoid',
+            canonicalName: 'bullous pemphigoid',
+            matchType: 'display_label',
+            confidence: 1,
+            suggestions: [
+              {
+                diagnosisRegistryId: 'mimic-1',
+                displayLabel: 'Bullous pemphigoid',
+                canonicalName: 'bullous pemphigoid',
+                matchType: 'display_label',
+                confidence: 1,
+              },
+            ],
+          },
+        },
+      ],
     },
     ...overrides,
   };

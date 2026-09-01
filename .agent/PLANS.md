@@ -2153,3 +2153,77 @@ review signals only. Full UI exposure remains deferred to Phase 6.
 - `npx prisma generate --schema prisma/schema.prisma`: passed after approved engine access.
 - `npm run build`: passed.
 - `git diff --check`: passed; Git reported CRLF normalization warnings only.
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Identity Resolution Phase 4
+
+Date: 2026-09-01
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `08730214bdcf80ac7f4b563769bfbdb0088f9619`
+
+## Purpose
+
+Preserve proposed mimic identity-resolution state for Editorial Brief
+candidates without implying relationship, graph, registry, or Brief authority.
+
+## Scope
+
+Included: reuse pure registry identity resolution, preserve per-proposal mimic
+resolution metadata, support resolved/ambiguous/unresolved/self statuses,
+retain match type/confidence/suggestions, keep compatibility payload limited to
+resolved non-self identities, and add no-side-effect regression coverage.
+
+Excluded: candidate apply, candidate review UI, Brief approval, Teaching Rule
+generation, scaffold readiness, Graph Facts/Candidates, Registry entries,
+migrations, and push.
+
+## Baseline
+
+- Phase 3 generation still resolves Brief mimics with a local exact-ish helper.
+- Shared `DifferentialRegistryResolutionService.resolve()` is read-only and
+  supports dictionary-visible exact display, canonical normalized, active alias,
+  parenthetical variant, confidence, suggestions and ambiguity.
+- Graph candidate workflows around that resolver contain mutation paths and
+  must not be called from Editorial Brief generation.
+- Candidate JSON fields can retain richer resolution records without migration.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Re-audit Phase 3 Brief resolution path.
+- [x] Audit shared resolver and graph candidate workflow boundaries.
+- [x] Reuse pure resolver for Editorial Brief proposed mimics.
+- [x] Persist structured per-proposal resolution state.
+- [x] Integrate ambiguous/self findings with validator.
+- [x] Add Phase 4 identity/no-side-effect tests.
+- [x] Run Phase 4 verification.
+- [x] Commit Phase 4 and stop.
+
+## Remaining Risks
+
+Identity matching remains deterministic and intentionally conservative. A
+resolved registry identity is still only an identity match, not a governed
+clinical relationship or editorial approval.
+
+## Verification
+
+- `npm test -- --runInBand src/modules/diagnosis-graph/differential-registry-resolution.service.spec.ts src/modules/education/editorial-brief-draft-quality-validator.service.spec.ts src/modules/education/diagnosis-editorial-brief-generation.service.spec.ts src/modules/education/diagnosis-editorial-brief.service.spec.ts src/modules/education/diagnosis-editorial-brief-candidate.service.spec.ts`: passed, 5 suites / 45 tests.
+- `npx prisma validate --schema prisma/schema.prisma`: passed after approved engine access.
+- `npx prisma generate --schema prisma/schema.prisma`: passed after approved engine access.
+- `npm run build`: passed.
+- `git diff --check`: passed; Git reported CRLF normalization warnings only.
+
+## Resolver Matrix
+
+| Capability | Current Brief resolver before Phase 4 | Shared resolver reused in Phase 4 | Safe to reuse? |
+| --- | --- | --- | --- |
+| exact canonical match | yes, coarse local lookup | yes, canonical normalized | yes |
+| exact display match | yes, coarse local lookup | yes, case-insensitive display label | yes |
+| accepted alias | active alias term only | active alias normalized term with confidence | yes |
+| punctuation/case normalization | local simple lowercase/punctuation | shared `normalizeDiagnosisTerm` | yes |
+| parenthetical variants | no | yes | yes |
+| suggestions | no | yes | yes |
+| confidence | no | yes | yes |
+| ambiguity | no | yes | yes |
+| side effects | read-only | `resolve()` is read-only | yes |
+| registry/graph mutation | none in Brief helper | only graph workflow methods mutate; not called | yes for `resolve()` only |

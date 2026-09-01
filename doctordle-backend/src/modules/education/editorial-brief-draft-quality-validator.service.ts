@@ -94,6 +94,28 @@ export type EditorialBriefValidationContext = {
 export type EditorialBriefMimicResolutionContext = {
   resolvedMimics?: Array<{ name: string }>;
   unresolvedMimics?: string[];
+  ambiguousMimics?: string[];
+  proposedMimicResolutions?: Array<{
+    proposedIndex: number;
+    proposedName: string;
+    whyConfused: string;
+    keyDiscriminator: string;
+    resolution: {
+      status: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
+      diagnosisRegistryId?: string;
+      displayLabel?: string;
+      canonicalName?: string;
+      matchType?: string;
+      confidence?: number;
+      suggestions?: Array<{
+        diagnosisRegistryId: string;
+        displayLabel: string;
+        canonicalName: string;
+        matchType: string;
+        confidence: number;
+      }>;
+    };
+  }>;
 };
 
 const GENERIC_FILLER_PATTERNS = [
@@ -677,14 +699,52 @@ export class EditorialBriefDraftQualityValidator {
     const proposed = draft.importantMimics
       .map((mimic) => mimic.diagnosis)
       .filter(Boolean);
-    const unresolved = mimicResolution?.unresolvedMimics ?? [];
-    const resolved = mimicResolution?.resolvedMimics ?? [];
+    const structured = mimicResolution?.proposedMimicResolutions ?? [];
+    const unresolved =
+      structured.length > 0
+        ? structured
+            .filter((item) => item.resolution.status === 'UNRESOLVED')
+            .map((item) => item.proposedName)
+        : (mimicResolution?.unresolvedMimics ?? []);
+    const ambiguous =
+      structured.length > 0
+        ? structured
+            .filter((item) => item.resolution.status === 'AMBIGUOUS')
+            .map((item) => item.proposedName)
+        : (mimicResolution?.ambiguousMimics ?? []);
+    const resolved =
+      structured.length > 0
+        ? structured.filter((item) => item.resolution.status === 'RESOLVED')
+        : (mimicResolution?.resolvedMimics ?? []);
+
+    structured
+      .filter((item) => item.resolution.status === 'SELF')
+      .forEach((item) => {
+        findings.push(
+          this.finding({
+            code: 'invalid_self_mimic_proposal',
+            severity: 'blocker',
+            domain: 'IDENTITY',
+            message:
+              'A proposed mimic resolves to the source diagnosis itself and cannot be treated as a mimic proposal.',
+            affectedPaths: [`importantMimics.${item.proposedIndex}.diagnosis`],
+            excerpts: [item.proposedName],
+            remediation:
+              'Remove the self-target proposal or replace it with a genuine alternative diagnosis.',
+          }),
+        );
+      });
 
     unresolved.forEach((mimic) => {
-      const index = proposed.findIndex(
-        (proposedMimic) =>
-          this.normalize(proposedMimic) === this.normalize(mimic),
+      const structuredItem = structured.find(
+        (item) => this.normalize(item.proposedName) === this.normalize(mimic),
       );
+      const index =
+        structuredItem?.proposedIndex ??
+        proposed.findIndex(
+          (proposedMimic) =>
+            this.normalize(proposedMimic) === this.normalize(mimic),
+        );
       findings.push(
         this.finding({
           code: 'unresolved_proposed_mimic',
@@ -701,7 +761,37 @@ export class EditorialBriefDraftQualityValidator {
       );
     });
 
-    if (proposed.length > 0 && unresolved.length > 0 && resolved.length > 0) {
+    ambiguous.forEach((mimic) => {
+      const structuredItem = structured.find(
+        (item) => this.normalize(item.proposedName) === this.normalize(mimic),
+      );
+      const index =
+        structuredItem?.proposedIndex ??
+        proposed.findIndex(
+          (proposedMimic) =>
+            this.normalize(proposedMimic) === this.normalize(mimic),
+        );
+      findings.push(
+        this.finding({
+          code: 'ambiguous_proposed_mimic_identity',
+          severity: 'info',
+          domain: 'RESOLUTION',
+          message:
+            'A proposed mimic matched multiple plausible registry identities and needs reviewer selection.',
+          affectedPaths:
+            index >= 0 ? [`importantMimics.${index}.diagnosis`] : ['importantMimics'],
+          excerpts: [mimic],
+          remediation:
+            'Choose the intended identity during review; do not infer a relationship from the match.',
+        }),
+      );
+    });
+
+    if (
+      proposed.length > 0 &&
+      (unresolved.length > 0 || ambiguous.length > 0) &&
+      resolved.length > 0
+    ) {
       findings.push(
         this.finding({
           code: 'partial_mimic_resolution',
@@ -709,12 +799,15 @@ export class EditorialBriefDraftQualityValidator {
           domain: 'RESOLUTION',
           message: 'Only some proposed mimics resolved to registry identities.',
           affectedPaths: ['importantMimics'],
-          excerpts: unresolved.slice(0, 5),
+          excerpts: [...unresolved, ...ambiguous].slice(0, 5),
         }),
       );
     }
 
-    if (proposed.length > 0 && unresolved.length === proposed.length) {
+    if (
+      proposed.length > 0 &&
+      unresolved.length + ambiguous.length === proposed.length
+    ) {
       findings.push(
         this.finding({
           code: 'all_proposed_mimics_unresolved',
@@ -722,7 +815,7 @@ export class EditorialBriefDraftQualityValidator {
           domain: 'RESOLUTION',
           message: 'None of the proposed mimics resolved to registry identities.',
           affectedPaths: ['importantMimics'],
-          excerpts: unresolved.slice(0, 5),
+          excerpts: [...unresolved, ...ambiguous].slice(0, 5),
         }),
       );
     }

@@ -15,6 +15,11 @@ import OpenAI from 'openai';
 import { getEnv } from '../../core/config/env.validation';
 import { PrismaService } from '../../core/db/prisma.service';
 import {
+  DifferentialRegistryResolutionService,
+  type DifferentialRegistryResolutionSuggestion,
+} from '../diagnosis-graph/differential-registry-resolution.service';
+import { normalizeDiagnosisTerm } from '../diagnosis-registry/diagnosis-term-normalizer';
+import {
   EditorialBriefDraftQualityValidator,
   type EditorialBriefDraftForValidation,
   type EditorialBriefDraftValidationResult,
@@ -27,6 +32,22 @@ const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v2';
 const PROVIDER_FAILURE_CODE = 'BOOTSTRAP_GENERATION_FAILED';
 
 type EditorialBriefOpenAiClient = Pick<OpenAI, 'chat'>;
+
+export type EditorialBriefProposedMimicResolution = {
+  proposedIndex: number;
+  proposedName: string;
+  whyConfused: string;
+  keyDiscriminator: string;
+  resolution: {
+    status: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
+    diagnosisRegistryId?: string;
+    displayLabel?: string;
+    canonicalName?: string;
+    matchType?: string;
+    confidence?: number;
+    suggestions?: DifferentialRegistryResolutionSuggestion[];
+  };
+};
 
 export type GeneratedEditorialBriefBootstrap = {
   payload: Omit<
@@ -47,8 +68,14 @@ export type GeneratedEditorialBriefBootstrap = {
       name: string;
       diagnosisRegistryId: string;
       displayLabel: string;
+      canonicalName?: string;
+      matchType?: string;
+      confidence?: number;
+      proposedIndex?: number;
     }>;
     unresolvedMimics: string[];
+    ambiguousMimics: string[];
+    proposedMimicResolutions: EditorialBriefProposedMimicResolution[];
   };
 };
 
@@ -62,6 +89,9 @@ export class DiagnosisEditorialBriefGenerationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly validator: EditorialBriefDraftQualityValidator = new EditorialBriefDraftQualityValidator(),
+    private readonly differentialRegistryResolutionService: DifferentialRegistryResolutionService = new DifferentialRegistryResolutionService(
+      prisma,
+    ),
   ) {
     const env = getEnv();
     if (env.OPENAI_API_KEY) {
@@ -136,7 +166,10 @@ export class DiagnosisEditorialBriefGenerationService {
 
     const parsed = this.parseJson(raw);
     const generatedDraft = this.sanitizeDraft(parsed);
-    const resolved = await this.resolveMimics(generatedDraft.importantMimics);
+    const resolved = await this.resolveMimics({
+      mimics: generatedDraft.importantMimics,
+      context,
+    });
     const validation = this.validator.validate({
       draft: generatedDraft,
       context: {
@@ -157,6 +190,8 @@ export class DiagnosisEditorialBriefGenerationService {
       contextHash,
       resolvedMimics: resolved.resolvedMimics,
       unresolvedMimics: resolved.unresolvedMimics,
+      ambiguousMimics: resolved.ambiguousMimics,
+      proposedMimicResolutions: resolved.proposedMimicResolutions,
     };
 
     if (validation.status === 'BLOCKED') {
@@ -197,7 +232,10 @@ export class DiagnosisEditorialBriefGenerationService {
         resolvedMimicIds: resolved.resolvedMimics.map(
           (mimic) => mimic.diagnosisRegistryId,
         ),
-        unresolvedMimics: resolved.unresolvedMimics,
+        unresolvedMimics: [
+          ...resolved.unresolvedMimics,
+          ...resolved.ambiguousMimics,
+        ],
       }),
       generatedDraft,
       validation,
@@ -424,56 +462,99 @@ export class DiagnosisEditorialBriefGenerationService {
     };
   }
 
-  private async resolveMimics(
-    mimics: EditorialBriefDraftForValidation['importantMimics'],
-  ) {
-    const names = [
-      ...new Set(mimics.map((mimic) => mimic.diagnosis.trim()).filter(Boolean)),
-    ];
-    if (!names.length) {
-      return { resolvedMimics: [], unresolvedMimics: [] };
-    }
-    const rows = await this.prisma.diagnosisRegistry.findMany({
-      where: {
-        OR: [
-          { displayLabel: { in: names } },
-          { canonicalName: { in: names } },
-          { aliases: { some: { term: { in: names }, active: true } } },
-        ],
-      },
-      select: {
-        id: true,
-        displayLabel: true,
-        canonicalName: true,
-        aliases: {
-          where: { active: true },
-          select: { term: true },
-        },
-      },
-    });
-    const normalizedToRow = new Map<string, (typeof rows)[number]>();
-    for (const row of rows) {
+  private async resolveMimics(input: {
+    mimics: EditorialBriefDraftForValidation['importantMimics'];
+    context: Awaited<
+      ReturnType<DiagnosisEditorialBriefGenerationService['buildBootstrapContext']>
+    >;
+  }) {
+    const sourceIdentitySet = new Set(
       [
-        row.displayLabel,
-        row.canonicalName,
-        ...row.aliases.map((alias) => alias.term),
-      ].forEach((name) => normalizedToRow.set(this.normalize(name), row));
-    }
-    const resolvedMimics = [];
-    const unresolvedMimics = [];
-    for (const name of names) {
-      const row = normalizedToRow.get(this.normalize(name));
-      if (row) {
-        resolvedMimics.push({
-          name,
-          diagnosisRegistryId: row.id,
-          displayLabel: row.displayLabel || row.canonicalName,
+        input.context.registry.displayLabel,
+        input.context.registry.canonicalName,
+        ...input.context.registry.aliases.map((alias) => alias.term),
+      ]
+        .map((term) => normalizeDiagnosisTerm(term ?? ''))
+        .filter(Boolean),
+    );
+    const proposedMimicResolutions: EditorialBriefProposedMimicResolution[] = [];
+
+    for (const [index, mimic] of input.mimics.entries()) {
+      const proposedName = mimic.diagnosis.trim();
+      const normalizedProposed = normalizeDiagnosisTerm(proposedName);
+
+      if (normalizedProposed && sourceIdentitySet.has(normalizedProposed)) {
+        proposedMimicResolutions.push({
+          proposedIndex: index,
+          proposedName,
+          whyConfused: mimic.whyConfused,
+          keyDiscriminator: mimic.keyDiscriminator,
+          resolution: {
+            status: 'SELF',
+            confidence: 1,
+            suggestions: [],
+          },
         });
-      } else {
-        unresolvedMimics.push(name);
+        continue;
       }
+
+      const resolution =
+        await this.differentialRegistryResolutionService.resolve({
+          rawText: proposedName,
+          contextDiagnosisRegistryId: input.context.registry.id,
+        });
+      const resolvedSuggestion =
+        resolution.resolvedRegistryId && resolution.suggestions.length
+          ? resolution.suggestions.find(
+              (suggestion) =>
+                suggestion.diagnosisRegistryId === resolution.resolvedRegistryId,
+            ) ?? resolution.suggestions[0]
+          : undefined;
+
+      proposedMimicResolutions.push({
+        proposedIndex: index,
+        proposedName,
+        whyConfused: mimic.whyConfused,
+        keyDiscriminator: mimic.keyDiscriminator,
+        resolution: {
+          status: resolution.status.toUpperCase() as
+            | 'RESOLVED'
+            | 'AMBIGUOUS'
+            | 'UNRESOLVED',
+          diagnosisRegistryId: resolution.resolvedRegistryId,
+          displayLabel: resolution.resolvedDisplayLabel,
+          canonicalName: resolvedSuggestion?.canonicalName,
+          matchType: resolution.matchType,
+          confidence: resolution.confidence,
+          suggestions: resolution.suggestions,
+        },
+      });
     }
-    return { resolvedMimics, unresolvedMimics };
+
+    const resolvedMimics = proposedMimicResolutions
+      .filter((item) => item.resolution.status === 'RESOLVED')
+      .map((item) => ({
+        name: item.proposedName,
+        diagnosisRegistryId: item.resolution.diagnosisRegistryId as string,
+        displayLabel: item.resolution.displayLabel as string,
+        canonicalName: item.resolution.canonicalName,
+        matchType: item.resolution.matchType,
+        confidence: item.resolution.confidence,
+        proposedIndex: item.proposedIndex,
+      }));
+    const unresolvedMimics = proposedMimicResolutions
+      .filter((item) => item.resolution.status === 'UNRESOLVED')
+      .map((item) => item.proposedName);
+    const ambiguousMimics = proposedMimicResolutions
+      .filter((item) => item.resolution.status === 'AMBIGUOUS')
+      .map((item) => item.proposedName);
+
+    return {
+      resolvedMimics,
+      unresolvedMimics,
+      ambiguousMimics,
+      proposedMimicResolutions,
+    };
   }
 
   private sanitizeDraft(value: unknown): EditorialBriefDraftForValidation {

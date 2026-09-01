@@ -266,6 +266,99 @@ describe('EditorialBriefDraftQualityValidator', () => {
       ]),
     );
   });
+
+  it('surfaces ambiguous and self proposed mimic identity findings without clinical-validity wording', () => {
+    const draft: EditorialBriefDraftForValidation = {
+      ...strongDermatitisHerpetiformisDraft().draft,
+      importantMimics: [
+        {
+          diagnosis: 'MI',
+          whyConfused:
+            'The abbreviation may point at multiple registry identities.',
+          keyDiscriminator:
+            'Reviewer identity selection is required before promotion.',
+        },
+        {
+          diagnosis: 'Dermatitis herpetiformis',
+          whyConfused:
+            'The target diagnosis was repeated as a proposed mimic.',
+          keyDiscriminator:
+            'This is the same identity rather than a separate alternative.',
+        },
+      ],
+    };
+
+    const result = validator.validate({
+      draft,
+      context: strongDermatitisHerpetiformisDraft().context,
+      mimicResolution: {
+        proposedMimicResolutions: [
+          {
+            proposedIndex: 0,
+            proposedName: 'MI',
+            whyConfused:
+              'The abbreviation may point at multiple registry identities.',
+            keyDiscriminator:
+              'Reviewer identity selection is required before promotion.',
+            resolution: {
+              status: 'AMBIGUOUS',
+              confidence: 0.98,
+              suggestions: [
+                {
+                  diagnosisRegistryId: 'registry-mi-1',
+                  displayLabel: 'Myocardial infarction',
+                  canonicalName: 'myocardial infarction',
+                  matchType: 'alias',
+                  confidence: 0.98,
+                },
+                {
+                  diagnosisRegistryId: 'registry-mi-2',
+                  displayLabel: 'Mitral insufficiency',
+                  canonicalName: 'mitral insufficiency',
+                  matchType: 'alias',
+                  confidence: 0.98,
+                },
+              ],
+            },
+          },
+          {
+            proposedIndex: 1,
+            proposedName: 'Dermatitis herpetiformis',
+            whyConfused:
+              'The target diagnosis was repeated as a proposed mimic.',
+            keyDiscriminator:
+              'This is the same identity rather than a separate alternative.',
+            resolution: {
+              status: 'SELF',
+              confidence: 1,
+              suggestions: [],
+            },
+          },
+        ],
+      },
+    });
+
+    expect(result.status).toBe('BLOCKED');
+    expect(result.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'ambiguous_proposed_mimic_identity',
+          severity: 'info',
+          domain: 'RESOLUTION',
+          affectedPaths: ['importantMimics.0.diagnosis'],
+        }),
+        expect.objectContaining({
+          code: 'invalid_self_mimic_proposal',
+          severity: 'blocker',
+          domain: 'IDENTITY',
+          affectedPaths: ['importantMimics.1.diagnosis'],
+        }),
+      ]),
+    );
+    expect(result.findings.map((finding) => finding.code)).not.toContain(
+      'invalid_clinical_mimic',
+    );
+  });
 });
 
 function strongDermatitisHerpetiformisDraft() {

@@ -2,7 +2,7 @@ import {
   BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { AiDraftReviewStatus } from '@prisma/client';
+import { AiDraftReviewStatus, DiagnosisAliasKind } from '@prisma/client';
 import { resetEnvCacheForTests } from '../../core/config/env.validation';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
 import { EditorialBriefDraftQualityValidator } from './editorial-brief-draft-quality-validator.service';
@@ -34,7 +34,10 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     resetEnvCacheForTests();
   });
 
-  function buildService(providerPayload: unknown = validProviderPayload()) {
+  function buildService(
+    providerPayload: unknown = validProviderPayload(),
+    registry: ReturnType<typeof bootstrapRegistry> = bootstrapRegistry(),
+  ) {
     Object.assign(process.env, requiredEnv);
     process.env.OPENAI_API_KEY = 'test-key';
     resetEnvCacheForTests();
@@ -49,12 +52,13 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     });
     const prisma = {
       diagnosisRegistry: {
-        findUnique: jest.fn().mockResolvedValue(bootstrapRegistry()),
+        findUnique: jest.fn().mockResolvedValue(registry),
         findMany: jest.fn().mockResolvedValue([
           {
             id: 'mimic-1',
             displayLabel: 'Bullous pemphigoid',
             canonicalName: 'bullous pemphigoid',
+            canonicalNormalized: 'bullous pemphigoid',
             aliases: [],
           },
         ]),
@@ -147,6 +151,40 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     expect(result.payload.requiredTeachingRuleIds).toEqual([]);
     expect(result.payload.requiredMimicIds).toEqual(['mimic-1']);
     expect(result.payload.summary).toContain('Dermatitis herpetiformis');
+    expect(result.provenance.resolvedMimics).toEqual([
+      expect.objectContaining({
+        name: 'Bullous pemphigoid',
+        diagnosisRegistryId: 'mimic-1',
+        displayLabel: 'Bullous pemphigoid',
+        canonicalName: 'bullous pemphigoid',
+        matchType: 'display_label',
+        confidence: 1,
+        proposedIndex: 0,
+      }),
+    ]);
+    expect(result.provenance.proposedMimicResolutions).toEqual([
+      expect.objectContaining({
+        proposedIndex: 0,
+        proposedName: 'Bullous pemphigoid',
+        whyConfused: expect.stringContaining('pruritic blistering'),
+        keyDiscriminator: expect.stringContaining(
+          'grouped extensor papulovesicles',
+        ),
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-1',
+          matchType: 'display_label',
+        }),
+      }),
+      expect.objectContaining({
+        proposedIndex: 1,
+        proposedName: 'Scabies',
+        resolution: expect.objectContaining({
+          status: 'UNRESOLVED',
+          suggestions: [],
+        }),
+      }),
+    ]);
     expect(result.provenance).toEqual(
       expect.objectContaining({
         provider: 'openai',
@@ -155,6 +193,333 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
         promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
       }),
     );
+  });
+
+  it('resolves proposed mimics by accepted alias and normalized parenthetical identity without creating registry or graph artifacts', async () => {
+    const { service, prisma } = buildService({
+      ...validProviderPayload(),
+      importantMimics: [
+        {
+          diagnosis: 'BP',
+          whyConfused:
+            'Both can present with pruritic blistering eruptions in adults.',
+          keyDiscriminator:
+            'Dermatitis herpetiformis favors grouped extensor papulovesicles and granular IgA context.',
+        },
+        {
+          diagnosis: 'Scabies (infestation)',
+          whyConfused:
+            'Both can produce intense itch and excoriated papules.',
+          keyDiscriminator:
+            'Scabies is separated by burrows and household spread rather than extensor grouping.',
+        },
+      ],
+    });
+    prisma.diagnosisRegistry.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'mimic-1',
+          displayLabel: 'Bullous pemphigoid',
+          canonicalName: 'bullous pemphigoid',
+          canonicalNormalized: 'bullous pemphigoid',
+          aliases: [
+            {
+              normalizedTerm: 'bp',
+              kind: DiagnosisAliasKind.ACCEPTED,
+              acceptedForMatch: true,
+            },
+          ],
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'mimic-2',
+          displayLabel: 'Scabies',
+          canonicalName: 'scabies infestation',
+          canonicalNormalized: 'scabies infestation',
+          aliases: [],
+        },
+      ]);
+
+    const result = await service.generate('registry-1');
+
+    expect(result.payload.requiredMimicIds).toEqual(['mimic-1', 'mimic-2']);
+    expect(result.provenance.proposedMimicResolutions).toEqual([
+      expect.objectContaining({
+        proposedName: 'BP',
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-1',
+          matchType: 'alias',
+          confidence: 0.98,
+        }),
+      }),
+      expect.objectContaining({
+        proposedName: 'Scabies (infestation)',
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-2',
+          matchType: 'canonical',
+          confidence: 1,
+        }),
+      }),
+    ]);
+    expect(prisma).not.toHaveProperty('diagnosisGraphCandidate');
+    expect(prisma).not.toHaveProperty('diagnosisGraphFact');
+    expect(prisma).not.toHaveProperty('diagnosisAlias');
+  });
+
+  it('retains ambiguous proposed mimic suggestions without mapping them into requiredMimicIds', async () => {
+    const { service, prisma } = buildService({
+      ...validProviderPayload(),
+      importantMimics: [
+        {
+          diagnosis: 'MI',
+          whyConfused:
+            'The abbreviation may refer to multiple registry identities.',
+          keyDiscriminator:
+            'Reviewer selection is required before identity-dependent promotion.',
+        },
+        validProviderPayload().importantMimics[1],
+      ],
+    });
+    prisma.diagnosisRegistry.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'mimic-1',
+          displayLabel: 'Myocardial infarction',
+          canonicalName: 'myocardial infarction',
+          canonicalNormalized: 'myocardial infarction',
+          aliases: [
+            {
+              normalizedTerm: 'mi',
+              kind: DiagnosisAliasKind.ABBREVIATION,
+              acceptedForMatch: true,
+            },
+          ],
+        },
+        {
+          id: 'mimic-2',
+          displayLabel: 'Mitral insufficiency',
+          canonicalName: 'mitral insufficiency',
+          canonicalNormalized: 'mitral insufficiency',
+          aliases: [
+            {
+              normalizedTerm: 'mi',
+              kind: DiagnosisAliasKind.ABBREVIATION,
+              acceptedForMatch: true,
+            },
+          ],
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    const result = await service.generate('registry-1');
+
+    expect(result.payload.requiredMimicIds).toEqual([]);
+    expect(result.payload.graphGuidance).toEqual(
+      expect.arrayContaining([
+        'Unresolved proposed mimic for review: MI.',
+        'Unresolved proposed mimic for review: Scabies.',
+      ]),
+    );
+    expect(result.provenance.ambiguousMimics).toEqual(['MI']);
+    expect(result.provenance.proposedMimicResolutions[0]).toEqual(
+      expect.objectContaining({
+        proposedName: 'MI',
+        resolution: expect.objectContaining({
+          status: 'AMBIGUOUS',
+          confidence: 0.98,
+          suggestions: expect.arrayContaining([
+            expect.objectContaining({ diagnosisRegistryId: 'mimic-1' }),
+            expect.objectContaining({ diagnosisRegistryId: 'mimic-2' }),
+          ]),
+        }),
+      }),
+    );
+    expect(result.validation.infoFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'ambiguous_proposed_mimic_identity',
+          severity: 'info',
+          domain: 'RESOLUTION',
+          affectedPaths: ['importantMimics.0.diagnosis'],
+        }),
+      ]),
+    );
+  });
+
+  it('blocks self-diagnosis mimic proposals without resolving them as relationships', async () => {
+    const { service, prisma } = buildService({
+      ...validProviderPayload(),
+      importantMimics: [
+        {
+          diagnosis: 'Dermatitis herpetiformis',
+          whyConfused:
+            'The target diagnosis was repeated in the mimic list.',
+          keyDiscriminator:
+            'This is a self-target identity rather than an alternative diagnosis.',
+        },
+        validProviderPayload().importantMimics[1],
+      ],
+    });
+    prisma.diagnosisRegistry.findMany.mockResolvedValue([]);
+
+    await expect(service.generate('registry-1')).rejects.toMatchObject({
+      response: expect.objectContaining({
+        blockers: expect.arrayContaining(['invalid_self_mimic_proposal']),
+      }),
+    });
+    expect(prisma.diagnosisRegistry.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves Osteogenesis imperfecta proposed mimic identities when both resolve', async () => {
+    const { service, prisma } = buildService(
+      providerPayloadFor('Osteogenesis imperfecta', [
+        {
+          diagnosis: 'Non-accidental injury',
+          whyConfused:
+            'Both may be considered during recurrent fracture evaluation.',
+          keyDiscriminator:
+            'Connective-tissue clues and family context separate the generated proposal from injury-pattern review.',
+        },
+        {
+          diagnosis: 'Hypophosphatasia',
+          whyConfused:
+            'Both may be discussed around bone fragility and skeletal symptoms.',
+          keyDiscriminator:
+            'The draft asks editors to compare biochemical framing and inherited bone pattern before promotion.',
+        },
+      ]),
+      registryFor('registry-oi', 'Osteogenesis imperfecta'),
+    );
+    prisma.diagnosisRegistry.findMany
+      .mockResolvedValueOnce([
+        registryRow('mimic-nai', 'Non-accidental injury'),
+      ])
+      .mockResolvedValueOnce([
+        registryRow('mimic-hpp', 'Hypophosphatasia'),
+      ]);
+
+    const result = await service.generate('registry-oi');
+
+    expect(result.payload.requiredMimicIds).toEqual([
+      'mimic-nai',
+      'mimic-hpp',
+    ]);
+    expect(result.provenance.proposedMimicResolutions).toEqual([
+      expect.objectContaining({
+        proposedName: 'Non-accidental injury',
+        whyConfused: expect.stringContaining('recurrent fracture'),
+        keyDiscriminator: expect.stringContaining('Connective-tissue'),
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-nai',
+        }),
+      }),
+      expect.objectContaining({
+        proposedName: 'Hypophosphatasia',
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-hpp',
+        }),
+      }),
+    ]);
+  });
+
+  it('retains unresolved Osteogenesis imperfecta proposals without creating registry or graph artifacts', async () => {
+    const { service, prisma } = buildService(
+      providerPayloadFor('Osteogenesis imperfecta', [
+        {
+          diagnosis: 'Non-accidental injury',
+          whyConfused:
+            'Both may be considered during recurrent fracture evaluation.',
+          keyDiscriminator:
+            'Review injury-pattern context separately from inherited connective-tissue clues.',
+        },
+        {
+          diagnosis: 'Hypophosphatasia',
+          whyConfused:
+            'Both may be discussed around bone fragility and skeletal symptoms.',
+          keyDiscriminator:
+            'Review biochemical framing separately from inherited connective-tissue clues.',
+        },
+      ]),
+      registryFor('registry-oi', 'Osteogenesis imperfecta'),
+    );
+    prisma.diagnosisRegistry.findMany.mockResolvedValue([]);
+
+    const result = await service.generate('registry-oi');
+
+    expect(result.payload.requiredMimicIds).toEqual([]);
+    expect(result.provenance.unresolvedMimics).toEqual([
+      'Non-accidental injury',
+      'Hypophosphatasia',
+    ]);
+    expect(result.provenance.proposedMimicResolutions[0]).toEqual(
+      expect.objectContaining({
+        proposedName: 'Non-accidental injury',
+        whyConfused: expect.stringContaining('recurrent fracture'),
+        keyDiscriminator: expect.stringContaining('injury-pattern'),
+        resolution: expect.objectContaining({ status: 'UNRESOLVED' }),
+      }),
+    );
+    expect(prisma).not.toHaveProperty('diagnosisRegistryCandidate');
+    expect(prisma).not.toHaveProperty('diagnosisGraphCandidate');
+    expect(prisma).not.toHaveProperty('diagnosisGraphFact');
+  });
+
+  it('resolves Osteomalacia proposed identities without implying governed mimic authority', async () => {
+    const { service, prisma } = buildService(
+      providerPayloadFor('Osteomalacia', [
+        {
+          diagnosis: 'Osteoporosis',
+          whyConfused:
+            'Both may enter review around fractures and adult skeletal symptoms.',
+          keyDiscriminator:
+            'The generated proposal asks editors to compare mineralization clues against density framing.',
+        },
+        {
+          diagnosis: 'Vitamin D deficiency',
+          whyConfused:
+            'Both may appear near mineral metabolism and skeletal symptom explanations.',
+          keyDiscriminator:
+            'The generated proposal leaves relationship semantics for human review before promotion.',
+        },
+      ]),
+      registryFor('registry-osteo', 'Osteomalacia'),
+    );
+    prisma.diagnosisRegistry.findMany
+      .mockResolvedValueOnce([registryRow('mimic-osteoporosis', 'Osteoporosis')])
+      .mockResolvedValueOnce([
+        registryRow('mimic-vitd', 'Vitamin D deficiency'),
+      ]);
+
+    const result = await service.generate('registry-osteo');
+
+    expect(result.payload.requiredMimicIds).toEqual([
+      'mimic-osteoporosis',
+      'mimic-vitd',
+    ]);
+    expect(result.provenance.proposedMimicResolutions[1]).toEqual(
+      expect.objectContaining({
+        proposedName: 'Vitamin D deficiency',
+        resolution: expect.objectContaining({
+          status: 'RESOLVED',
+          diagnosisRegistryId: 'mimic-vitd',
+          matchType: 'display_label',
+        }),
+      }),
+    );
+    expect(result.provenance.proposedMimicResolutions[1]).not.toHaveProperty(
+      'approvedMimic',
+    );
+    expect(result.provenance.proposedMimicResolutions[1]).not.toHaveProperty(
+      'validMimic',
+    );
+    expect(prisma).not.toHaveProperty('diagnosisTeachingRelationship');
+    expect(prisma).not.toHaveProperty('diagnosisEvidenceRelationship');
+    expect(prisma).not.toHaveProperty('diagnosisGraphFact');
   });
 
   it('blocks generic-only output and records a rejected audit', async () => {
@@ -306,6 +671,52 @@ function bootstrapRegistry() {
           canonicalName: 'bullous pemphigoid',
         },
       },
+    ],
+  };
+}
+
+function registryFor(id: string, diagnosisName: string) {
+  return {
+    ...bootstrapRegistry(),
+    id,
+    canonicalName: diagnosisName.toLowerCase(),
+    canonicalNormalized: diagnosisName.toLowerCase(),
+    displayLabel: diagnosisName,
+    aliases: [],
+    graphFacts: [],
+  };
+}
+
+function registryRow(id: string, diagnosisName: string) {
+  return {
+    id,
+    displayLabel: diagnosisName,
+    canonicalName: diagnosisName.toLowerCase(),
+    canonicalNormalized: diagnosisName.toLowerCase(),
+    aliases: [],
+  };
+}
+
+function providerPayloadFor(
+  targetDiagnosis: string,
+  importantMimics: ReturnType<typeof validProviderPayload>['importantMimics'],
+) {
+  return {
+    ...validProviderPayload(),
+    targetDiagnosis,
+    educationalScope: `Teach ${targetDiagnosis} as a diagnosis-specific reasoning scaffold with proposed mimic identities preserved for review.`,
+    learningGoals: [
+      `Use ${targetDiagnosis} clue sequencing to update diagnostic likelihood during the case.`,
+      `Separate ${targetDiagnosis} from proposed alternatives using concrete discriminator wording.`,
+      `Explain which proposed ${targetDiagnosis} relationships need human review before promotion.`,
+    ],
+    coreClinicalPattern: `${targetDiagnosis} should be taught through a reviewable clinical pattern, staged uncertainty, and explicit discriminator logic.`,
+    importantMimics,
+    caseGenerationGuidance: [
+      `Keep proposed alternatives plausible until ${targetDiagnosis} discriminators appear.`,
+    ],
+    educationGuidance: [
+      `Teach ${targetDiagnosis} identity resolution as proposal metadata, not authority.`,
     ],
   };
 }
