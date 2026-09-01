@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
+import { DiagnosisEditorialBriefCandidateStatus } from '@prisma/client';
 import { DiagnosisEditorialBriefService } from './diagnosis-editorial-brief.service';
+import { buildDiagnosisEditorialBriefMaterialHash } from './diagnosis-editorial-brief-material';
 import type { GeneratedEditorialBriefBootstrap } from './diagnosis-editorial-brief-generation.service';
 
 describe('DiagnosisEditorialBriefService', () => {
@@ -24,25 +26,60 @@ describe('DiagnosisEditorialBriefService', () => {
       generate: jest.fn().mockResolvedValue(generation),
       recordSuccessfulAudit: jest.fn().mockResolvedValue(undefined),
     };
+    const briefCandidateService = {
+      buildBaseBriefSnapshot: jest.fn((brief) => ({
+        baseBriefId: brief?.id ?? null,
+        baseBriefVersion: brief?.version ?? null,
+        baseBriefMaterialHash: brief
+          ? buildDiagnosisEditorialBriefMaterialHash(brief)
+          : null,
+      })),
+      createCandidate: jest.fn().mockImplementation((input) =>
+        Promise.resolve(
+          candidateRow({
+            baseBriefId: input.baseBriefSnapshot.baseBriefId,
+            baseBriefVersion: input.baseBriefSnapshot.baseBriefVersion,
+            baseBriefMaterialHash: input.baseBriefSnapshot.baseBriefMaterialHash,
+            proposedBrief: input.proposedBrief,
+            resolvedMimics: input.resolvedMimics,
+            unresolvedMimics: input.unresolvedMimics,
+            validationStatus: input.validation.status,
+            validationSummary: input.validation.summary,
+            validationBlockers: input.validation.blockers,
+            validationWarnings: input.validation.warnings,
+            validationMetadata: input.validation.metadata,
+            generationProvider: input.generationProvider,
+            generationModel: input.generationModel,
+            generatorVersion: input.generatorVersion,
+            promptVersion: input.promptVersion,
+            generatedAt: input.generatedAt,
+          }),
+        ),
+      ),
+    };
     return {
       prisma,
       lifecyclePolicy,
       briefGenerationService,
+      briefCandidateService,
       service: new DiagnosisEditorialBriefService(
         prisma as never,
         lifecyclePolicy as never,
         briefGenerationService as never,
+        briefCandidateService as never,
       ),
     };
   }
 
-  it('generates a provider-backed brief draft without requiring Education, Cases or Teaching Rules', async () => {
-    const { prisma, service, lifecyclePolicy, briefGenerationService } =
-      buildService();
+  it('generates a provider-backed brief candidate without creating a governed Brief', async () => {
+    const {
+      prisma,
+      service,
+      lifecyclePolicy,
+      briefGenerationService,
+      briefCandidateService,
+    } = buildService();
     prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(null);
-    prisma.diagnosisEditorialBrief.create.mockImplementation(({ data }) =>
-      Promise.resolve(briefRow(data)),
-    );
 
     const result = await service.generateBrief('registry-1');
 
@@ -51,51 +88,99 @@ describe('DiagnosisEditorialBriefService', () => {
     );
     expect(briefGenerationService.generate).toHaveBeenCalledWith('registry-1');
     expect(prisma.diagnosisRegistry.findUnique).not.toHaveBeenCalled();
-    expect(prisma.diagnosisEditorialBrief.create).toHaveBeenCalledWith(
+    expect(prisma.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(prisma.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(briefCandidateService.createCandidate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'NEEDS_REVIEW',
-          requiredTeachingRuleIds: [],
-          learningGoals: expect.arrayContaining([
-            expect.stringContaining('Dermatitis herpetiformis'),
-          ]),
-        }),
+        diagnosisRegistryId: 'registry-1',
+        baseBriefSnapshot: {
+          baseBriefId: null,
+          baseBriefVersion: null,
+          baseBriefMaterialHash: null,
+        },
+        proposedBrief: {
+          generatedDraft: expect.objectContaining({
+            targetDiagnosis: 'Dermatitis herpetiformis',
+          }),
+          mappedBriefPayload: expect.objectContaining({
+            requiredTeachingRuleIds: [],
+            learningGoals: expect.arrayContaining([
+              expect.stringContaining('Dermatitis herpetiformis'),
+            ]),
+          }),
+        },
       }),
     );
     expect(briefGenerationService.recordSuccessfulAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         diagnosisRegistryId: 'registry-1',
-        briefId: 'brief-1',
+        candidateId: 'candidate-1',
       }),
     );
-    expect(result.status).toBe('NEEDS_REVIEW');
-    expect(result.requiredTeachingRuleIds).toEqual([]);
-  });
-
-  it('generated brief is never active', async () => {
-    const { prisma, service } = buildService();
-    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(
-      briefRow({ status: 'ACTIVE', version: 3 }),
+    expect(result.reviewStatus).toBe(
+      DiagnosisEditorialBriefCandidateStatus.PENDING_REVIEW,
     );
-    prisma.diagnosisEditorialBrief.update.mockImplementation(({ data }) =>
-      Promise.resolve(briefRow({ ...data, version: 4 })),
-    );
-
-    const result = await service.generateBrief('registry-1');
-
-    expect(prisma.diagnosisEditorialBrief.update).toHaveBeenCalledWith(
+    expect(result.proposedBrief).toEqual(
       expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'NEEDS_REVIEW',
-          version: { increment: 1 },
+        generatedDraft: expect.objectContaining({
+          targetDiagnosis: 'Dermatitis herpetiformis',
         }),
       }),
     );
-    expect(result.status).toBe('NEEDS_REVIEW');
+  });
+
+  it.each(['NEEDS_REVIEW', 'APPROVED', 'ACTIVE'] as const)(
+    'generates a candidate without mutating an existing %s governed Brief',
+    async (status) => {
+      const { prisma, service, briefCandidateService } = buildService();
+      const existingBrief = briefRow({ status, version: 4 });
+      const materialHash =
+        buildDiagnosisEditorialBriefMaterialHash(existingBrief);
+      prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(existingBrief);
+
+      const result = await service.generateBrief('registry-1');
+
+      expect(prisma.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+      expect(prisma.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+      expect(briefCandidateService.createCandidate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseBriefSnapshot: {
+            baseBriefId: 'brief-1',
+            baseBriefVersion: 4,
+            baseBriefMaterialHash: materialHash,
+          },
+        }),
+      );
+      expect(result.baseBriefId).toBe('brief-1');
+      expect(result.baseBriefVersion).toBe(4);
+      expect(result.baseBriefMaterialHash).toBe(materialHash);
+      expect(existingBrief.status).toBe(status);
+      expect(existingBrief.version).toBe(4);
+      expect(buildDiagnosisEditorialBriefMaterialHash(existingBrief)).toBe(
+        materialHash,
+      );
+    },
+  );
+
+  it('captures base Brief identity before provider generation', async () => {
+    const { prisma, service, briefGenerationService } = buildService();
+    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(
+      briefRow({ version: 7 }),
+    );
+
+    await service.generateBrief('registry-1');
+
+    const baseReadOrder =
+      prisma.diagnosisEditorialBrief.findUnique.mock.invocationCallOrder[0];
+    const generationOrder =
+      briefGenerationService.generate.mock.invocationCallOrder[0];
+    expect(baseReadOrder).toBeLessThan(generationOrder);
   });
 
   it('provider failure does not fall back to generic successful content', async () => {
-    const { prisma, service, briefGenerationService } = buildService();
+    const { prisma, service, briefGenerationService, briefCandidateService } =
+      buildService();
+    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(null);
     briefGenerationService.generate.mockRejectedValue(
       new BadRequestException({
         code: 'BOOTSTRAP_GENERATION_FAILED',
@@ -107,6 +192,7 @@ describe('DiagnosisEditorialBriefService', () => {
     );
     expect(prisma.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
     expect(prisma.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(briefCandidateService.createCandidate).not.toHaveBeenCalled();
   });
 
   it('approved active brief is returned for generation context', async () => {
@@ -220,7 +306,7 @@ function generatedBrief(
     provenance: {
       provider: 'openai',
       model: 'gpt-4o-mini',
-      generatorVersion: 'DiagnosisEditorialBriefGenerationService.v1',
+      generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
       promptVersion: 'diagnosis_editorial_brief_bootstrap.v1',
       generatedAt: '2026-01-01T00:00:00.000Z',
       diagnosisRegistryId: 'registry-1',
@@ -234,6 +320,48 @@ function generatedBrief(
       ],
       unresolvedMimics: [],
     },
+    ...overrides,
+  };
+}
+
+function candidateRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'candidate-1',
+    diagnosisRegistryId: 'registry-1',
+    baseBriefId: null,
+    baseBriefVersion: null,
+    baseBriefMaterialHash: null,
+    generationPurpose: 'AI_EDITORIAL_BRIEF_BOOTSTRAP',
+    generationProvider: 'openai',
+    generationModel: 'gpt-4o-mini',
+    generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
+    promptVersion: 'diagnosis_editorial_brief_bootstrap.v1',
+    generatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    inputContext: {},
+    contextHash: 'context-hash',
+    sourceArtifactIds: null,
+    proposedBrief: {},
+    resolvedMimics: [],
+    unresolvedMimics: [],
+    validationStatus: 'PASSED',
+    validationSummary: {},
+    validationBlockers: [],
+    validationWarnings: [],
+    validationMetadata: null,
+    reviewStatus: DiagnosisEditorialBriefCandidateStatus.PENDING_REVIEW,
+    latestReviewDecisionId: null,
+    acceptedAt: null,
+    acceptedByUserId: null,
+    supersededByCandidateId: null,
+    applicationStatus: 'NOT_REQUESTED',
+    appliedAt: null,
+    appliedByUserId: null,
+    resultingBriefId: null,
+    resultingBriefVersion: null,
+    applicationFailureReason: null,
+    createdByUserId: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
 }

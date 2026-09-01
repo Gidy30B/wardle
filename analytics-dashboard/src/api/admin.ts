@@ -13,6 +13,7 @@ import type {
   CreateRegistryCandidatePayload,
   DashboardPayload,
   DiagnosisEditorialBrief,
+  DiagnosisEditorialBriefCandidate,
   DiagnosisEditorialOnboarding,
   DiagnosisEditorialOnboardingAction,
   DiagnosisEditorialOnboardingSummary,
@@ -857,7 +858,7 @@ export function generateDiagnosisEditorialBrief(
   client: ApiClient,
   diagnosisRegistryId: string,
 ) {
-  return client.post<DiagnosisEditorialBrief>(
+  return client.post<DiagnosisEditorialBriefCandidate>(
     `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/generate`,
   );
 }

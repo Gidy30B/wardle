@@ -3,10 +3,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, type DiagnosisEditorialBrief } from '@prisma/client';
+import {
+  Prisma,
+  ValidationOutcome,
+  type DiagnosisEditorialBrief,
+} from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
 import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
+import { DiagnosisEditorialBriefCandidateService } from './diagnosis-editorial-brief-candidate.service';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
+import type { EditorialBriefDraftValidationResult } from './editorial-brief-draft-quality-validator.service';
 
 const VALID_STATUSES = [
   'DRAFT',
@@ -64,6 +70,9 @@ export class DiagnosisEditorialBriefService {
       prisma,
     ),
     private readonly briefGenerationService: DiagnosisEditorialBriefGenerationService = new DiagnosisEditorialBriefGenerationService(
+      prisma,
+    ),
+    private readonly briefCandidateService: DiagnosisEditorialBriefCandidateService = new DiagnosisEditorialBriefCandidateService(
       prisma,
     ),
   ) {}
@@ -162,36 +171,63 @@ export class DiagnosisEditorialBriefService {
 
   async generateBrief(diagnosisRegistryId: string) {
     await this.lifecyclePolicy.assertBootstrapReady(diagnosisRegistryId);
-    const generation =
-      await this.briefGenerationService.generate(diagnosisRegistryId);
-    const existing = await this.prisma.diagnosisEditorialBrief.findUnique({
+    const baseBrief = await this.prisma.diagnosisEditorialBrief.findUnique({
       where: { diagnosisRegistryId },
     });
-
-    const brief = existing
-      ? await this.prisma.diagnosisEditorialBrief.update({
-          where: { diagnosisRegistryId },
-          data: {
-            ...generation.payload,
-            status: 'NEEDS_REVIEW',
-            version: { increment: 1 },
-          },
-        })
-      : await this.prisma.diagnosisEditorialBrief.create({
-          data: {
-            diagnosisRegistry: { connect: { id: diagnosisRegistryId } },
-            ...generation.payload,
-            status: 'NEEDS_REVIEW',
-          },
-        });
+    const baseBriefSnapshot =
+      this.briefCandidateService.buildBaseBriefSnapshot(baseBrief);
+    const generation =
+      await this.briefGenerationService.generate(diagnosisRegistryId);
+    const candidate = await this.briefCandidateService.createCandidate({
+      diagnosisRegistryId,
+      proposedBrief: {
+        generatedDraft: generation.generatedDraft,
+        mappedBriefPayload: generation.payload,
+      },
+      inputContext: {
+        contextHash: generation.provenance.contextHash,
+        promptVersion: generation.provenance.promptVersion,
+        generatorVersion: generation.provenance.generatorVersion,
+      },
+      contextHash: generation.provenance.contextHash,
+      resolvedMimics: generation.provenance.resolvedMimics,
+      unresolvedMimics: generation.provenance.unresolvedMimics,
+      validation: {
+        status: this.toValidationOutcome(generation.validation.status),
+        blockers: generation.validation.blockers,
+        warnings: generation.validation.warnings,
+        metadata: {
+          qualitySignals: generation.validation.qualitySignals,
+        },
+        summary: {
+          status: generation.validation.status,
+          blockerCount: generation.validation.blockers.length,
+          warningCount: generation.validation.warnings.length,
+          qualitySignals: generation.validation.qualitySignals,
+        },
+      },
+      generationPurpose: 'AI_EDITORIAL_BRIEF_BOOTSTRAP',
+      generationProvider: generation.provenance.provider,
+      generationModel: generation.provenance.model,
+      generatorVersion: generation.provenance.generatorVersion,
+      promptVersion: generation.provenance.promptVersion,
+      generatedAt: new Date(generation.provenance.generatedAt),
+      baseBriefSnapshot,
+    });
 
     await this.briefGenerationService.recordSuccessfulAudit({
       diagnosisRegistryId,
-      briefId: brief.id,
+      candidateId: candidate.id,
       result: generation,
     });
 
-    return this.toDto(brief);
+    return candidate;
+  }
+
+  private toValidationOutcome(status: EditorialBriefDraftValidationResult['status']) {
+    return status === 'BLOCKED'
+      ? ValidationOutcome.FAILED
+      : ValidationOutcome.PASSED;
   }
 
   private async requireDiagnosis(diagnosisRegistryId: string) {

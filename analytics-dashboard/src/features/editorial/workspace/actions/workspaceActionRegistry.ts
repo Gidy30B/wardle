@@ -17,7 +17,7 @@ export const WORKSPACE_ACTION_REGISTRY: Record<
     label: 'Generate Editorial Brief',
     description: 'Generate a diagnosis Editorial Brief draft for human review.',
     requiredAccess: 'editorial',
-    successMessage: 'Editorial Brief draft generated.',
+    successMessage: 'Editorial Brief candidate generated for review.',
     failureMessage: 'Unable to generate Editorial Brief.',
     sourceWorkflows: ['teaching'],
   }),

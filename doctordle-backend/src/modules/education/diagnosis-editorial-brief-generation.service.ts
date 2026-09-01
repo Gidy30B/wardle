@@ -22,7 +22,7 @@ import {
 
 const OPENAI_BRIEF_MODEL = 'gpt-4o-mini';
 const OPENAI_BRIEF_TIMEOUT_MS = 45_000;
-const BRIEF_GENERATOR_VERSION = 'DiagnosisEditorialBriefGenerationService.v1';
+const BRIEF_GENERATOR_VERSION = 'DiagnosisEditorialBriefGenerationService.v2';
 const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v1';
 const PROVIDER_FAILURE_CODE = 'BOOTSTRAP_GENERATION_FAILED';
 
@@ -206,7 +206,7 @@ export class DiagnosisEditorialBriefGenerationService {
 
   async recordSuccessfulAudit(input: {
     diagnosisRegistryId: string;
-    briefId: string;
+    candidateId: string;
     result: GeneratedEditorialBriefBootstrap;
   }) {
     await this.recordAudit({
@@ -221,13 +221,14 @@ export class DiagnosisEditorialBriefGenerationService {
         promptVersion: input.result.provenance.promptVersion,
         generatorVersion: input.result.provenance.generatorVersion,
       },
-      generatedOutput: {
+      generatedOutput: this.toJson({
         proposedBrief: input.result.generatedDraft,
+        mappedBriefPayload: input.result.payload,
         validation: input.result.validation,
         provenance: input.result.provenance,
-      },
-      affectedArtifactType: 'DIAGNOSIS_EDITORIAL_BRIEF',
-      affectedArtifactId: input.briefId,
+      }),
+      affectedArtifactType: 'DIAGNOSIS_EDITORIAL_BRIEF_CANDIDATE',
+      affectedArtifactId: input.candidateId,
       reviewStatus: AiDraftReviewStatus.PENDING_REVIEW,
     });
   }
@@ -572,6 +573,10 @@ export class DiagnosisEditorialBriefGenerationService {
 
   private hashJson(value: unknown) {
     return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  }
+
+  private toJson(value: unknown): Prisma.InputJsonValue {
+    return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
   }
 
   private asRecord(value: unknown): Record<string, unknown> {

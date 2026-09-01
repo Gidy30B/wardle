@@ -225,23 +225,24 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     expect(prisma.diagnosisRegistry.findUnique).not.toHaveBeenCalled();
   });
 
-  it('records successful provenance after the governed Brief row exists', async () => {
+  it('records successful provenance against the generated Editorial Brief candidate', async () => {
     const { service, prisma } = buildService();
     const result = await service.generate('registry-1');
 
     await service.recordSuccessfulAudit({
       diagnosisRegistryId: 'registry-1',
-      briefId: 'brief-1',
+      candidateId: 'candidate-1',
       result,
     });
 
     expect(prisma.aiDraftRevisionAudit.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          affectedArtifactType: 'DIAGNOSIS_EDITORIAL_BRIEF',
-          affectedArtifactId: 'brief-1',
+          affectedArtifactType: 'DIAGNOSIS_EDITORIAL_BRIEF_CANDIDATE',
+          affectedArtifactId: 'candidate-1',
           reviewStatus: AiDraftReviewStatus.PENDING_REVIEW,
           generatedOutput: expect.objectContaining({
+            mappedBriefPayload: result.payload,
             validation: result.validation,
             provenance: result.provenance,
           }),

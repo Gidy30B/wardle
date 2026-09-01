@@ -74,21 +74,28 @@ export class DiagnosisEditorialBriefCandidateService {
     promptVersion?: string | null;
     generatedAt?: Date;
     createdByUserId?: string | null;
+    baseBriefSnapshot?: {
+      baseBriefId: string | null;
+      baseBriefVersion: number | null;
+      baseBriefMaterialHash: string | null;
+    };
   }) {
-    const baseBrief = await this.prisma.diagnosisEditorialBrief.findUnique({
-      where: { diagnosisRegistryId: input.diagnosisRegistryId },
-    });
+    const capturedBase =
+      input.baseBriefSnapshot ??
+      this.buildBaseBriefSnapshot(
+        await this.prisma.diagnosisEditorialBrief.findUnique({
+          where: { diagnosisRegistryId: input.diagnosisRegistryId },
+        }),
+      );
     const blockerCount = this.arrayLength(input.validation.blockers);
     const warningCount = this.arrayLength(input.validation.warnings);
 
     return this.prisma.diagnosisEditorialBriefCandidate.create({
       data: {
         diagnosisRegistryId: input.diagnosisRegistryId,
-        baseBriefId: baseBrief?.id ?? null,
-        baseBriefVersion: baseBrief?.version ?? null,
-        baseBriefMaterialHash: baseBrief
-          ? buildDiagnosisEditorialBriefMaterialHash(baseBrief)
-          : null,
+        baseBriefId: capturedBase.baseBriefId,
+        baseBriefVersion: capturedBase.baseBriefVersion,
+        baseBriefMaterialHash: capturedBase.baseBriefMaterialHash,
         generationPurpose: input.generationPurpose,
         generationProvider: input.generationProvider,
         generationModel: input.generationModel,

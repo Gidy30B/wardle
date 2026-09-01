@@ -2026,3 +2026,68 @@ Relationship/Registry entry creation, or push.
 Generator v2, validator v2, identity-resolution improvements, dashboard review
 packet exposure and downstream invariant matrix are intentionally deferred to
 later phases in the user-supplied package.
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Candidate Generation Phase 2
+
+Date: 2026-09-01
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `3011efa225fe2febb55fe363efee78ba53f69fe8`
+
+## Purpose
+
+Route the canonical AI Editorial Brief generation endpoint to persist a
+reviewable `DiagnosisEditorialBriefCandidate` instead of creating, updating,
+versioning or demoting the governed `DiagnosisEditorialBrief`.
+
+## Scope
+
+Included: replace the direct-write generation service path, capture exact base
+Brief identity/version/material hash before provider generation, persist exact
+structured generated draft plus mapped compatibility payload on the candidate,
+retarget successful audit records to the candidate, update minimal frontend API
+type/success copy, preserve current validator behavior, and add focused tests
+for no-existing, needs-review, approved and active Brief immutability.
+
+Excluded: validator v2, prompt clinical-quality v2, controlled apply,
+candidate review UI, Review Queue packet, readiness redesign, automatic graph,
+registry, teaching-rule or evidence authority, destructive migration, and push.
+
+## Baseline
+
+- Phase 1 candidate schema/service is present and wired in `EducationModule`.
+- Current canonical route is `POST
+  /admin/diagnosis-workspace/:diagnosisRegistryId/editorial-brief/generate`.
+- Legacy direct mutation occurs in
+  `DiagnosisEditorialBriefService.generateBrief()` after
+  `DiagnosisEditorialBriefGenerationService.generate()` returns, where it
+  creates or updates `DiagnosisEditorialBrief` and then records audit against
+  the Brief row.
+- `DiagnosisEditorialBriefGenerationService.generate()` currently performs
+  provider call, parse/sanitize, exact-match mimic resolution, current
+  validator, mapped payload construction, and rejected audit for blocked output.
+
+## Versioning Decision
+
+Use `DiagnosisEditorialBriefGenerationService.v2` for candidate-first
+generation semantics. Keep `diagnosis_editorial_brief_bootstrap.v1` because
+Phase 2 does not materially alter the provider prompt or JSON schema.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Re-audit Phase 1 candidate model/service/hash/module wiring.
+- [x] Trace legacy direct-write route and mutation point.
+- [x] Capture base Brief before provider generation.
+- [x] Persist generation results as candidate only.
+- [x] Update audit target from governed Brief to candidate.
+- [x] Update minimal frontend API contract and success copy.
+- [x] Add focused tests.
+- [x] Run Phase 2 verification.
+- [x] Commit Phase 2 and stop.
+
+## Remaining Risks
+
+Until later phases land, the workspace will still show governed Brief absence
+even when a candidate exists. Full candidate review-packet visibility is
+deferred to Phase 6 by the task brief.

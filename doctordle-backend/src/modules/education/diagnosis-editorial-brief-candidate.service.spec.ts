@@ -101,6 +101,27 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
     expect(prisma.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
   });
 
+  it('uses a captured base snapshot without rereading the current Brief', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisEditorialBriefCandidate.create.mockImplementation(
+      ({ data }) => Promise.resolve(candidateRow(data)),
+    );
+
+    const result = await service.createCandidate({
+      ...candidateInput(),
+      baseBriefSnapshot: {
+        baseBriefId: 'brief-before-provider',
+        baseBriefVersion: 3,
+        baseBriefMaterialHash: 'hash-before-provider',
+      },
+    });
+
+    expect(prisma.diagnosisEditorialBrief.findUnique).not.toHaveBeenCalled();
+    expect(result.baseBriefId).toBe('brief-before-provider');
+    expect(result.baseBriefVersion).toBe(3);
+    expect(result.baseBriefMaterialHash).toBe('hash-before-provider');
+  });
+
   it.each([
     [
       DiagnosisEditorialBriefCandidateReviewDecision.ACCEPT,

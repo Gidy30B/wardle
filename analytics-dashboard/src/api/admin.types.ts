@@ -3620,6 +3620,51 @@ export type DiagnosisEditorialBriefResponse = {
   brief: DiagnosisEditorialBrief | null;
 };
 
+export type DiagnosisEditorialBriefCandidateReviewStatus =
+  | "PENDING_REVIEW"
+  | "ACCEPTED"
+  | "REJECTED"
+  | "NEEDS_CHANGES"
+  | "SUPERSEDED"
+  | "APPLIED";
+
+export type DiagnosisEditorialBriefCandidateApplicationStatus =
+  | "NOT_REQUESTED"
+  | "PENDING"
+  | "SUCCESS"
+  | "CONFLICT";
+
+export type DiagnosisEditorialBriefCandidate = {
+  id: string;
+  diagnosisRegistryId: string;
+  baseBriefId: string | null;
+  baseBriefVersion: number | null;
+  baseBriefMaterialHash: string | null;
+  generationPurpose: string;
+  generationProvider: string;
+  generationModel: string;
+  generatorVersion: string | null;
+  promptVersion: string | null;
+  generatedAt: string;
+  inputContext: JsonValue;
+  contextHash: string;
+  sourceArtifactIds: JsonValue | null;
+  proposedBrief: JsonValue;
+  resolvedMimics: JsonValue | null;
+  unresolvedMimics: JsonValue | null;
+  validationStatus: "PASSED" | "FAILED" | "ERROR";
+  validationSummary: JsonValue;
+  validationBlockers: JsonValue | null;
+  validationWarnings: JsonValue | null;
+  validationMetadata: JsonValue | null;
+  reviewStatus: DiagnosisEditorialBriefCandidateReviewStatus;
+  applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus;
+  resultingBriefId: string | null;
+  resultingBriefVersion: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type DiagnosisEditorialBriefWritePayload = {
   summary?: string;
   learningGoals?: JsonValue[];
