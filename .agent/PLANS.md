@@ -2227,3 +2227,93 @@ clinical relationship or editorial approval.
 | ambiguity | no | yes | yes |
 | side effects | read-only | `resolve()` is read-only | yes |
 | registry/graph mutation | none in Brief helper | only graph workflow methods mutate; not called | yes for `resolve()` only |
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Candidate Application Phase 5
+
+Date: 2026-09-01
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `3581d12d76332e823755b616333f6568b5ba5032`
+
+## Purpose
+
+Complete server-side human review and controlled application for Editorial
+Brief candidates while preserving separation between candidate acceptance,
+application, governed Brief review, scaffold readiness, and downstream
+authority.
+
+## Scope
+
+Included: candidate review route/service guardrails, controlled apply route,
+idempotency command handling, exact base-state checks, create/update governed
+Brief to `NEEDS_REVIEW`, application projection fields, stale-base conflicts,
+DTO/read-model exposure for future UI, and focused backend tests.
+
+Excluded: full Review Packet UI, scaffold readiness redesign, Brief approval
+redesign, Graph authority, Teaching Rule authority changes, publication
+behavior, migrations unless proven necessary, and push.
+
+## Baseline Audit
+
+- `DiagnosisEditorialBriefCandidateService.reviewCandidate()` already supports
+  append-only review decisions and projects `latestReviewDecisionId`,
+  `reviewStatus`, `acceptedAt`, and `acceptedByUserId`.
+- `REJECT` and `REQUEST_CHANGES` require rationale through the existing service
+  input; `ACCEPT` currently does too, matching education-candidate precedent.
+- `openApplicationCommand()` creates an idempotent PENDING command shell but no
+  controlled application implementation yet.
+- Application model already has candidate, actor, idempotency key,
+  fingerprint, expected base identity/version/hash, status, result Brief
+  identity/version, conflict reason, createdAt, and completedAt.
+- Missing functionality: route exposure, diagnosis-route ownership checks,
+  controlled apply, exact base-state verification, idempotent replay,
+  application state projection, and focused separation tests.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Re-audit candidate lifecycle models/services.
+- [x] Audit analogous education/case application patterns.
+- [x] Implement bounded review route ownership checks.
+- [x] Implement controlled candidate apply.
+- [x] Add DTO/read-model exposure for Phase 6.
+- [x] Add focused Phase 5 tests.
+- [x] Run Phase 5 verification.
+- [ ] Commit Phase 5 and stop.
+
+## Implementation Notes
+
+- Added Editorial-access candidate list/detail routes under the diagnosis
+  Editorial Brief workspace path for future Review Packet UI consumption.
+- Added route-bound candidate review with append-only review decisions; review
+  acceptance remains separate from application and still requires rationale.
+- Added route-bound controlled application requiring an accepted,
+  non-superseded candidate, an idempotency key, and exact current Brief base
+  identity/version/material hash before mutation.
+- Application uses only the persisted candidate compatibility payload and safe
+  resolved mimic identities. Unresolved, ambiguous, or payload-only mimic values
+  do not enter governed Brief `requiredMimicIds`.
+- Successful application creates or updates `DiagnosisEditorialBrief` into
+  `NEEDS_REVIEW`; existing Brief updates increment version exactly once and do
+  not preserve `APPROVED` or `ACTIVE`.
+- Candidate `reviewStatus` remains historically `ACCEPTED` after application;
+  application outcome is projected through `applicationStatus`, applied actor
+  fields, resulting Brief identity/version, and command status.
+- Stale base conflicts are recorded on the application command/candidate and
+  returned with `EDITORIAL_BRIEF_CANDIDATE_STALE_BASE`. Eligibility conflicts
+  remain ordinary application conflicts.
+- Separate governed Brief senior review and downstream approved/active Brief
+  context gates remain unchanged.
+
+## Verification
+
+- `npm test -- --runInBand src/modules/education/diagnosis-editorial-brief-candidate.service.spec.ts src/modules/education/diagnosis-editorial-brief.service.spec.ts src/modules/admin/admin.controller.spec.ts`: passed, 3 suites / 67 tests.
+- `npm run build`: passed.
+- `git diff --check`: passed; Git reported CRLF normalization warnings only.
+- `npx prisma validate --schema prisma/schema.prisma`: sandboxed run blocked by Prisma engine binary network access (`ECONNREFUSED 127.0.0.1:9`); escalation request was auto-rejected by the environment usage-limit guard.
+
+## Remaining Risks
+
+Candidate application creates or mutates a governed `DiagnosisEditorialBrief`
+only into `NEEDS_REVIEW`. Separate governed Brief approval and downstream
+Teaching Rule gates remain unchanged.

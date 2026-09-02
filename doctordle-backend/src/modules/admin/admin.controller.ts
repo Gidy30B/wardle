@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import {
   ClinicalCaseDraftReviewDecision,
+  DiagnosisEditorialBriefCandidateReviewDecision,
   DifferentialResolutionStatus,
 } from '@prisma/client';
 import { DiagnosisRegistryCandidateStatus } from '@prisma/client';
@@ -71,6 +72,7 @@ import {
 } from './targeted-case-generation.service';
 import { TeachingRulesAdminService } from './teaching-rules-admin.service';
 import { DiagnosisEditorialBriefService } from '../education/diagnosis-editorial-brief.service';
+import { DiagnosisEditorialBriefCandidateService } from '../education/diagnosis-editorial-brief-candidate.service';
 import {
   DifferentialMappingService,
   type ResolveDifferentialMappingAction,
@@ -130,6 +132,25 @@ type ClinicalCaseDraftReviewBody = {
 type ClinicalCaseDraftApplyBody = {
   idempotencyKey?: string;
 };
+
+type EditorialBriefCandidateReviewBody = {
+  action?: 'accept' | 'request_changes' | 'reject';
+  rationale?: string | null;
+};
+
+type EditorialBriefCandidateApplyBody = {
+  idempotencyKey?: string;
+};
+
+const EDITORIAL_BRIEF_CANDIDATE_REVIEW_ACTIONS = {
+  accept: DiagnosisEditorialBriefCandidateReviewDecision.ACCEPT,
+  request_changes:
+    DiagnosisEditorialBriefCandidateReviewDecision.REQUEST_CHANGES,
+  reject: DiagnosisEditorialBriefCandidateReviewDecision.REJECT,
+} satisfies Record<
+  NonNullable<EditorialBriefCandidateReviewBody['action']>,
+  DiagnosisEditorialBriefCandidateReviewDecision
+>;
 
 type CaseClueRevisionDraftUpdateBody = {
   revisedClue?: string | null;
@@ -197,6 +218,7 @@ export class AdminController {
     private readonly evidenceCoverageService: EvidenceCoverageService,
     private readonly reasoningPathService: ReasoningPathService,
     private readonly diagnosisEditorialBriefService: DiagnosisEditorialBriefService,
+    private readonly diagnosisEditorialBriefCandidateService: DiagnosisEditorialBriefCandidateService,
     private readonly differentialMappingService: DifferentialMappingService,
     private readonly diagnosisRegistryCandidateService: DiagnosisRegistryCandidateService,
     private readonly diagnosisEditorialOnboardingService: DiagnosisEditorialOnboardingService,
@@ -1083,6 +1105,79 @@ export class AdminController {
     return this.diagnosisEditorialBriefService.generateBrief(
       diagnosisRegistryId,
     );
+  }
+
+  @Get('diagnosis-workspace/:diagnosisRegistryId/editorial-brief/candidates')
+  @EditorialAccess()
+  async listDiagnosisEditorialBriefCandidates(
+    @Param('diagnosisRegistryId', new ParseUUIDPipe())
+    diagnosisRegistryId: string,
+  ) {
+    return this.diagnosisEditorialBriefCandidateService.listForDiagnosis(
+      diagnosisRegistryId,
+    );
+  }
+
+  @Get(
+    'diagnosis-workspace/:diagnosisRegistryId/editorial-brief/candidates/:candidateId',
+  )
+  @EditorialAccess()
+  async getDiagnosisEditorialBriefCandidate(
+    @Param('diagnosisRegistryId', new ParseUUIDPipe())
+    diagnosisRegistryId: string,
+    @Param('candidateId', new ParseUUIDPipe()) candidateId: string,
+  ) {
+    return this.diagnosisEditorialBriefCandidateService.getCandidateForDiagnosis(
+      diagnosisRegistryId,
+      candidateId,
+    );
+  }
+
+  @Post(
+    'diagnosis-workspace/:diagnosisRegistryId/editorial-brief/candidates/:candidateId/review',
+  )
+  @EditorialAccess()
+  async reviewDiagnosisEditorialBriefCandidate(
+    @Param('diagnosisRegistryId', new ParseUUIDPipe())
+    diagnosisRegistryId: string,
+    @Param('candidateId', new ParseUUIDPipe()) candidateId: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() body: EditorialBriefCandidateReviewBody,
+  ) {
+    const decision = body?.action
+      ? EDITORIAL_BRIEF_CANDIDATE_REVIEW_ACTIONS[body.action]
+      : undefined;
+    if (!decision) {
+      throw new BadRequestException(
+        'Editorial Brief candidate review action is required',
+      );
+    }
+    return this.diagnosisEditorialBriefCandidateService.reviewCandidate({
+      diagnosisRegistryId,
+      candidateId,
+      decision,
+      rationale: body?.rationale ?? '',
+      reviewerUserId: request.user.id,
+    });
+  }
+
+  @Post(
+    'diagnosis-workspace/:diagnosisRegistryId/editorial-brief/candidates/:candidateId/apply',
+  )
+  @EditorialAccess()
+  async applyDiagnosisEditorialBriefCandidate(
+    @Param('diagnosisRegistryId', new ParseUUIDPipe())
+    diagnosisRegistryId: string,
+    @Param('candidateId', new ParseUUIDPipe()) candidateId: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() body: EditorialBriefCandidateApplyBody,
+  ) {
+    return this.diagnosisEditorialBriefCandidateService.applyCandidate({
+      diagnosisRegistryId,
+      candidateId,
+      idempotencyKey: body?.idempotencyKey ?? '',
+      actorUserId: request.user.id,
+    });
   }
 
   @Post('diagnosis-workspace/:diagnosisRegistryId/editorial-brief')

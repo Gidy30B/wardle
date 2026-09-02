@@ -289,6 +289,21 @@ describe('DiagnosisEditorialBriefService', () => {
     ).resolves.toBeNull();
   });
 
+  it('candidate application into NEEDS_REVIEW remains excluded from generation context', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisEditorialBrief.findFirst.mockResolvedValue(null);
+
+    const context = await service.getApprovedBriefContext('registry-1');
+
+    expect(prisma.diagnosisEditorialBrief.findFirst).toHaveBeenCalledWith({
+      where: {
+        diagnosisRegistryId: 'registry-1',
+        status: { in: ['APPROVED', 'ACTIVE'] },
+      },
+    });
+    expect(context).toBeNull();
+  });
+
   it('create validates required fields', async () => {
     const { prisma, service } = buildService();
     prisma.diagnosisRegistry.findUnique.mockResolvedValue({

@@ -15,8 +15,19 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
         create: jest.fn(),
       },
       diagnosisEditorialBriefCandidate: {
+        findUnique: jest.fn(),
+        updateMany: jest.fn(),
         update: jest.fn(),
         findUniqueOrThrow: jest.fn(),
+      },
+      diagnosisEditorialBriefCandidateApplicationCommand: {
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      diagnosisEditorialBrief: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
       },
     };
     const prisma = {
@@ -275,6 +286,290 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
       }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it('rejects candidate review through a different diagnosis route', async () => {
+    const { prisma, tx, service } = buildService();
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow({ diagnosisRegistryId: 'registry-2' }),
+    );
+
+    await expect(
+      service.reviewCandidate({
+        diagnosisRegistryId: 'registry-1',
+        candidateId: 'candidate-1',
+        decision: DiagnosisEditorialBriefCandidateReviewDecision.ACCEPT,
+        rationale: 'Looks ready.',
+        reviewerUserId: 'reviewer-1',
+      }),
+    ).rejects.toThrow('Editorial Brief candidate not found');
+    expect(
+      tx.diagnosisEditorialBriefCandidateReviewDecisionRecord.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('applies an accepted no-base candidate as a NEEDS_REVIEW governed Brief', async () => {
+    const { prisma, tx, service } = buildService();
+    const candidate = acceptedCandidate({
+      proposedBrief: proposedBriefPayload({
+        requiredMimicIds: ['unsafe-from-payload'],
+      }),
+      resolvedMimics: [
+        { diagnosisRegistryId: 'mimic-1' },
+        { diagnosisRegistryId: 'mimic-1' },
+        { status: 'AMBIGUOUS', proposedName: 'not safe' },
+      ],
+    });
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-1' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+    tx.diagnosisEditorialBriefCandidate.updateMany.mockResolvedValue({ count: 1 });
+    tx.diagnosisEditorialBrief.findUnique.mockResolvedValue(null);
+    tx.diagnosisEditorialBrief.create.mockResolvedValue(
+      briefRow({ id: 'brief-created', version: 1, status: 'NEEDS_REVIEW' }),
+    );
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow({
+        ...candidate,
+        applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultingBriefId: 'brief-created',
+        resultingBriefVersion: 1,
+      }),
+    );
+
+    const result = await service.applyCandidate({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      idempotencyKey: 'apply-1',
+      actorUserId: 'editor-1',
+    });
+
+    expect(tx.diagnosisEditorialBrief.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        diagnosisRegistry: { connect: { id: 'registry-1' } },
+        summary: 'Candidate summary.',
+        requiredMimicIds: ['mimic-1'],
+        status: 'NEEDS_REVIEW',
+        version: 1,
+      }),
+    });
+    expect(
+      tx.diagnosisEditorialBriefCandidateApplicationCommand.create,
+    ).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        candidateId: 'candidate-1',
+        commandIdempotencyKey: 'apply-1',
+        expectedBaseBriefId: null,
+        expectedBaseBriefVersion: null,
+        expectedBaseBriefMaterialHash: null,
+        status: DiagnosisEditorialBriefCandidateApplicationStatus.PENDING,
+      }),
+    });
+    expect(tx.diagnosisEditorialBriefCandidate.update).toHaveBeenCalledWith({
+      where: { id: 'candidate-1' },
+      data: expect.objectContaining({
+        applicationStatus:
+          DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultingBriefId: 'brief-created',
+        resultingBriefVersion: 1,
+      }),
+    });
+    expect(tx.diagnosisEditorialBriefCandidate.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          reviewStatus: DiagnosisEditorialBriefCandidateStatus.APPLIED,
+        }),
+      }),
+    );
+    expect(result.resultingBriefId).toBe('brief-created');
+  });
+
+  it('does not apply candidates that have not been accepted', async () => {
+    const { prisma, tx, service } = buildService();
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-1' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow(),
+    );
+
+    await expect(
+      service.applyCandidate({
+        diagnosisRegistryId: 'registry-1',
+        candidateId: 'candidate-1',
+        idempotencyKey: 'apply-1',
+        actorUserId: 'editor-1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(
+      tx.diagnosisEditorialBriefCandidateApplicationCommand.update,
+    ).toHaveBeenCalledWith({
+      where: { id: 'command-1' },
+      data: expect.objectContaining({
+        status: DiagnosisEditorialBriefCandidateApplicationStatus.CONFLICT,
+      }),
+    });
+  });
+
+  it('records a stale-base conflict when a no-base candidate sees a current Brief', async () => {
+    const { prisma, tx, service } = buildService();
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-1' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      acceptedCandidate(),
+    );
+    tx.diagnosisEditorialBriefCandidate.updateMany.mockResolvedValue({ count: 1 });
+    tx.diagnosisEditorialBrief.findUnique.mockResolvedValue(briefRow());
+
+    await expect(
+      service.applyCandidate({
+        diagnosisRegistryId: 'registry-1',
+        candidateId: 'candidate-1',
+        idempotencyKey: 'apply-1',
+        actorUserId: 'editor-1',
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'EDITORIAL_BRIEF_CANDIDATE_STALE_BASE',
+      }),
+    });
+    expect(tx.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBriefCandidate.update).toHaveBeenCalledWith({
+      where: { id: 'candidate-1' },
+      data: expect.objectContaining({
+        applicationStatus:
+          DiagnosisEditorialBriefCandidateApplicationStatus.CONFLICT,
+      }),
+    });
+  });
+
+  it('updates an exact approved base into NEEDS_REVIEW with one version increment', async () => {
+    const { prisma, tx, service } = buildService();
+    const currentBrief = briefRow({ status: 'APPROVED', version: 3 });
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(currentBrief);
+    const candidate = acceptedCandidate({
+      baseBriefId: currentBrief.id,
+      baseBriefVersion: currentBrief.version,
+      baseBriefMaterialHash: materialHash,
+    });
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-1' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+    tx.diagnosisEditorialBriefCandidate.updateMany.mockResolvedValue({ count: 1 });
+    tx.diagnosisEditorialBrief.findUnique.mockResolvedValue(currentBrief);
+    tx.diagnosisEditorialBrief.update.mockResolvedValue(
+      briefRow({ id: currentBrief.id, status: 'NEEDS_REVIEW', version: 4 }),
+    );
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow({
+        ...candidate,
+        applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultingBriefId: currentBrief.id,
+        resultingBriefVersion: 4,
+      }),
+    );
+
+    await service.applyCandidate({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      idempotencyKey: 'apply-1',
+      actorUserId: 'editor-1',
+    });
+
+    expect(tx.diagnosisEditorialBrief.update).toHaveBeenCalledWith({
+      where: { id: 'brief-1' },
+      data: expect.objectContaining({
+        status: 'NEEDS_REVIEW',
+        version: { increment: 1 },
+      }),
+    });
+  });
+
+  it('replays a successful application command without mutating the Brief again', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      {
+        id: 'command-1',
+        candidateId: 'candidate-1',
+        commandFingerprint:
+          '{"action":"APPLY_DIAGNOSIS_EDITORIAL_BRIEF_CANDIDATE","candidateId":"candidate-1"}',
+        status: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+      },
+    );
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      acceptedCandidate({
+        applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultingBriefId: 'brief-1',
+        resultingBriefVersion: 1,
+      }),
+    );
+
+    const result = await service.applyCandidate({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      idempotencyKey: 'apply-1',
+      actorUserId: 'editor-1',
+    });
+
+    expect(result.resultingBriefId).toBe('brief-1');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(prisma.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+  });
+
+  it('records a new command success for an already-applied candidate without duplicate mutation', async () => {
+    const { prisma, tx, service } = buildService();
+    const candidate = acceptedCandidate({
+      applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+      resultingBriefId: 'brief-1',
+      resultingBriefVersion: 2,
+    });
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-2' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+
+    await service.applyCandidate({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      idempotencyKey: 'apply-2',
+      actorUserId: 'editor-1',
+    });
+
+    expect(tx.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(
+      tx.diagnosisEditorialBriefCandidateApplicationCommand.update,
+    ).toHaveBeenCalledWith({
+      where: { id: 'command-2' },
+      data: expect.objectContaining({
+        status: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultBriefId: 'brief-1',
+        resultBriefVersion: 2,
+      }),
+    });
+  });
 });
 
 function candidateInput() {
@@ -353,6 +648,38 @@ function candidateRow(overrides: Record<string, unknown> = {}) {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
+  };
+}
+
+function acceptedCandidate(overrides: Record<string, unknown> = {}) {
+  return candidateRow({
+    reviewStatus: DiagnosisEditorialBriefCandidateStatus.ACCEPTED,
+    acceptedAt: new Date('2026-01-01T00:00:00.000Z'),
+    acceptedByUserId: 'reviewer-1',
+    proposedBrief: proposedBriefPayload(),
+    ...overrides,
+  });
+}
+
+function proposedBriefPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    generatedDraft: {
+      targetDiagnosis: 'Candidate diagnosis',
+    },
+    mappedBriefPayload: {
+      summary: 'Candidate summary.',
+      learningGoals: ['Goal one'],
+      requiredTeachingRuleIds: ['rule-1'],
+      requiredMimicIds: ['mimic-from-payload'],
+      requiredPitfalls: ['pitfall-1'],
+      keyInvestigations: ['investigation-1'],
+      managementAnchors: ['management-1'],
+      difficultyGuidance: ['difficulty-1'],
+      caseGenerationGuidance: ['case-1'],
+      educationGuidance: ['education-1'],
+      graphGuidance: ['graph-1'],
+      ...overrides,
+    },
   };
 }
 

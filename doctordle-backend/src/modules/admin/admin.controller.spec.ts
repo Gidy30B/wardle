@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { DiagnosisEditorialBriefCandidateReviewDecision } from '@prisma/client';
 import { AdminController } from './admin.controller';
 
 describe('AdminController generateCases', () => {
@@ -7,6 +8,7 @@ describe('AdminController generateCases', () => {
       generateBatch: jest.fn().mockResolvedValue({ batchId: 'batch-1' }),
     };
     const caseReviewService = {};
+    const casePublicationGovernanceService = {};
     const caseInventoryHealthService = {
       getInventoryHealth: jest.fn().mockResolvedValue({ totalCases: 0 }),
     };
@@ -106,6 +108,12 @@ describe('AdminController generateCases', () => {
       updateBrief: jest.fn().mockResolvedValue({ id: 'brief-1' }),
       reviewBrief: jest.fn().mockResolvedValue({ id: 'brief-1' }),
     };
+    const diagnosisEditorialBriefCandidateService = {
+      listForDiagnosis: jest.fn().mockResolvedValue([]),
+      getCandidateForDiagnosis: jest.fn().mockResolvedValue({ id: 'candidate-1' }),
+      reviewCandidate: jest.fn().mockResolvedValue({ id: 'candidate-1' }),
+      applyCandidate: jest.fn().mockResolvedValue({ id: 'candidate-1' }),
+    };
     const differentialMappingService = {};
     const diagnosisRegistryCandidateService = {};
     const diagnosisEditorialOnboardingService = {
@@ -148,6 +156,7 @@ describe('AdminController generateCases', () => {
       controller: new AdminController(
         caseGenerator as never,
         caseReviewService as never,
+        casePublicationGovernanceService as never,
         caseInventoryHealthService as never,
         diagnosisEditorialWorkspaceService as never,
         diagnosisWorkspaceQualityService as never,
@@ -162,6 +171,7 @@ describe('AdminController generateCases', () => {
         evidenceCoverageService as never,
         reasoningPathService as never,
         diagnosisEditorialBriefService as never,
+        diagnosisEditorialBriefCandidateService as never,
         differentialMappingService as never,
         diagnosisRegistryCandidateService as never,
         diagnosisEditorialOnboardingService as never,
@@ -183,6 +193,7 @@ describe('AdminController generateCases', () => {
       evidenceCoverageService,
       reasoningPathService,
       diagnosisEditorialBriefService,
+      diagnosisEditorialBriefCandidateService,
       diagnosisEditorialWorkspaceService,
       diagnosisEditorialOnboardingService,
       diagnosisRegistryLifecyclePolicyService,
@@ -630,6 +641,91 @@ describe('AdminController generateCases', () => {
       '11111111-1111-4111-8111-111111111111',
       'activate',
     );
+  });
+
+  it('lists and reads editorial brief candidates for a diagnosis workspace', async () => {
+    const { controller, diagnosisEditorialBriefCandidateService } =
+      buildController();
+
+    await controller.listDiagnosisEditorialBriefCandidates(
+      '11111111-1111-4111-8111-111111111111',
+    );
+    await controller.getDiagnosisEditorialBriefCandidate(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    );
+
+    expect(
+      diagnosisEditorialBriefCandidateService.listForDiagnosis,
+    ).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
+    expect(
+      diagnosisEditorialBriefCandidateService.getCandidateForDiagnosis,
+    ).toHaveBeenCalledWith(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    );
+  });
+
+  it('reviews an editorial brief candidate with a bounded route diagnosis', async () => {
+    const { controller, diagnosisEditorialBriefCandidateService } =
+      buildController();
+    const request = { user: { id: 'editor-1' } };
+
+    await controller.reviewDiagnosisEditorialBriefCandidate(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+      request as never,
+      { action: 'accept', rationale: 'Specific enough.' },
+    );
+
+    expect(
+      diagnosisEditorialBriefCandidateService.reviewCandidate,
+    ).toHaveBeenCalledWith({
+      diagnosisRegistryId: '11111111-1111-4111-8111-111111111111',
+      candidateId: '22222222-2222-4222-8222-222222222222',
+      decision: DiagnosisEditorialBriefCandidateReviewDecision.ACCEPT,
+      rationale: 'Specific enough.',
+      reviewerUserId: 'editor-1',
+    });
+  });
+
+  it('rejects an invalid editorial brief candidate review action', async () => {
+    const { controller, diagnosisEditorialBriefCandidateService } =
+      buildController();
+
+    await expect(
+      controller.reviewDiagnosisEditorialBriefCandidate(
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222',
+        { user: { id: 'editor-1' } } as never,
+        { action: 'defer' as never, rationale: 'Nope.' },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(
+      diagnosisEditorialBriefCandidateService.reviewCandidate,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('applies an editorial brief candidate with an idempotency key', async () => {
+    const { controller, diagnosisEditorialBriefCandidateService } =
+      buildController();
+    const request = { user: { id: 'editor-1' } };
+
+    await controller.applyDiagnosisEditorialBriefCandidate(
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+      request as never,
+      { idempotencyKey: 'apply-1' },
+    );
+
+    expect(
+      diagnosisEditorialBriefCandidateService.applyCandidate,
+    ).toHaveBeenCalledWith({
+      diagnosisRegistryId: '11111111-1111-4111-8111-111111111111',
+      candidateId: '22222222-2222-4222-8222-222222222222',
+      idempotencyKey: 'apply-1',
+      actorUserId: 'editor-1',
+    });
   });
 
   it('gets registry onboarding state', async () => {
