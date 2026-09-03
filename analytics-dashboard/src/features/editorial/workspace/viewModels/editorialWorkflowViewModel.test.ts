@@ -8,6 +8,7 @@ import type {
   EducationGovernanceDecisionSummary,
   DiagnosisEditorialWorkspace,
   DiagnosisTeachingRule,
+  JsonValue,
 } from '../../../../api/admin.types.ts';
 
 describe('buildEditorialWorkflowViewModel', () => {
@@ -1162,6 +1163,255 @@ describe('buildEditorialWorkflowViewModel', () => {
     ]);
   });
 
+  it('projects an Osteomalacia Editorial Brief candidate packet without authority leaks', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        diagnosis: {
+          ...baseWorkspace().diagnosis,
+          displayLabel: 'Osteomalacia',
+          canonicalName: 'osteomalacia',
+        },
+        editorialBrief: editorialBrief({
+          status: null,
+          version: null,
+          activeForGeneration: false,
+          summary: null,
+        }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            id: 'brief-candidate-osteo',
+            proposedBrief: editorialBriefCandidateProposal({
+              targetDiagnosis: 'Osteomalacia',
+              educationalScope:
+                'Adult mineralization failure with bone pain and proximal weakness.',
+              coreClinicalPattern:
+                'Bone pain, waddling gait, low vitamin D, and elevated alkaline phosphatase.',
+              learningGoals: ['Understand this condition.'],
+              importantMimics: [
+                {
+                  proposedIndex: 0,
+                  proposedName: 'Osteoporosis',
+                  whyConfused: 'Both can present with fragility fractures.',
+                  keyDiscriminator:
+                    'Osteomalacia causes mineralization pain and biochemical abnormalities.',
+                  resolution: {
+                    status: 'UNRESOLVED',
+                    suggestions: [{ displayLabel: 'Osteoporosis' }],
+                  },
+                },
+                {
+                  proposedIndex: 1,
+                  proposedName: 'Paget disease of bone',
+                  whyConfused: 'Both may raise alkaline phosphatase.',
+                  keyDiscriminator:
+                    'Paget disease is focal remodeling; osteomalacia is diffuse mineralization failure.',
+                  resolution: { status: 'AMBIGUOUS' },
+                },
+              ],
+              keyInvestigations: [
+                'Calcium, phosphate, vitamin D, PTH, and alkaline phosphatase.',
+              ],
+            }),
+            validation: {
+              status: 'PASS_WITH_WARNINGS',
+              summary: {},
+              blockers: [],
+              warnings: [
+                {
+                  code: 'generic_learning_goal_shell',
+                  severity: 'warning',
+                  domain: 'LEARNING_GOALS',
+                  message: 'A learning goal appears generic.',
+                  affectedPaths: ['learningGoals.0'],
+                  remediation: 'Make the goal diagnosis-specific.',
+                },
+                {
+                  code: 'possible_alp_contradiction',
+                  severity: 'warning',
+                  domain: 'INTERNAL_CONSISTENCY',
+                  message:
+                    'Alkaline phosphatase is described with opposing directional language.',
+                  affectedPaths: ['highValueFindings.1'],
+                  remediation: 'Review the conflicting statements before acceptance.',
+                },
+              ],
+              blockerCount: 0,
+              warningCount: 2,
+              metadata: null,
+              passed: true,
+            },
+          }),
+        ]),
+      }),
+    );
+    const board = viewModel.teaching.editorialBrief;
+    const candidate = board.candidates[0];
+
+    assert.equal(board.exists, false);
+    assert.equal(candidate?.status.review, 'PENDING_REVIEW');
+    assert.deepEqual(candidate?.actionIds, [
+      'editorialBriefCandidate.accept',
+      'editorialBriefCandidate.requestChanges',
+      'editorialBriefCandidate.reject',
+    ]);
+    assert.equal(candidate?.mimicSummary.proposed, 2);
+    assert.equal(candidate?.mimicSummary.unresolved, 1);
+    assert.equal(candidate?.mimicSummary.ambiguous, 1);
+    assert.match(candidate?.validation.findings[0]?.message ?? '', /generic/i);
+    assert.match(candidate?.validation.findings[1]?.message ?? '', /alkaline/i);
+    assert.match(candidate?.proposal.investigations[0] ?? '', /vitamin D/i);
+    assert.equal(
+      viewModel.reviewQueue.items.some(
+        (item) => item.kind === 'editorial_brief_candidate',
+      ),
+      true,
+    );
+    assert.equal(
+      candidate?.proposal.importantMimics.some(
+        (mimic) => mimic.identityStatus === 'RESOLVED',
+      ),
+      false,
+    );
+  });
+
+  it('preserves OI-like mimic proposal text without claiming graph authority', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        diagnosis: {
+          ...baseWorkspace().diagnosis,
+          displayLabel: 'Osteogenesis Imperfecta',
+          canonicalName: 'osteogenesis imperfecta',
+        },
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            proposedBrief: editorialBriefCandidateProposal({
+              targetDiagnosis: 'Osteogenesis Imperfecta',
+              importantMimics: [
+                {
+                  proposedName: 'Non-accidental injury',
+                  whyConfused:
+                    'Both can present with fractures in different stages of healing.',
+                  keyDiscriminator:
+                    'OI adds blue sclerae, family history, dentinogenesis imperfecta, or low-trauma fracture pattern.',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+                {
+                  proposedName: 'Hypophosphatasia',
+                  whyConfused: 'Both may cause recurrent fractures.',
+                  keyDiscriminator:
+                    'Hypophosphatasia has low alkaline phosphatase.',
+                  resolution: {
+                    status: 'RESOLVED',
+                    diagnosisRegistryId: 'hypophosphatasia',
+                    displayLabel: 'Hypophosphatasia',
+                    matchType: 'display_label',
+                    confidence: 0.98,
+                  },
+                },
+              ],
+            }),
+          }),
+        ]),
+      }),
+    );
+    const candidate = viewModel.teaching.editorialBrief.candidates[0];
+
+    assert.equal(candidate?.mimicSummary.proposed, 2);
+    assert.equal(candidate?.mimicSummary.resolved, 1);
+    assert.match(
+      candidate?.proposal.importantMimics[0]?.whyConfused ?? '',
+      /fractures/i,
+    );
+    assert.equal(
+      candidate?.proposal.importantMimics[1]?.resolvedLabel,
+      'Hypophosphatasia',
+    );
+    assert.equal(
+      candidate?.proposal.importantMimics[1]?.identityStatus,
+      'RESOLVED',
+    );
+    assert.notEqual(
+      candidate?.proposal.importantMimics[1]?.identityStatus,
+      'APPROVED' as never,
+    );
+  });
+
+  it('keeps candidate lifecycle states separate from governed Brief standing', () => {
+    const pending = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({ status: null, version: null }),
+        editorialBriefCandidates: candidateInventory([editorialBriefCandidate()]),
+      }),
+    ).teaching.editorialBrief;
+    const accepted = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({ status: null, version: null }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationAllowed: true,
+          }),
+        ]),
+      }),
+    ).teaching.editorialBrief;
+    const applied = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'NEEDS_REVIEW',
+          version: 2,
+          activeForGeneration: false,
+        }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'SUCCESS',
+            resultingBriefVersion: 2,
+            applicationAllowed: false,
+          }),
+        ]),
+      }),
+    ).teaching.editorialBrief;
+    const approved = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 2,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: { stage: 'SCAFFOLD_READY', ready: true },
+        }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'SUCCESS',
+            resultingBriefVersion: 2,
+            applicationAllowed: false,
+          }),
+        ]),
+      }),
+    ).teaching.editorialBrief;
+
+    assert.deepEqual(pending.candidates[0]?.actionIds, [
+      'editorialBriefCandidate.accept',
+      'editorialBriefCandidate.requestChanges',
+      'editorialBriefCandidate.reject',
+    ]);
+    assert.deepEqual(accepted.candidates[0]?.actionIds, [
+      'editorialBriefCandidate.apply',
+    ]);
+    assert.equal(applied.candidates[0]?.status.application, 'SUCCESS');
+    assert.equal(applied.status, 'NEEDS_REVIEW');
+    assert.deepEqual(applied.reviewActions, [
+      'editorialBrief.reviewApprove',
+      'editorialBrief.requestChanges',
+      'editorialBrief.reviewReject',
+    ]);
+    assert.equal(approved.status, 'APPROVED');
+    assert.equal(approved.scaffoldReadiness.ready, true);
+    assert.equal(approved.candidates[0]?.status.review, 'ACCEPTED');
+  });
+
   it('returns a safe empty Cases model', () => {
     const viewModel = buildEditorialWorkflowViewModel(baseWorkspace());
 
@@ -1313,6 +1563,189 @@ function editorialBrief(
     graphGuidance: [],
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
+  };
+}
+
+function candidateInventory(
+  items: NonNullable<
+    DiagnosisEditorialWorkspace['editorialBriefCandidates']
+  >['items'],
+): NonNullable<DiagnosisEditorialWorkspace['editorialBriefCandidates']> {
+  return {
+    summary: {
+      total: items.length,
+      pendingReview: items.filter((item) => item.reviewStatus === 'PENDING_REVIEW')
+        .length,
+      needsChanges: items.filter((item) => item.reviewStatus === 'NEEDS_CHANGES')
+        .length,
+      accepted: items.filter((item) => item.reviewStatus === 'ACCEPTED').length,
+      awaitingApplication: items.filter((item) => item.applicationAllowed).length,
+      staleAccepted: items.filter((item) => item.stale).length,
+      applied: items.filter((item) => item.applicationStatus === 'SUCCESS').length,
+      rejected: items.filter((item) => item.reviewStatus === 'REJECTED').length,
+      superseded: items.filter((item) => item.reviewStatus === 'SUPERSEDED')
+        .length,
+      actionable: items.filter(
+        (item) =>
+          item.reviewStatus === 'PENDING_REVIEW' || item.applicationAllowed,
+      ).length,
+      blockerCount: items.reduce(
+        (count, item) => count + (item.validation?.blockerCount ?? 0),
+        0,
+      ),
+      warningCount: items.reduce(
+        (count, item) => count + (item.validation?.warningCount ?? 0),
+        0,
+      ),
+      byReviewStatus: {},
+      byApplicationStatus: {},
+    },
+    groups: {
+      pendingReview: items.filter(
+        (item) => item.reviewStatus === 'PENDING_REVIEW',
+      ),
+      needsChanges: items.filter((item) => item.reviewStatus === 'NEEDS_CHANGES'),
+      acceptedAwaitingApplication: items.filter(
+        (item) =>
+          item.reviewStatus === 'ACCEPTED' &&
+          item.applicationStatus !== 'SUCCESS',
+      ),
+      applied: items.filter((item) => item.applicationStatus === 'SUCCESS'),
+      rejected: items.filter((item) => item.reviewStatus === 'REJECTED'),
+    },
+    items,
+  };
+}
+
+function editorialBriefCandidate(
+  overrides: Partial<
+    NonNullable<
+      DiagnosisEditorialWorkspace['editorialBriefCandidates']
+    >['items'][number]
+  > = {},
+): NonNullable<
+  DiagnosisEditorialWorkspace['editorialBriefCandidates']
+>['items'][number] {
+  const validation = overrides.validation ?? {
+    status: 'PASSED',
+    summary: {},
+    blockers: [],
+    warnings: [],
+    blockerCount: 0,
+    warningCount: 0,
+    metadata: null,
+    passed: true,
+  };
+  return {
+    id: 'brief-candidate-1',
+    diagnosisRegistryId: 'dx-1',
+    baseBriefId: null,
+    baseBriefVersion: null,
+    baseBriefMaterialHash: null,
+    currentBriefId: null,
+    currentBriefVersion: null,
+    stale: false,
+    staleReason: null,
+    generationPurpose: 'AI_EDITORIAL_BRIEF_BOOTSTRAP',
+    generationProvider: 'openai',
+    generationModel: 'gpt-5-mini',
+    generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
+    promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
+    generatedAt: '2026-01-01T00:00:00.000Z',
+    inputContext: {},
+    contextHash: 'context-hash',
+    sourceArtifactIds: null,
+    proposedBrief: editorialBriefCandidateProposal(),
+    resolvedMimics: [],
+    unresolvedMimics: [],
+    validationStatus: validation.status as 'PASSED',
+    validationSummary: validation.summary,
+    validationBlockers: validation.blockers.map(validationFindingText),
+    validationWarnings: validation.warnings.map(validationFindingText),
+    validationMetadata: validation.metadata,
+    validation,
+    provenance: {
+      generationProvider: 'openai',
+      generationModel: 'gpt-5-mini',
+      generatorVersion: 'DiagnosisEditorialBriefGenerationService.v2',
+      promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
+      generationPurpose: 'AI_EDITORIAL_BRIEF_BOOTSTRAP',
+      inputContext: {},
+      contextHash: 'context-hash',
+      sourceArtifactIds: null,
+    },
+    reviewStatus: 'PENDING_REVIEW',
+    applicationStatus: 'NOT_REQUESTED',
+    applicationAllowed: false,
+    acceptedAt: null,
+    acceptedByUserId: null,
+    appliedAt: null,
+    appliedByUserId: null,
+    supersededByCandidateId: null,
+    resultingBriefId: null,
+    resultingBriefVersion: null,
+    applicationFailureReason: null,
+    latestReviewDecision: null,
+    reviewDecisions: [],
+    applicationCommands: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function validationFindingText(finding: unknown): string {
+  if (typeof finding === 'string') {
+    return finding;
+  }
+  if (finding && typeof finding === 'object') {
+    const record = finding as { code?: unknown; message?: unknown };
+    if (typeof record.message === 'string') {
+      return record.message;
+    }
+    if (typeof record.code === 'string') {
+      return record.code;
+    }
+  }
+  return String(finding);
+}
+
+function editorialBriefCandidateProposal(overrides: {
+  targetDiagnosis?: string;
+  educationalScope?: string;
+  coreClinicalPattern?: string;
+  learningGoals?: string[];
+  importantMimics?: JsonValue[];
+  keyInvestigations?: string[];
+} = {}): JsonValue {
+  return {
+    generatedDraft: {
+      targetDiagnosis: overrides.targetDiagnosis ?? 'Osteomalacia',
+      educationalScope:
+        overrides.educationalScope ?? 'Recognize a specific disease pattern.',
+      learningGoals:
+        overrides.learningGoals ?? ['Distinguish diagnosis from mimics.'],
+      coreClinicalPattern:
+        overrides.coreClinicalPattern ?? 'Specific clinical pattern.',
+      importantMimics: overrides.importantMimics ?? [],
+      highValueFindings: ['Finding that changes probability.'],
+      keyInvestigations: overrides.keyInvestigations ?? ['First-line testing.'],
+      managementAnchors: ['Treat cause and complications.'],
+      pitfalls: ['Do not equate screening with confirmation.'],
+      difficultyGuidance: ['Reveal discriminators progressively.'],
+      caseGenerationGuidance: ['Keep mimic plausible until discriminator.'],
+      educationGuidance: ['Teach why the discriminator matters.'],
+      uncertainties: ['Identity proposals need review.'],
+    },
+    mappedBriefPayload: {
+      summary: 'Compatibility payload summary.',
+      learningGoals: [],
+      requiredMimicIds: [],
+      keyInvestigations: [],
+    },
+    proposedMimicResolutions: overrides.importantMimics ?? [],
+    identityResolutionBoundary:
+      'Resolved identity does not establish clinical relationship approval.',
   };
 }
 

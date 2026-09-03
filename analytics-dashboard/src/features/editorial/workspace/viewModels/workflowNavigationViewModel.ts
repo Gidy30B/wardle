@@ -48,7 +48,14 @@ export type WorkflowSearchTarget = {
 };
 
 export type WorkspacePacketTarget = {
-  type: 'educationCandidate' | 'educationRevision' | 'educationPublication' | 'caseDraft' | 'caseRevision' | 'casePublication';
+  type:
+    | 'editorialBriefCandidate'
+    | 'educationCandidate'
+    | 'educationRevision'
+    | 'educationPublication'
+    | 'caseDraft'
+    | 'caseRevision'
+    | 'casePublication';
   id: string;
 };
 
@@ -246,6 +253,7 @@ function resolvePacketTarget(
 ): WorkspacePacketTarget | null {
   if (!packetType || !packetId) return null;
   if (
+    packetType === 'editorialBriefCandidate' ||
     packetType === 'educationCandidate' ||
     packetType === 'educationRevision' ||
     packetType === 'educationPublication' ||

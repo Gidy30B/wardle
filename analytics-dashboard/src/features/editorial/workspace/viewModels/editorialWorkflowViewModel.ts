@@ -1,6 +1,7 @@
 import type {
   DiagnosisEditorialWorkspace,
   DiagnosisEducationCandidate,
+  DiagnosisEditorialBriefCandidate,
   DiagnosisTeachingRule,
   JsonValue,
   WorkspaceClinicalCaseDraft,
@@ -39,6 +40,7 @@ import {
   type EducationPublicationPacketViewModel,
   type EducationRevisionPacketViewModel,
 } from './educationWorkPacketViewModel.ts';
+import type { WorkspaceActionId } from '../actions/workspaceActionTypes.ts';
 import {
   buildKnowledgeGraphViewModel,
   type KnowledgeGraphViewModel,
@@ -234,6 +236,18 @@ export type EditorialBriefBoardViewModel = WorkflowBoardSummary & {
   educationGuidance: string[];
   caseGenerationGuidance: string[];
   graphGuidance: string[];
+  candidateSummary: {
+    total: number;
+    pendingReview: number;
+    accepted: number;
+    awaitingApplication: number;
+    applied: number;
+    rejected: number;
+    blockerCount: number;
+    warningCount: number;
+  };
+  candidates: EditorialBriefCandidatePacketViewModel[];
+  defaultCandidateId: string | null;
   scaffoldReadiness: {
     status: string;
     ready: boolean;
@@ -247,6 +261,91 @@ export type EditorialBriefBoardViewModel = WorkflowBoardSummary & {
   reviewActions: Array<
     'editorialBrief.reviewApprove' | 'editorialBrief.requestChanges' | 'editorialBrief.reviewReject'
   >;
+};
+
+export type EditorialBriefCandidatePacketViewModel = {
+  type: 'editorialBriefCandidate';
+  id: string;
+  title: string;
+  tone: WorkflowTone;
+  status: {
+    generation: string;
+    automatedAssessment: string;
+    review: string;
+    application: string;
+    governedBrief: string;
+  };
+  base: {
+    label: string;
+    stale: boolean;
+    staleReason: string | null;
+  };
+  proposal: {
+    educationalScope: string | null;
+    coreClinicalPattern: string | null;
+    learningGoals: string[];
+    importantMimics: EditorialBriefMimicProposalViewModel[];
+    highValueFindings: string[];
+    investigations: string[];
+    managementAnchors: string[];
+    pitfalls: string[];
+    difficultyGuidance: string[];
+    caseGenerationGuidance: string[];
+    educationGuidance: string[];
+    uncertainties: string[];
+  };
+  validation: {
+    status: string;
+    findings: EditorialBriefQualityFindingViewModel[];
+    emptyState: string;
+  };
+  mimicSummary: {
+    proposed: number;
+    resolved: number;
+    ambiguous: number;
+    unresolved: number;
+    self: number;
+  };
+  provenance: {
+    primary: Array<{ label: string; value: string }>;
+    technical: Array<{ label: string; value: string }>;
+  };
+  history: Array<{
+    id: string;
+    event: string;
+    actorUserId: string | null;
+    at: string | null;
+    rationale?: string | null;
+  }>;
+  actionIds: WorkspaceActionId[];
+  application: {
+    allowed: boolean;
+    status: string;
+    resultingBriefVersion: number | null;
+    failureReason: string | null;
+    confirmationMessage: string;
+  };
+};
+
+export type EditorialBriefMimicProposalViewModel = {
+  id: string;
+  proposedName: string;
+  whyConfused: string | null;
+  keyDiscriminator: string | null;
+  identityStatus: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
+  resolvedLabel: string | null;
+  suggestions: string[];
+  detail: string | null;
+};
+
+export type EditorialBriefQualityFindingViewModel = {
+  id: string;
+  section: string;
+  severity: 'blocker' | 'warning' | 'info';
+  message: string;
+  affected: string[];
+  remediation: string | null;
+  code: string | null;
 };
 
 export type TeachingWorkflowViewModel = WorkflowSectionViewModel & {
@@ -774,6 +873,17 @@ function buildEditorialBriefBoard(
 ): EditorialBriefBoardViewModel {
   const brief = workspace.editorialBrief;
   const scaffold = workspace.scaffoldReadiness?.scaffold;
+  const candidates = buildEditorialBriefCandidatePackets(workspace);
+  const defaultCandidate =
+    candidates.find((candidate) => candidate.status.review === 'PENDING_REVIEW') ??
+    candidates.find(
+      (candidate) =>
+        candidate.status.review === 'ACCEPTED' &&
+        candidate.application.allowed,
+    ) ??
+    candidates.find((candidate) => candidate.status.application === 'SUCCESS') ??
+    candidates[0] ??
+    null;
   const exists = Boolean(brief.version);
   const needsReview = ['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '');
   const blockers = scaffold?.blockers ?? [];
@@ -799,7 +909,7 @@ function buildEditorialBriefBoard(
           ? 'Editorial Brief active.'
           : `Editorial Brief ${brief.status ?? 'inactive'}.`,
     tone,
-    itemCount: exists ? 1 : 0,
+    itemCount: (exists ? 1 : 0) + candidates.length,
     exists,
     status: brief.status,
     version: brief.version,
@@ -815,6 +925,51 @@ function buildEditorialBriefBoard(
     educationGuidance: jsonList(brief.educationGuidance),
     caseGenerationGuidance: jsonList(brief.caseGenerationGuidance),
     graphGuidance: jsonList(brief.graphGuidance),
+    candidateSummary: {
+      total: workspace.editorialBriefCandidates?.summary.total ?? candidates.length,
+      pendingReview:
+        workspace.editorialBriefCandidates?.summary.pendingReview ??
+        candidates.filter(
+          (candidate) => candidate.status.review === 'PENDING_REVIEW',
+        ).length,
+      accepted:
+        workspace.editorialBriefCandidates?.summary.accepted ??
+        candidates.filter((candidate) => candidate.status.review === 'ACCEPTED')
+          .length,
+      awaitingApplication:
+        workspace.editorialBriefCandidates?.summary.awaitingApplication ??
+        candidates.filter((candidate) => candidate.application.allowed).length,
+      applied:
+        workspace.editorialBriefCandidates?.summary.applied ??
+        candidates.filter((candidate) => candidate.status.application === 'SUCCESS')
+          .length,
+      rejected:
+        workspace.editorialBriefCandidates?.summary.rejected ??
+        candidates.filter((candidate) => candidate.status.review === 'REJECTED')
+          .length,
+      blockerCount:
+        workspace.editorialBriefCandidates?.summary.blockerCount ??
+        candidates.reduce(
+          (count, candidate) =>
+            count +
+            candidate.validation.findings.filter(
+              (finding) => finding.severity === 'blocker',
+            ).length,
+          0,
+        ),
+      warningCount:
+        workspace.editorialBriefCandidates?.summary.warningCount ??
+        candidates.reduce(
+          (count, candidate) =>
+            count +
+            candidate.validation.findings.filter(
+              (finding) => finding.severity === 'warning',
+            ).length,
+          0,
+        ),
+    },
+    candidates,
+    defaultCandidateId: defaultCandidate?.id ?? null,
     scaffoldReadiness: {
       status: scaffold?.stage ?? 'SCAFFOLD_IN_REVIEW',
       ready: scaffold?.ready ?? false,
@@ -841,6 +996,303 @@ function buildEditorialBriefBoard(
         ]
       : [],
   };
+}
+
+function buildEditorialBriefCandidatePackets(
+  workspace: DiagnosisEditorialWorkspace,
+): EditorialBriefCandidatePacketViewModel[] {
+  return (workspace.editorialBriefCandidates?.items ?? []).map((candidate) =>
+    buildEditorialBriefCandidatePacket(workspace, candidate),
+  );
+}
+
+function buildEditorialBriefCandidatePacket(
+  workspace: DiagnosisEditorialWorkspace,
+  candidate: DiagnosisEditorialBriefCandidate,
+): EditorialBriefCandidatePacketViewModel {
+  const proposed = recordValue(candidate.proposedBrief);
+  const generatedDraft = recordValue(proposed.generatedDraft);
+  const validationFindings = editorialBriefQualityFindings(candidate);
+  const mimicProposals = editorialBriefMimicProposals(candidate);
+  const reviewStatus = candidate.reviewStatus;
+  const applicationStatus = candidate.applicationStatus;
+  const allowed = Boolean(candidate.applicationAllowed);
+  const stale = Boolean(candidate.stale);
+  const tone: WorkflowTone = stale
+    ? 'danger'
+    : validationFindings.some((finding) => finding.severity === 'blocker')
+      ? 'danger'
+      : applicationStatus === 'SUCCESS'
+        ? 'success'
+        : reviewStatus === 'REJECTED' || reviewStatus === 'NEEDS_CHANGES'
+          ? 'warning'
+          : 'info';
+
+  return {
+    type: 'editorialBriefCandidate',
+    id: candidate.id,
+    title: `Editorial Brief Candidate ${candidate.generatedAt ? formatDate(candidate.generatedAt) : candidate.id}`,
+    tone,
+    status: {
+      generation: 'Completed',
+      automatedAssessment:
+        candidate.validation?.status ?? candidate.validationStatus,
+      review: reviewStatus,
+      application: applicationStatus,
+      governedBrief: workspace.editorialBrief.version
+        ? `${workspace.editorialBrief.status ?? 'Unknown'} v${workspace.editorialBrief.version}`
+        : 'Missing',
+    },
+    base: {
+      label: candidate.baseBriefVersion
+        ? `Generated from governed Editorial Brief v${candidate.baseBriefVersion}`
+        : 'Generated with no existing governed Editorial Brief',
+      stale,
+      staleReason: candidate.staleReason ?? null,
+    },
+    proposal: {
+      educationalScope: stringValue(generatedDraft.educationalScope),
+      coreClinicalPattern: stringValue(generatedDraft.coreClinicalPattern),
+      learningGoals: stringListValue(generatedDraft.learningGoals),
+      importantMimics: mimicProposals,
+      highValueFindings: stringListValue(generatedDraft.highValueFindings),
+      investigations: stringListValue(generatedDraft.keyInvestigations),
+      managementAnchors: stringListValue(generatedDraft.managementAnchors),
+      pitfalls: stringListValue(generatedDraft.pitfalls),
+      difficultyGuidance: stringListValue(generatedDraft.difficultyGuidance),
+      caseGenerationGuidance: stringListValue(
+        generatedDraft.caseGenerationGuidance,
+      ),
+      educationGuidance: stringListValue(generatedDraft.educationGuidance),
+      uncertainties: stringListValue(generatedDraft.uncertainties),
+    },
+    validation: {
+      status: candidate.validation?.status ?? candidate.validationStatus,
+      findings: validationFindings,
+      emptyState: candidate.validation
+        ? 'No validator findings were returned.'
+        : 'Automated assessment details were not projected.',
+    },
+    mimicSummary: {
+      proposed: mimicProposals.length,
+      resolved: mimicProposals.filter(
+        (mimic) => mimic.identityStatus === 'RESOLVED',
+      ).length,
+      ambiguous: mimicProposals.filter(
+        (mimic) => mimic.identityStatus === 'AMBIGUOUS',
+      ).length,
+      unresolved: mimicProposals.filter(
+        (mimic) => mimic.identityStatus === 'UNRESOLVED',
+      ).length,
+      self: mimicProposals.filter((mimic) => mimic.identityStatus === 'SELF')
+        .length,
+    },
+    provenance: {
+      primary: [
+        factRow('Provider', candidate.generationProvider),
+        factRow('Model', candidate.generationModel),
+        factRow('Generated', formatDate(candidate.generatedAt)),
+        factRow('Generator', candidate.generatorVersion ?? 'Not recorded'),
+        factRow('Prompt', candidate.promptVersion ?? 'Not recorded'),
+        factRow(
+          'Base Brief',
+          candidate.baseBriefVersion ? `v${candidate.baseBriefVersion}` : 'None',
+        ),
+      ],
+      technical: [
+        factRow('Candidate ID', candidate.id),
+        factRow('Context hash', candidate.contextHash),
+        factRow('Base Brief ID', candidate.baseBriefId ?? 'None'),
+        factRow('Base material hash', candidate.baseBriefMaterialHash ?? 'None'),
+      ],
+    },
+    history: [
+      {
+        id: `${candidate.id}:generated`,
+        event: 'AI candidate generated',
+        actorUserId: null,
+        at: candidate.generatedAt,
+      },
+      ...(candidate.reviewDecisions ?? []).map((decision) => ({
+        id: decision.id,
+        event: `Candidate ${decision.decision}`,
+        actorUserId: decision.reviewerUserId,
+        at: decision.decidedAt,
+        rationale: decision.rationale,
+      })),
+      ...(candidate.applicationCommands ?? []).map((command) => ({
+        id: command.id,
+        event: `Application ${command.status}`,
+        actorUserId: command.actorUserId,
+        at: command.completedAt ?? command.createdAt,
+        rationale: command.conflictReason,
+      })),
+    ],
+    actionIds: editorialBriefCandidateActions(candidate),
+    application: {
+      allowed,
+      status: applicationStatus,
+      resultingBriefVersion: candidate.resultingBriefVersion,
+      failureReason:
+        candidate.applicationFailureReason ?? candidate.staleReason ?? null,
+      confirmationMessage:
+        'Apply this accepted Editorial Brief candidate? Applying creates or updates the governed Editorial Brief as NEEDS_REVIEW. It does not approve the Brief or change scaffold readiness by itself.',
+    },
+  };
+}
+
+function editorialBriefCandidateActions(
+  candidate: DiagnosisEditorialBriefCandidate,
+): WorkspaceActionId[] {
+  if (candidate.reviewStatus === 'PENDING_REVIEW') {
+    return [
+      'editorialBriefCandidate.accept',
+      'editorialBriefCandidate.requestChanges',
+      'editorialBriefCandidate.reject',
+    ];
+  }
+  if (
+    candidate.reviewStatus === 'ACCEPTED' &&
+    candidate.applicationAllowed &&
+    candidate.applicationStatus !== 'SUCCESS'
+  ) {
+    return ['editorialBriefCandidate.apply'];
+  }
+  return [];
+}
+
+function editorialBriefMimicProposals(
+  candidate: DiagnosisEditorialBriefCandidate,
+): EditorialBriefMimicProposalViewModel[] {
+  const proposed = recordValue(candidate.proposedBrief);
+  const generatedDraft = recordValue(proposed.generatedDraft);
+  const provenance = recordValue(proposed.provenance);
+  const candidates = [
+    ...recordArray(proposed.proposedMimicResolutions),
+    ...recordArray(provenance.proposedMimicResolutions),
+  ];
+  const fallback = recordArray(generatedDraft.importantMimics);
+  const rows = candidates.length ? candidates : fallback;
+
+  return rows.map((row, index) => {
+    const resolution = recordValue(row.resolution);
+    const status = identityStatus(resolution, candidate.diagnosisRegistryId);
+    const suggestions = recordArray(resolution.suggestions)
+      .map((suggestion) =>
+        stringValue(suggestion.displayLabel) ??
+        stringValue(suggestion.canonicalName) ??
+        stringValue(suggestion.diagnosisRegistryId),
+      )
+      .filter((item): item is string => Boolean(item));
+
+    return {
+      id: `${candidate.id}:mimic:${index}`,
+      proposedName:
+        stringValue(row.proposedName) ??
+        stringValue(row.name) ??
+        stringValue(row.diagnosis) ??
+        `Mimic proposal ${index + 1}`,
+      whyConfused: stringValue(row.whyConfused),
+      keyDiscriminator: stringValue(row.keyDiscriminator),
+      identityStatus: status,
+      resolvedLabel:
+        status === 'RESOLVED'
+          ? stringValue(resolution.displayLabel) ??
+            stringValue(resolution.canonicalName) ??
+            stringValue(resolution.diagnosisRegistryId)
+          : null,
+      suggestions,
+      detail:
+        stringValue(resolution.matchType) || typeof resolution.confidence === 'number'
+          ? [
+              stringValue(resolution.matchType),
+              typeof resolution.confidence === 'number'
+                ? `confidence ${resolution.confidence}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' - ')
+          : null,
+    };
+  });
+}
+
+function editorialBriefQualityFindings(
+  candidate: DiagnosisEditorialBriefCandidate,
+): EditorialBriefQualityFindingViewModel[] {
+  const validation = candidate.validation;
+  const metadata = recordValue(validation?.metadata ?? candidate.validationMetadata);
+  const summary = recordValue(validation?.summary ?? candidate.validationSummary);
+  const findings = [
+    ...recordArray(metadata.findings),
+    ...recordArray(summary.findings),
+  ];
+  if (findings.length) {
+    return findings.map((finding, index) =>
+      qualityFindingFromRecord(finding, index),
+    );
+  }
+
+  return [
+    ...stringListValue(validation?.blockers ?? candidate.validationBlockers).map(
+      (message, index) => ({
+        id: `${candidate.id}:blocker:${index}`,
+        section: 'Automated assessment',
+        severity: 'blocker' as const,
+        message,
+        affected: [],
+        remediation: 'Resolve this blocker before accepting the candidate.',
+        code: null,
+      }),
+    ),
+    ...stringListValue(validation?.warnings ?? candidate.validationWarnings).map(
+      (message, index) => ({
+        id: `${candidate.id}:warning:${index}`,
+        section: 'Automated assessment',
+        severity: 'warning' as const,
+        message,
+        affected: [],
+        remediation: 'Review this warning before accepting the candidate.',
+        code: null,
+      }),
+    ),
+  ];
+}
+
+function qualityFindingFromRecord(
+  finding: Record<string, JsonValue>,
+  index: number,
+): EditorialBriefQualityFindingViewModel {
+  const severity = stringValue(finding.severity);
+  return {
+    id: stringValue(finding.id) ?? stringValue(finding.code) ?? `finding:${index}`,
+    section: labelize(
+      stringValue(finding.domain) ?? stringValue(finding.section) ?? 'General',
+    ),
+    severity:
+      severity === 'blocker' || severity === 'warning' || severity === 'info'
+        ? severity
+        : 'warning',
+    message:
+      stringValue(finding.message) ??
+      stringValue(finding.detail) ??
+      'Automated quality finding requires review.',
+    affected: stringListValue(finding.affectedPaths ?? finding.affected),
+    remediation: stringValue(finding.remediation),
+    code: stringValue(finding.code),
+  };
+}
+
+function identityStatus(
+  resolution: Record<string, JsonValue>,
+  diagnosisRegistryId: string,
+): EditorialBriefMimicProposalViewModel['identityStatus'] {
+  const status = stringValue(resolution.status);
+  const resolvedId = stringValue(resolution.diagnosisRegistryId);
+  if (resolvedId && resolvedId === diagnosisRegistryId) return 'SELF';
+  if (status === 'RESOLVED' && resolvedId) return 'RESOLVED';
+  if (status === 'AMBIGUOUS') return 'AMBIGUOUS';
+  return 'UNRESOLVED';
 }
 
 function buildTeachingRulesBoard(
@@ -1385,10 +1837,90 @@ function buildReviewQueueItems(
     })),
     ...clinicalCaseDrafts.flatMap(mapClinicalCaseDraftQueueItem),
     ...educationCandidates.flatMap(mapEducationCandidateQueueItem),
+    ...(workspace?.editorialBriefCandidates?.items ?? []).flatMap(
+      mapEditorialBriefCandidateQueueItem,
+    ),
     ...mapEditorialBriefQueueItems(workspace),
     ...mapEducationGovernanceQueueItems(workspace),
     ...reasoningReviewItems,
   ]);
+}
+
+function mapEditorialBriefCandidateQueueItem(
+  candidate: DiagnosisEditorialBriefCandidate,
+): ReviewQueueItemViewModel[] {
+  if (candidate.reviewStatus === 'PENDING_REVIEW') {
+    return [
+      {
+        id: `editorial-brief-candidate-review:${candidate.id}`,
+        kind: 'editorial_brief_candidate',
+        severity: candidate.validation?.blockerCount ? 'blocker' : 'warning',
+        title: 'Review Editorial Brief candidate',
+        detail:
+          firstStringValueFromCandidate(candidate, 'summary') ??
+          'An AI Editorial Brief candidate needs a human review decision.',
+        targetWorkflow: 'teaching',
+        targetBoard: 'editorialBrief',
+        sourceId: candidate.id,
+        reviewStatus: candidate.reviewStatus,
+        raw: { candidateId: candidate.id },
+        groupId: 'drafts',
+        editorialReason:
+          'AI candidate content is not a governed Editorial Brief until it is accepted and separately applied.',
+        metadata: [
+          `Generated: ${formatDate(candidate.generatedAt)}`,
+          `Assessment: ${candidate.validation?.status ?? candidate.validationStatus}`,
+          `Application: ${candidate.applicationStatus}`,
+        ],
+      },
+    ];
+  }
+
+  if (
+    candidate.reviewStatus === 'ACCEPTED' &&
+    candidate.applicationStatus !== 'SUCCESS'
+  ) {
+    return [
+      {
+        id: `editorial-brief-candidate-apply:${candidate.id}`,
+        kind: 'editorial_brief_candidate',
+        severity: candidate.applicationAllowed ? 'warning' : 'blocker',
+        title: candidate.applicationAllowed
+          ? 'Apply accepted Editorial Brief candidate'
+          : 'Accepted Editorial Brief candidate is stale',
+        detail:
+          candidate.staleReason ??
+          'The accepted candidate can be applied to create or update the governed Editorial Brief as NEEDS_REVIEW.',
+        targetWorkflow: 'teaching',
+        targetBoard: 'editorialBrief',
+        sourceId: candidate.id,
+        reviewStatus: candidate.reviewStatus,
+        raw: { candidateId: candidate.id },
+        groupId: 'drafts',
+        editorialReason:
+          'Candidate acceptance did not change the governed Brief. Application remains a separate controlled step.',
+        metadata: [
+          `Candidate: ${candidate.id}`,
+          `Application: ${candidate.applicationStatus}`,
+          candidate.baseBriefVersion
+            ? `Base Brief: v${candidate.baseBriefVersion}`
+            : 'Base Brief: none',
+        ],
+      },
+    ];
+  }
+
+  return [];
+}
+
+function firstStringValueFromCandidate(
+  candidate: DiagnosisEditorialBriefCandidate,
+  key: string,
+): string | null {
+  const proposed = recordValue(candidate.proposedBrief);
+  const draft = recordValue(proposed.generatedDraft);
+  const mapped = recordValue(proposed.mappedBriefPayload);
+  return stringValue(draft[key]) ?? stringValue(mapped[key]);
 }
 
 function mapEditorialBriefQueueItems(
@@ -2173,6 +2705,47 @@ function actionFromWorkspace(
   };
 }
 
+function factRow(label: string, value: string | number | null | undefined) {
+  return {
+    label,
+    value: value === null || value === undefined || value === '' ? 'Unknown' : String(value),
+  };
+}
+
+function recordValue(value: unknown): Record<string, JsonValue> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, JsonValue>)
+    : {};
+}
+
+function recordArray(value: unknown): Array<Record<string, JsonValue>> {
+  return Array.isArray(value)
+    ? value
+        .filter(
+          (item) => item && typeof item === 'object' && !Array.isArray(item),
+        )
+        .map((item) => item as Record<string, JsonValue>)
+    : [];
+}
+
+function stringValue(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function stringListValue(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, JsonValue>;
+        return firstString(record.title, record.label, record.content, record.name, record.message);
+      }
+      return null;
+    })
+    .filter((item): item is string => Boolean(item?.trim()));
+}
+
 function jsonList(value: JsonValue | null | undefined): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -2185,6 +2758,26 @@ function jsonList(value: JsonValue | null | undefined): string[] {
       return null;
     })
     .filter((item): item is string => Boolean(item?.trim()));
+}
+
+function labelize(value: string): string {
+  return value
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatDate(value: string) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(value));
+  } catch {
+    return value;
+  }
 }
 
 function firstString(...values: Array<JsonValue | undefined>) {

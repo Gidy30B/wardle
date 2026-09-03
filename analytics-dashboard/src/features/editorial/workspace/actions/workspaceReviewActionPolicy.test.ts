@@ -167,6 +167,45 @@ test('education candidates expose review decisions and confirmation-gated apply'
   assert.equal(requiresConfirmation('educationCandidate.apply'), true);
 });
 
+test('Editorial Brief candidates expose review decisions and confirmation-gated apply', () => {
+  assert.deepEqual(
+    getReviewItemActions({
+      kind: 'editorialBriefCandidate',
+      sourceId: 'brief-candidate-1',
+      status: 'PENDING_REVIEW',
+    }),
+    [
+      'editorialBriefCandidate.accept',
+      'editorialBriefCandidate.requestChanges',
+      'editorialBriefCandidate.reject',
+    ],
+  );
+  assert.deepEqual(
+    getDeferredReviewItemActions({
+      kind: 'editorialBriefCandidate',
+      sourceId: 'brief-candidate-1',
+      status: 'ACCEPTED',
+    }),
+    ['editorialBriefCandidate.apply'],
+  );
+  assert.deepEqual(
+    getReviewActionPayload(
+      'editorialBriefCandidate.accept',
+      'brief-candidate-1',
+    ),
+    { candidateId: 'brief-candidate-1' },
+  );
+  assert.equal(
+    canRunWorkspaceAction('editorialBriefCandidate.accept', {
+      canAccessEditorial: true,
+      canPublishEditorial: false,
+    }),
+    true,
+  );
+  assert.equal(isActionSafeForWorkflowShell('editorialBriefCandidate.apply'), true);
+  assert.equal(requiresConfirmation('editorialBriefCandidate.apply'), true);
+});
+
 test('education revision and publication actions carry exact governance payloads', () => {
   const revisionSubject = {
     kind: 'educationRevision' as const,

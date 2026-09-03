@@ -159,4 +159,27 @@ describe('workflowNavigationViewModel', () => {
       id: 'candidate-1',
     });
   });
+
+  it('preserves exact Editorial Brief candidate packet identity', () => {
+    const params = new URLSearchParams('workflow=reviewQueue');
+    const next = buildWorkflowSearchParams(params, {
+      workflowId: 'teaching',
+      boardId: 'editorialBrief',
+      packetType: 'editorialBriefCandidate',
+      packetId: 'brief-candidate-1',
+    });
+    const viewModel = buildWorkflowNavigationViewModel({
+      workflowParam: next.get('workflow'),
+      boardParam: next.get('board'),
+      packetTypeParam: next.get('packet'),
+      packetIdParam: next.get('packetId'),
+    });
+
+    assert.equal(next.get('packet'), 'editorialBriefCandidate');
+    assert.equal(next.get('packetId'), 'brief-candidate-1');
+    assert.deepEqual(viewModel.activePacketTarget, {
+      type: 'editorialBriefCandidate',
+      id: 'brief-candidate-1',
+    });
+  });
 });

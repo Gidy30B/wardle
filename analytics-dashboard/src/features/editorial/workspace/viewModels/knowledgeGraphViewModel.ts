@@ -23,6 +23,7 @@ export type KnowledgeReviewItemKind =
   | 'workspace_warning'
   | 'coverage_gap'
   | 'editorial_brief'
+  | 'editorial_brief_candidate'
   | 'unsupported_claim'
   | 'graph_candidate'
   | 'teaching_relationship'

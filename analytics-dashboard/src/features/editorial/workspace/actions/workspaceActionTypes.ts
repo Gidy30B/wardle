@@ -9,6 +9,7 @@ import type {
   ReasoningPathReviewAction,
   RegenerateEducationSectionPayload,
   ReviewDiagnosisEducationCandidatePayload,
+  ReviewDiagnosisEditorialBriefCandidatePayload,
   ReviewClinicalCaseDraftPayload,
   DiagnosisEditorialBriefReviewAction,
   UpdateCaseClueDiscriminatorAnnotationPayload,
@@ -19,6 +20,7 @@ import type {
 
 export type WorkspaceActionDomain =
   | 'editorialBrief'
+  | 'editorialBriefCandidate'
   | 'teachingRule'
   | 'evidence'
   | 'reasoningPath'
@@ -56,6 +58,10 @@ export type WorkspaceActionId =
   | 'editorialBrief.reviewApprove'
   | 'editorialBrief.reviewReject'
   | 'editorialBrief.requestChanges'
+  | 'editorialBriefCandidate.accept'
+  | 'editorialBriefCandidate.reject'
+  | 'editorialBriefCandidate.requestChanges'
+  | 'editorialBriefCandidate.apply'
   | 'teachingRule.approve'
   | 'teachingRule.reject'
   | 'teachingRule.requestChanges'
@@ -187,6 +193,13 @@ export type EditorialBriefActionPayload = BaseActionPayload & {
   note?: string;
 };
 
+export type EditorialBriefCandidateActionPayload = BaseActionPayload & {
+  candidateId?: string;
+  note?: string;
+  decision?: ReviewDiagnosisEditorialBriefCandidatePayload['action'];
+  idempotencyKey?: string;
+};
+
 export type EducationCandidateActionPayload = BaseActionPayload & {
   candidateId?: string;
   note?: string;
@@ -260,6 +273,7 @@ export type CaseAnnotationActionPayload = BaseActionPayload & {
 
 export type WorkspaceActionPayload =
   | EditorialBriefActionPayload
+  | EditorialBriefCandidateActionPayload
   | TeachingRuleActionPayload
   | EvidenceRelationshipActionPayload
   | ReasoningPathActionPayload

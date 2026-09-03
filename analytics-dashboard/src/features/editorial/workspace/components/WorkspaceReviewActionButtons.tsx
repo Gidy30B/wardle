@@ -72,15 +72,21 @@ export function WorkspaceReviewActionButtons({
               disabledReason ? ` (${disabledReason})` : ''
             }`}
             onClick={() => {
+              const actionPayload = withRequiredRationale(actionId, payload);
+              if (!actionPayload) return;
               if (requiresConfirmation(actionId)) {
                 const confirmed = window.confirm(
                   confirmationMessage ?? descriptor.description,
                 );
                 if (!confirmed) return;
-                void onRunAction(actionId, { ...payload, confirmed: true }, subjectId);
+                void onRunAction(
+                  actionId,
+                  { ...actionPayload, confirmed: true },
+                  subjectId,
+                );
                 return;
               }
-              void onRunAction(actionId, payload, subjectId);
+              void onRunAction(actionId, actionPayload, subjectId);
             }}
             className="rounded-md border border-[var(--color-navy-border)] bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-[var(--color-teal)] hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
           >
@@ -92,7 +98,31 @@ export function WorkspaceReviewActionButtons({
   );
 }
 
+function withRequiredRationale(
+  actionId: WorkspaceActionId,
+  payload: WorkspaceActionPayload,
+): WorkspaceActionPayload | null {
+  if (
+    !actionId.startsWith('editorialBriefCandidate.') ||
+    actionId === 'editorialBriefCandidate.apply'
+  ) {
+    return payload;
+  }
+  if (
+    'note' in payload &&
+    typeof payload.note === 'string' &&
+    payload.note.trim()
+  ) {
+    return payload;
+  }
+  const rationale = window.prompt('Record candidate review rationale');
+  if (!rationale?.trim()) return null;
+  return { ...payload, note: rationale.trim() };
+}
+
 function actionLabel(actionId: WorkspaceActionId): string {
+  if (actionId === 'editorialBriefCandidate.accept') return 'Accept candidate';
+  if (actionId === 'editorialBriefCandidate.apply') return 'Apply candidate';
   if (actionId === 'caseRevision.startReview') return 'Start review';
   if (actionId === 'publication.authorizeRevision') return 'Authorize';
   const intent = getWorkspaceActionDescriptor(actionId).intent;

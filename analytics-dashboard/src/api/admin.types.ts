@@ -1541,8 +1541,8 @@ export type DiagnosisEducationCandidate = {
   applicationAllowed?: boolean;
   validationStatus: string;
   validationSummary: JsonValue;
-  validationBlockers: JsonValue | null;
-  validationWarnings: JsonValue | null;
+  validationBlockers: string[] | null;
+  validationWarnings: string[] | null;
   validationMetadata: JsonValue | null;
   generationProvider: string;
   generationModel: string;
@@ -2418,6 +2418,7 @@ export type DiagnosisEditorialWorkspace = {
   materializedClueRevisionDrafts?: CaseClueRevisionDraft[];
   clinicalCaseDrafts?: WorkspaceClinicalCaseDraftInventory;
   educationCandidates?: WorkspaceDiagnosisEducationCandidateInventory;
+  editorialBriefCandidates?: WorkspaceDiagnosisEditorialBriefCandidateInventory;
   workspaceSummary: {
     status: DiagnosisWorkspaceOverallStatus | "ready" | "needs_review" | string;
     overallScore: number | null;
@@ -3634,12 +3635,41 @@ export type DiagnosisEditorialBriefCandidateApplicationStatus =
   | "SUCCESS"
   | "CONFLICT";
 
+export type DiagnosisEditorialBriefCandidateReviewDecision =
+  | "ACCEPT"
+  | "REJECT"
+  | "REQUEST_CHANGES";
+
+export type EditorialBriefCandidateReviewDecisionRecord = {
+  id: string;
+  decision: DiagnosisEditorialBriefCandidateReviewDecision | string;
+  rationale: string | null;
+  reviewerUserId: string | null;
+  decidedAt: string;
+};
+
+export type EditorialBriefCandidateApplicationCommand = {
+  id: string;
+  status: DiagnosisEditorialBriefCandidateApplicationStatus | string;
+  commandAction: string;
+  actorUserId: string | null;
+  resultBriefId: string | null;
+  resultBriefVersion: number | null;
+  conflictReason: string | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
 export type DiagnosisEditorialBriefCandidate = {
   id: string;
   diagnosisRegistryId: string;
   baseBriefId: string | null;
   baseBriefVersion: number | null;
   baseBriefMaterialHash: string | null;
+  currentBriefId?: string | null;
+  currentBriefVersion?: number | null;
+  stale?: boolean;
+  staleReason?: string | null;
   generationPurpose: string;
   generationProvider: string;
   generationModel: string;
@@ -3654,15 +3684,81 @@ export type DiagnosisEditorialBriefCandidate = {
   unresolvedMimics: JsonValue | null;
   validationStatus: "PASSED" | "FAILED" | "ERROR";
   validationSummary: JsonValue;
-  validationBlockers: JsonValue | null;
-  validationWarnings: JsonValue | null;
+  validationBlockers: string[] | null;
+  validationWarnings: string[] | null;
   validationMetadata: JsonValue | null;
+  validation?: {
+    status: "PASSED" | "FAILED" | "ERROR" | string;
+    summary: JsonValue;
+    blockers: JsonValue[];
+    warnings: JsonValue[];
+    blockerCount: number;
+    warningCount: number;
+    metadata: JsonValue | null;
+    passed: boolean;
+  };
+  provenance?: {
+    generationProvider: string;
+    generationModel: string;
+    generatorVersion: string | null;
+    promptVersion: string | null;
+    generationPurpose: string;
+    inputContext: JsonValue;
+    contextHash: string;
+    sourceArtifactIds: JsonValue | null;
+  };
   reviewStatus: DiagnosisEditorialBriefCandidateReviewStatus;
   applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus;
+  applicationAllowed?: boolean;
+  acceptedAt?: string | null;
+  acceptedByUserId?: string | null;
+  appliedAt?: string | null;
+  appliedByUserId?: string | null;
+  supersededByCandidateId?: string | null;
   resultingBriefId: string | null;
   resultingBriefVersion: number | null;
+  applicationFailureReason?: string | null;
+  latestReviewDecision?: EditorialBriefCandidateReviewDecisionRecord | null;
+  reviewDecisions?: EditorialBriefCandidateReviewDecisionRecord[];
+  applicationCommands?: EditorialBriefCandidateApplicationCommand[];
   createdAt: string;
   updatedAt: string;
+};
+
+export type WorkspaceDiagnosisEditorialBriefCandidateInventory = {
+  summary: {
+    total: number;
+    pendingReview: number;
+    needsChanges: number;
+    accepted: number;
+    awaitingApplication: number;
+    staleAccepted: number;
+    applied: number;
+    rejected: number;
+    superseded: number;
+    actionable: number;
+    blockerCount: number;
+    warningCount: number;
+    byReviewStatus: Record<string, number>;
+    byApplicationStatus: Record<string, number>;
+  };
+  groups: {
+    pendingReview: DiagnosisEditorialBriefCandidate[];
+    needsChanges: DiagnosisEditorialBriefCandidate[];
+    acceptedAwaitingApplication: DiagnosisEditorialBriefCandidate[];
+    applied: DiagnosisEditorialBriefCandidate[];
+    rejected: DiagnosisEditorialBriefCandidate[];
+  };
+  items: DiagnosisEditorialBriefCandidate[];
+};
+
+export type ReviewDiagnosisEditorialBriefCandidatePayload = {
+  action: "accept" | "request_changes" | "reject";
+  rationale: string;
+};
+
+export type ApplyDiagnosisEditorialBriefCandidatePayload = {
+  idempotencyKey: string;
 };
 
 export type DiagnosisEditorialBriefWritePayload = {

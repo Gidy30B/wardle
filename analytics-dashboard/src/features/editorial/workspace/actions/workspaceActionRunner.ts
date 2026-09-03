@@ -7,6 +7,7 @@ import {
   runEducationRevisionAction,
 } from './educationGovernanceActions.ts';
 import { runEditorialBriefAction } from './editorialBriefActions.ts';
+import { runEditorialBriefCandidateAction } from './editorialBriefCandidateActions.ts';
 import { runEducationAction } from './educationActions.ts';
 import { runEvidenceAction } from './evidenceActions.ts';
 import {
@@ -32,6 +33,7 @@ import type {
 
 export const DEFAULT_WORKSPACE_ACTION_EXECUTORS: WorkspaceActionExecutorMap = {
   editorialBrief: runEditorialBriefAction,
+  editorialBriefCandidate: runEditorialBriefCandidateAction,
   caseAnnotation: runCaseAnnotationAction,
   caseDraft: runCaseDraftAction,
   caseRevision: runCaseRevisionAction,
@@ -127,12 +129,17 @@ function classifyGovernedFailure(message: string): {
     normalized.includes('stale education publication') ||
     normalized.includes('education changed since this view was loaded') ||
     normalized.includes('education candidate base version is stale') ||
+    normalized.includes('editorial brief candidate base state is stale') ||
+    normalized.includes('editorial_brief_candidate_stale_base') ||
     normalized.includes('publication approval decision expectation is stale') ||
     normalized.includes('active education publication expectation is stale')
   ) {
     return {
       message:
-        'Education changed since this review was opened. Nothing was applied; the workspace has refreshed to show the current governed state.',
+        normalized.includes('editorial brief candidate') ||
+        normalized.includes('editorial_brief_candidate_stale_base')
+          ? 'The governed Editorial Brief changed since this candidate was generated. Nothing was applied; the workspace has refreshed to show the current governed state.'
+          : 'Education changed since this review was opened. Nothing was applied; the workspace has refreshed to show the current governed state.',
       refresh: true,
     };
   }

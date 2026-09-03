@@ -111,6 +111,7 @@ import type {
   RestoreCaseRevisionResult,
   RerunCaseValidationResult,
   ReviewClinicalCaseDraftPayload,
+  ApplyDiagnosisEditorialBriefCandidatePayload,
   ApplyDiagnosisEducationCandidatePayload,
   AuthorizeDiagnosisEducationPublicationPayload,
   DecideDiagnosisEducationRevisionPayload,
@@ -121,6 +122,7 @@ import type {
   SubmitCaseReviewResult,
   TeachingUnitCoverageMap,
   DiagnosisEducationCandidate,
+  ReviewDiagnosisEditorialBriefCandidatePayload,
   ReviewDiagnosisEducationCandidatePayload,
   ReviewDiagnosisEducationPayload,
   RegenerateEducationSectionPayload,
@@ -860,6 +862,49 @@ export function generateDiagnosisEditorialBrief(
 ) {
   return client.post<DiagnosisEditorialBriefCandidate>(
     `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/generate`,
+  );
+}
+
+export function getDiagnosisEditorialBriefCandidates(
+  client: ApiClient,
+  diagnosisRegistryId: string,
+) {
+  return client.get<DiagnosisEditorialBriefCandidate[]>(
+    `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates`,
+  );
+}
+
+export function getDiagnosisEditorialBriefCandidate(
+  client: ApiClient,
+  diagnosisRegistryId: string,
+  candidateId: string,
+) {
+  return client.get<DiagnosisEditorialBriefCandidate>(
+    `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates/${candidateId}`,
+  );
+}
+
+export function reviewDiagnosisEditorialBriefCandidate(
+  client: ApiClient,
+  diagnosisRegistryId: string,
+  candidateId: string,
+  payload: ReviewDiagnosisEditorialBriefCandidatePayload,
+) {
+  return client.post<DiagnosisEditorialBriefCandidate>(
+    `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates/${candidateId}/review`,
+    payload,
+  );
+}
+
+export function applyDiagnosisEditorialBriefCandidate(
+  client: ApiClient,
+  diagnosisRegistryId: string,
+  candidateId: string,
+  payload: ApplyDiagnosisEditorialBriefCandidatePayload,
+) {
+  return client.post<DiagnosisEditorialBriefCandidate>(
+    `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates/${candidateId}/apply`,
+    payload,
   );
 }
 

@@ -266,6 +266,189 @@ describe('DiagnosisEditorialWorkspaceService', () => {
     );
   });
 
+  it('projects Editorial Brief candidates as review inventory without governing authority', async () => {
+    briefService.getBrief.mockResolvedValue({
+      diagnosisRegistryId,
+      diagnosisName: 'Appendicitis',
+      brief: brief({ status: 'NEEDS_REVIEW', version: 4 }),
+    });
+    prisma.diagnosisRegistry.findUnique.mockResolvedValue(
+      registry({
+        editorialBrief: brief({ status: 'NEEDS_REVIEW', version: 4 }),
+        editorialBriefCandidates: [
+          editorialBriefCandidate({
+            id: 'brief-candidate-1',
+            baseBriefVersion: 4,
+            reviewStatus: 'PENDING_REVIEW',
+            validationWarnings: [
+              {
+                code: 'generic_learning_goal_shell',
+                message: 'Learning goal remains too generic.',
+              },
+            ],
+            validationMetadata: {
+              findings: [
+                {
+                  severity: 'warning',
+                  code: 'generic_learning_goal_shell',
+                  message: 'Learning goal remains too generic.',
+                  field: 'learningGoals',
+                },
+              ],
+            },
+            proposedBrief: {
+              generatedDraft: {
+                learningGoals: ['Distinguish appendicitis from ovarian torsion.'],
+                importantMimics: ['Ovarian torsion'],
+                keyInvestigations: ['Pregnancy test and pelvic ultrasound when indicated.'],
+              },
+              proposedMimicResolutions: [
+                {
+                  proposedLabel: 'Ovarian torsion',
+                  resolvedDiagnosisRegistryId: null,
+                  resolutionStatus: 'UNRESOLVED',
+                  rationale: 'Needs identity review before graph use.',
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+
+    const result = await service.getFullWorkspace(diagnosisRegistryId);
+    const candidate = result.editorialBriefCandidates.items[0];
+
+    expect(result.editorialBrief.status).toBe('NEEDS_REVIEW');
+    expect(result.editorialBriefCandidates.summary.pendingReview).toBe(1);
+    expect(candidate).toEqual(
+      expect.objectContaining({
+        id: 'brief-candidate-1',
+        reviewStatus: 'PENDING_REVIEW',
+        applicationAllowed: false,
+        stale: false,
+      }),
+    );
+    expect(candidate.proposedBrief).toEqual(
+      expect.objectContaining({
+        generatedDraft: expect.objectContaining({
+          importantMimics: ['Ovarian torsion'],
+        }),
+      }),
+    );
+    expect(candidate.validation).toEqual(
+      expect.objectContaining({
+        warningCount: 1,
+        metadata: expect.objectContaining({
+          findings: expect.arrayContaining([
+            expect.objectContaining({
+              code: 'generic_learning_goal_shell',
+            }),
+          ]),
+        }),
+      }),
+    );
+    expect(result.recommendedActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'review-editorial-brief-candidate',
+          source: 'editorial_brief_candidate',
+          sourceId: 'brief-candidate-1',
+          targetTab: 'editorial-brief',
+          targetEndpoint:
+            '/api/admin/diagnosis-workspace/diagnosis-1/editorial-brief/candidates/brief-candidate-1',
+        }),
+      ]),
+    );
+  });
+
+  it('separates accepted, stale, applied, and governed Brief states', async () => {
+    briefService.getBrief.mockResolvedValue({
+      diagnosisRegistryId,
+      diagnosisName: 'Appendicitis',
+      brief: brief({ id: 'brief-current', version: 5 }),
+    });
+    prisma.diagnosisRegistry.findUnique.mockResolvedValue(
+      registry({
+        editorialBrief: brief({ id: 'brief-current', version: 5 }),
+        editorialBriefCandidates: [
+          editorialBriefCandidate({
+            id: 'accepted-current-candidate',
+            baseBriefId: 'brief-current',
+            baseBriefVersion: 5,
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'NOT_REQUESTED',
+            acceptedAt: now,
+            acceptedByUserId: 'editor-1',
+          }),
+          editorialBriefCandidate({
+            id: 'accepted-stale-candidate',
+            baseBriefId: 'brief-old',
+            baseBriefVersion: 3,
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'NOT_REQUESTED',
+            acceptedAt: now,
+            acceptedByUserId: 'editor-1',
+          }),
+          editorialBriefCandidate({
+            id: 'applied-candidate',
+            baseBriefId: 'brief-current',
+            baseBriefVersion: 5,
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'SUCCESS',
+            resultingBriefId: 'brief-current',
+            resultingBriefVersion: 5,
+            appliedAt: now,
+            appliedByUserId: 'editor-2',
+          }),
+        ],
+      }),
+    );
+
+    const result = await service.getFullWorkspace(diagnosisRegistryId);
+    const current = result.editorialBriefCandidates.items.find(
+      (candidate) => candidate.id === 'accepted-current-candidate',
+    );
+    const stale = result.editorialBriefCandidates.items.find(
+      (candidate) => candidate.id === 'accepted-stale-candidate',
+    );
+    const applied = result.editorialBriefCandidates.items.find(
+      (candidate) => candidate.id === 'applied-candidate',
+    );
+
+    expect(result.editorialBrief.status).toBe('ACTIVE');
+    expect(current).toEqual(
+      expect.objectContaining({
+        reviewStatus: 'ACCEPTED',
+        applicationStatus: 'NOT_REQUESTED',
+        applicationAllowed: true,
+      }),
+    );
+    expect(stale).toEqual(
+      expect.objectContaining({
+        reviewStatus: 'ACCEPTED',
+        applicationAllowed: false,
+        stale: true,
+        staleReason: expect.stringContaining('governed Editorial Brief'),
+      }),
+    );
+    expect(applied).toEqual(
+      expect.objectContaining({
+        reviewStatus: 'ACCEPTED',
+        applicationStatus: 'SUCCESS',
+        applicationAllowed: false,
+      }),
+    );
+    expect(result.recommendedActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'apply-editorial-brief-candidate',
+          sourceId: 'accepted-current-candidate',
+        }),
+      ]),
+    );
+  });
+
   it('includes clue discriminator annotations and applies editorial override', async () => {
     prisma.diagnosisRegistry.findUnique.mockResolvedValue(
       registry({
@@ -1644,6 +1827,7 @@ describe('DiagnosisEditorialWorkspaceService', () => {
         updatedAt: now,
       },
       editorialBrief: brief(),
+      editorialBriefCandidates: [],
       cases: [
         {
           id: 'case-1',
@@ -1731,7 +1915,7 @@ describe('DiagnosisEditorialWorkspaceService', () => {
     };
   }
 
-  function brief() {
+  function brief(overrides: Record<string, unknown> = {}) {
     return {
       id: 'brief-1',
       status: 'ACTIVE',
@@ -1741,6 +1925,58 @@ describe('DiagnosisEditorialWorkspaceService', () => {
         'Distinguish appendicitis from ovarian torsion',
       ],
       updatedAt: now,
+      ...overrides,
+    };
+  }
+
+  function editorialBriefCandidate(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'brief-candidate-1',
+      diagnosisRegistryId,
+      baseBriefId: 'brief-1',
+      baseBriefVersion: 3,
+      baseBriefMaterialHash: null,
+      generationPurpose: 'scaffold_brief',
+      generationProvider: 'openai',
+      generationModel: 'gpt-5',
+      generatorVersion: 'candidate-v1',
+      promptVersion: 'brief-v1',
+      generatedAt: now,
+      inputContext: { diagnosis: 'Appendicitis' },
+      contextHash: 'context-hash-1',
+      sourceArtifactIds: ['rule-1'],
+      proposedBrief: {
+        generatedDraft: {
+          summary: 'Teach appendicitis through progressive RLQ pain.',
+          learningGoals: ['Separate appendicitis from ovarian torsion.'],
+        },
+      },
+      resolvedMimics: [],
+      unresolvedMimics: [],
+      validationStatus: 'PASSED',
+      validationSummary: {
+        blockerCount: 0,
+        warningCount: 0,
+      },
+      validationBlockers: [],
+      validationWarnings: [],
+      validationMetadata: { findings: [] },
+      reviewStatus: 'PENDING_REVIEW',
+      acceptedAt: null,
+      acceptedByUserId: null,
+      supersededByCandidateId: null,
+      applicationStatus: 'NOT_REQUESTED',
+      appliedAt: null,
+      appliedByUserId: null,
+      resultingBriefId: null,
+      resultingBriefVersion: null,
+      applicationFailureReason: null,
+      createdAt: now,
+      updatedAt: now,
+      latestReviewDecision: null,
+      reviewDecisions: [],
+      applicationCommands: [],
+      ...overrides,
     };
   }
 

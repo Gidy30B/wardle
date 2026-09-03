@@ -13,6 +13,7 @@ export type SafeReviewSubject = {
   kind:
     | 'teachingRule'
     | 'editorialBrief'
+    | 'editorialBriefCandidate'
     | 'evidenceRelationship'
     | 'reasoningPath'
     | 'clueRevision'
@@ -63,6 +64,10 @@ const WORKFLOW_SAFE_ACTIONS = new Set<WorkspaceActionId>([
   'editorialBrief.reviewApprove',
   'editorialBrief.reviewReject',
   'editorialBrief.requestChanges',
+  'editorialBriefCandidate.accept',
+  'editorialBriefCandidate.reject',
+  'editorialBriefCandidate.requestChanges',
+  'editorialBriefCandidate.apply',
   'evidence.approveRelationship',
   'evidence.rejectRelationship',
   'reasoningPath.approve',
@@ -161,6 +166,8 @@ export function getReviewActionSubject(
       return { kind: 'teachingRule', ...common };
     case 'editorial_brief':
       return { kind: 'editorialBrief', ...common };
+    case 'editorial_brief_candidate':
+      return { kind: 'editorialBriefCandidate', ...common };
     case 'evidence_relationship':
       return { kind: 'evidenceRelationship', ...common };
     case 'reasoning_path':
@@ -206,6 +213,9 @@ export function getReviewActionPayload(
     return { action: 'needs_review', note: 'Workspace Editorial Brief changes requested.' };
   }
   if (actionId === 'editorialBrief.generate') return {};
+  if (actionId.startsWith('editorialBriefCandidate.')) {
+    return { candidateId: sourceId };
+  }
   if (actionId.startsWith('evidence.')) return { relationshipId: sourceId };
   if (actionId.startsWith('reasoningPath.')) {
     return { reasoningPathId: sourceId };
@@ -338,6 +348,17 @@ function applicableActions(subject: SafeReviewSubject): WorkspaceActionId[] {
     if (subject.status === 'APPROVED') {
       return ['editorialBrief.reviewApprove', 'editorialBrief.reviewReject'];
     }
+  }
+
+  if (subject.kind === 'editorialBriefCandidate') {
+    if (subject.status === 'PENDING_REVIEW') {
+      return [
+        'editorialBriefCandidate.accept',
+        'editorialBriefCandidate.requestChanges',
+        'editorialBriefCandidate.reject',
+      ];
+    }
+    if (subject.status === 'ACCEPTED') return ['editorialBriefCandidate.apply'];
   }
 
   if (subject.kind === 'educationCandidate') {

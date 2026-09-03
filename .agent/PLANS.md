@@ -2317,3 +2317,105 @@ behavior, migrations unless proven necessary, and push.
 Candidate application creates or mutates a governed `DiagnosisEditorialBrief`
 only into `NEEDS_REVIEW`. Separate governed Brief approval and downstream
 Teaching Rule gates remain unchanged.
+
+## WEOS-SCAFFOLD-BRIEF-001 - Editorial Brief Candidate Review Packet Phase 6
+
+Date: 2026-09-02
+Repository: `C:\Users\user\DxLab-master-live`
+Starting branch: `weos/editorial-consolidation`
+Starting HEAD: `4551215198a17a623732b9ef54ef7a2dfc1d98f6`
+
+## Purpose
+
+Expose the Phase 1-5 Editorial Brief candidate lifecycle in the canonical
+Teaching workspace while preserving artifact separation between AI candidate,
+governed Brief, governed Brief review, scaffold readiness, and downstream
+authority.
+
+## Scope
+
+Included: bounded backend workspace candidate projection, dashboard API types,
+candidate packet view model, canonical Editorial Brief board rendering, central
+candidate actions, review queue/deep-link integration, and focused dashboard
+plus backend read-model tests.
+
+Excluded: backend lifecycle redesign, governed Brief approval redesign,
+scaffold readiness changes, Teaching Rule generation eligibility changes, Graph
+authority, publication behavior, Phase 7 compatibility cleanup, and push.
+
+## Baseline Audit
+
+- Default Teaching -> Editorial Brief board is
+  `analytics-dashboard/src/features/editorial/workspace/boards/EditorialBriefBoard.tsx`
+  reached through `TeachingWorkflow` and `WorkspacePageShell`.
+- Legacy `ObjectivesTab` remains behind `workspaceShell=legacy`; it is not the
+  default canonical workflow path.
+- Full workspace read model currently embeds education candidates and clinical
+  case drafts, but not Editorial Brief candidates.
+- Existing Work Packet-style UI is view-model based, not a Prisma `WorkPacket`
+  model.
+- Centralized actions run through `WORKSPACE_ACTION_REGISTRY`,
+  `workspaceActionRunner`, domain action executors, and
+  `workspaceReviewActionPolicy`.
+- Review Queue deep links use `workflow`, `board`, `packet`, and `packetId`
+  params; Editorial Brief candidate is not yet a supported packet type.
+- Backend `getScaffoldReadiness()` remains the scaffold readiness authority.
+
+## Progress
+
+- [x] Verify branch, clean worktree and starting SHA.
+- [x] Audit canonical workspace, action, queue, API, and backend read-model paths.
+- [x] Add bounded backend workspace candidate projection.
+- [x] Add dashboard candidate API types and endpoints.
+- [x] Add candidate packet view model and fixtures.
+- [x] Render canonical governed Brief and AI candidate packet separation.
+- [x] Register centralized candidate review/apply actions.
+- [x] Integrate review queue and deep links.
+- [x] Add Phase 6 dashboard/backend tests.
+- [x] Run Phase 6 verification.
+- [x] Commit Phase 6 and stop.
+
+## Implementation Notes
+
+- Backend full workspace now projects recent Editorial Brief candidates as a
+  bounded inventory with review status, application status, stale/base-state
+  analysis, validation findings, proposed Brief content, mimic identity
+  proposals, provenance, decisions, commands, and exact source ids for
+  recommended candidate actions.
+- Dashboard API types and client methods now cover candidate list/detail,
+  review decisions, and controlled apply endpoints from the existing Phase 5
+  backend lifecycle.
+- Canonical Teaching -> Editorial Brief board now renders governed Brief state
+  separately from AI candidate packet state, including proposed content,
+  quality findings, mimic identity-resolution boundaries, provenance, review
+  history, and application history.
+- Candidate Review Queue items and packet deep links now preserve exact
+  candidate identity through `packet=editorialBriefCandidate&packetId=...`.
+- Workspace action registry, policy, and runner now expose candidate accept,
+  request changes, reject, and confirmation-gated apply actions. Review actions
+  require a rationale before dispatch; apply still requires backend base-state
+  checks and does not approve the governed Brief.
+- No schema, migration, publication, scaffold readiness, Teaching Rule
+  eligibility, Graph authority, case publication, or governed Brief approval
+  semantics were changed.
+
+## Verification
+
+- `npm test` in `analytics-dashboard`: passed.
+- `npm run build` in `analytics-dashboard`: passed.
+- `npm test -- --runInBand src/modules/admin/diagnosis-editorial-workspace.service.spec.ts src/modules/admin/admin.controller.spec.ts src/modules/education/diagnosis-editorial-brief-candidate.service.spec.ts src/modules/education/diagnosis-editorial-brief.service.spec.ts` in `doctordle-backend`: passed, 4 suites / 105 tests.
+- `npm run build` in `doctordle-backend`: passed.
+- `npx.cmd prisma validate --schema prisma/schema.prisma` in
+  `doctordle-backend`: sandboxed run hit Prisma engine network refusal
+  (`ECONNREFUSED 127.0.0.1:9`); escalated retry passed.
+- `npx.cmd prisma generate --schema prisma/schema.prisma` in
+  `doctordle-backend`: sandboxed run hit Prisma engine network refusal
+  (`ECONNREFUSED 127.0.0.1:9`); first escalated review timed out, second
+  escalated retry passed.
+- `git diff --check`: passed; Git reported CRLF normalization warnings only.
+
+## Remaining Risks
+
+Frontend access gating remains an affordance. Backend route permission and
+application/base-state checks remain authoritative for candidate review and
+application.

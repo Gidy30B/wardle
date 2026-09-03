@@ -11,6 +11,7 @@ export function TeachingWorkflow({
   actionAccess,
   pendingAction,
   activeBoardId,
+  activePacketTarget,
   onRunAction,
   onNavigate,
 }: WorkspaceWorkflowComponentProps) {
@@ -44,6 +45,11 @@ export function TeachingWorkflow({
           board={workflow.editorialBrief}
           actionAccess={actionAccess}
           pendingAction={pendingAction}
+          selectedCandidateId={
+            activePacketTarget?.type === 'editorialBriefCandidate'
+              ? activePacketTarget.id
+              : null
+          }
           onRunAction={onRunAction}
         />
       ) : activeBoard === 'teachingRules' ? (

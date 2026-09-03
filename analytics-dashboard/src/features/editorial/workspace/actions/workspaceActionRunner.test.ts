@@ -141,6 +141,7 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     clueRevision: recordCall,
     caseDraft: recordCall,
     claimRepair: recordCall,
+    editorialBriefCandidate: recordCall,
   };
   const context = makeContext({
     refreshWorkspace: async () => {
@@ -160,6 +161,12 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     ['caseDraft.accept', { draftId: 'draft-1' }],
     ['caseDraft.reject', { draftId: 'draft-1' }],
     ['caseDraft.requestChanges', { draftId: 'draft-1' }],
+    ['editorialBriefCandidate.accept', { candidateId: 'candidate-1', note: 'Reviewed.' }],
+    [
+      'editorialBriefCandidate.requestChanges',
+      { candidateId: 'candidate-1', note: 'Needs changes.' },
+    ],
+    ['editorialBriefCandidate.reject', { candidateId: 'candidate-1', note: 'Reject.' }],
     ['education.repairUnsupportedClaim', { claimId: 'claim-1' }],
   ] as const;
 
@@ -296,6 +303,33 @@ test('runner refreshes already-applied Education candidate conflicts', async () 
   assert.equal(result.ok, false);
   assert.equal(refreshed, true);
   assert.match(result.error ?? '', /already been applied/i);
+});
+
+test('runner refreshes stale Editorial Brief candidate conflicts', async () => {
+  let refreshCount = 0;
+  const errorMessages: string[] = [];
+  const executors: WorkspaceActionExecutorMap = {
+    editorialBriefCandidate: async () => {
+      throw new Error('EDITORIAL_BRIEF_CANDIDATE_STALE_BASE');
+    },
+  };
+
+  const result = await runWorkspaceAction(
+    'editorialBriefCandidate.apply',
+    { candidateId: 'candidate-1', confirmed: true },
+    makeContext({
+      refreshWorkspace: async () => {
+        refreshCount += 1;
+      },
+      showError: (message) => errorMessages.push(message),
+    }),
+    executors,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(refreshCount, 1);
+  assert.match(result.error ?? '', /governed Editorial Brief changed/i);
+  assert.match(errorMessages[0], /Nothing was applied/);
 });
 
 test('runner treats notification callbacks as best-effort', async () => {

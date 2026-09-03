@@ -11,6 +11,8 @@ import {
   DiagnosisEducationCandidateApplicationStatus,
   DiagnosisEducationCandidateScope,
   DiagnosisEducationCandidateStatus,
+  DiagnosisEditorialBriefCandidateApplicationStatus,
+  DiagnosisEditorialBriefCandidateStatus,
   CaseSource,
   DifferentialResolutionStatus,
   DiagnosisRegistryCandidateStatus,
@@ -50,6 +52,7 @@ import {
   type TeachingUnitCoverageMap,
 } from './teaching-unit-coverage.service';
 import { DiagnosisEditorialBriefService } from '../education/diagnosis-editorial-brief.service';
+import { buildDiagnosisEditorialBriefMaterialHash } from '../education/diagnosis-editorial-brief-material';
 import { DiagnosisEditorialOnboardingService } from './diagnosis-editorial-onboarding.service';
 import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
 import { EvidenceCoverageService } from './evidence-coverage.service';
@@ -77,6 +80,7 @@ type ActionDescriptor = {
   id: string;
   label: string;
   source?: string;
+  sourceId?: string;
   severity?: ReadinessSeverity;
   permission?: string;
   targetTab: TargetTab;
@@ -489,6 +493,68 @@ type DiagnosisEducationCandidateRow = {
   }>;
 };
 
+type DiagnosisEditorialBriefCandidateRow = {
+  id: string;
+  diagnosisRegistryId: string;
+  baseBriefId: string | null;
+  baseBriefVersion: number | null;
+  baseBriefMaterialHash: string | null;
+  generationPurpose: string;
+  generationProvider: string;
+  generationModel: string;
+  generatorVersion: string | null;
+  promptVersion: string | null;
+  generatedAt: Date;
+  inputContext: Prisma.JsonValue;
+  contextHash: string;
+  sourceArtifactIds: Prisma.JsonValue | null;
+  proposedBrief: Prisma.JsonValue;
+  resolvedMimics: Prisma.JsonValue | null;
+  unresolvedMimics: Prisma.JsonValue | null;
+  validationStatus: ValidationOutcome;
+  validationSummary: Prisma.JsonValue;
+  validationBlockers: Prisma.JsonValue | null;
+  validationWarnings: Prisma.JsonValue | null;
+  validationMetadata: Prisma.JsonValue | null;
+  reviewStatus: DiagnosisEditorialBriefCandidateStatus;
+  acceptedAt: Date | null;
+  acceptedByUserId: string | null;
+  supersededByCandidateId: string | null;
+  applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus;
+  appliedAt: Date | null;
+  appliedByUserId: string | null;
+  resultingBriefId: string | null;
+  resultingBriefVersion: number | null;
+  applicationFailureReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  latestReviewDecision: {
+    id: string;
+    decision: string;
+    rationale: string;
+    reviewerUserId: string | null;
+    decidedAt: Date;
+  } | null;
+  reviewDecisions: Array<{
+    id: string;
+    decision: string;
+    rationale: string;
+    reviewerUserId: string | null;
+    decidedAt: Date;
+  }>;
+  applicationCommands: Array<{
+    id: string;
+    status: string;
+    commandAction: string;
+    actorUserId: string | null;
+    resultBriefId: string | null;
+    resultBriefVersion: number | null;
+    conflictReason: string | null;
+    createdAt: Date;
+    completedAt: Date | null;
+  }>;
+};
+
 type GraphFactRow = {
   id: string;
   type: DiagnosisGraphCandidateType;
@@ -543,8 +609,9 @@ type RegistryRow = {
     caseGenerationGuidance: Prisma.JsonValue | null;
     educationGuidance: Prisma.JsonValue | null;
     graphGuidance: Prisma.JsonValue | null;
-    updatedAt: Date;
+    updatedAt: Date | string;
   } | null;
+  editorialBriefCandidates: DiagnosisEditorialBriefCandidateRow[];
   cases: CaseRow[];
   clinicalCaseDrafts: ClinicalCaseDraftRow[];
   diagnosisEducationCandidates: DiagnosisEducationCandidateRow[];
@@ -722,6 +789,11 @@ export class DiagnosisEditorialWorkspaceService {
       registry.diagnosisEducationCandidates,
       registry.education?.version ?? null,
     );
+    const editorialBriefCandidates =
+      this.buildEditorialBriefCandidateInventory(
+        registry.editorialBriefCandidates,
+        briefResponse?.brief ?? registry.editorialBrief,
+      );
     const educationGovernance = await this.buildEducationGovernanceSummary(
       registry,
       revisions[0],
@@ -753,6 +825,7 @@ export class DiagnosisEditorialWorkspaceService {
       coverageGaps,
       graphCandidateCount: graphCandidates.length,
       educationCandidates,
+      editorialBriefCandidates,
       educationGovernance,
       scaffoldReadiness,
     });
@@ -902,6 +975,7 @@ export class DiagnosisEditorialWorkspaceService {
       editorialBrief: this.buildEditorialBrief(
         briefResponse?.brief ?? registry.editorialBrief,
       ),
+      editorialBriefCandidates,
       education: this.buildEducation(registry.education, summary, revisions[0]),
       educationGovernance,
       educationCandidates,
@@ -1570,6 +1644,79 @@ export class DiagnosisEditorialWorkspaceService {
             educationGuidance: true,
             graphGuidance: true,
             updatedAt: true,
+          },
+        },
+        editorialBriefCandidates: {
+          orderBy: [{ createdAt: 'desc' }],
+          take: 50,
+          select: {
+            id: true,
+            diagnosisRegistryId: true,
+            baseBriefId: true,
+            baseBriefVersion: true,
+            baseBriefMaterialHash: true,
+            generationPurpose: true,
+            generationProvider: true,
+            generationModel: true,
+            generatorVersion: true,
+            promptVersion: true,
+            generatedAt: true,
+            inputContext: true,
+            contextHash: true,
+            sourceArtifactIds: true,
+            proposedBrief: true,
+            resolvedMimics: true,
+            unresolvedMimics: true,
+            validationStatus: true,
+            validationSummary: true,
+            validationBlockers: true,
+            validationWarnings: true,
+            validationMetadata: true,
+            reviewStatus: true,
+            acceptedAt: true,
+            acceptedByUserId: true,
+            supersededByCandidateId: true,
+            applicationStatus: true,
+            appliedAt: true,
+            appliedByUserId: true,
+            resultingBriefId: true,
+            resultingBriefVersion: true,
+            applicationFailureReason: true,
+            createdAt: true,
+            updatedAt: true,
+            latestReviewDecision: {
+              select: {
+                id: true,
+                decision: true,
+                rationale: true,
+                reviewerUserId: true,
+                decidedAt: true,
+              },
+            },
+            reviewDecisions: {
+              orderBy: [{ decidedAt: 'asc' }],
+              select: {
+                id: true,
+                decision: true,
+                rationale: true,
+                reviewerUserId: true,
+                decidedAt: true,
+              },
+            },
+            applicationCommands: {
+              orderBy: [{ createdAt: 'asc' }],
+              select: {
+                id: true,
+                status: true,
+                commandAction: true,
+                actorUserId: true,
+                resultBriefId: true,
+                resultBriefVersion: true,
+                conflictReason: true,
+                createdAt: true,
+                completedAt: true,
+              },
+            },
           },
         },
         cases: {
@@ -4462,6 +4609,200 @@ export class DiagnosisEditorialWorkspaceService {
     };
   }
 
+  private buildEditorialBriefCandidateInventory(
+    candidates: DiagnosisEditorialBriefCandidateRow[],
+    currentBrief: RegistryRow['editorialBrief'],
+  ) {
+    const items = (candidates ?? []).map((candidate) =>
+      this.editorialBriefCandidateDto(candidate, currentBrief),
+    );
+    const pendingReview = items.filter(
+      (item) => item.reviewStatus === 'PENDING_REVIEW',
+    );
+    const acceptedAwaitingApplication = items.filter(
+      (item) =>
+        item.reviewStatus === 'ACCEPTED' &&
+        item.applicationStatus !==
+          DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+    );
+    const acceptedApplied = items.filter(
+      (item) =>
+        item.reviewStatus === 'ACCEPTED' &&
+        item.applicationStatus ===
+          DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+    );
+    const staleAccepted = acceptedAwaitingApplication.filter(
+      (item) => item.stale || !item.applicationAllowed,
+    );
+
+    return {
+      summary: {
+        total: items.length,
+        pendingReview: pendingReview.length,
+        needsChanges: items.filter(
+          (item) => item.reviewStatus === 'NEEDS_CHANGES',
+        ).length,
+        accepted: items.filter((item) => item.reviewStatus === 'ACCEPTED')
+          .length,
+        awaitingApplication: acceptedAwaitingApplication.filter(
+          (item) => item.applicationAllowed,
+        ).length,
+        staleAccepted: staleAccepted.length,
+        applied: acceptedApplied.length,
+        rejected: items.filter((item) => item.reviewStatus === 'REJECTED')
+          .length,
+        superseded: items.filter((item) => item.reviewStatus === 'SUPERSEDED')
+          .length,
+        actionable:
+          pendingReview.length +
+          acceptedAwaitingApplication.filter((item) => item.applicationAllowed)
+            .length +
+          staleAccepted.length,
+        blockerCount: items.reduce(
+          (count, item) => count + item.validation.blockerCount,
+          0,
+        ),
+        warningCount: items.reduce(
+          (count, item) => count + item.validation.warningCount,
+          0,
+        ),
+        byReviewStatus: this.countBy(items.map((item) => item.reviewStatus)),
+        byApplicationStatus: this.countBy(
+          items.map((item) => item.applicationStatus),
+        ),
+      },
+      groups: {
+        pendingReview,
+        needsChanges: items.filter(
+          (item) => item.reviewStatus === 'NEEDS_CHANGES',
+        ),
+        acceptedAwaitingApplication,
+        applied: acceptedApplied,
+        rejected: items.filter((item) => item.reviewStatus === 'REJECTED'),
+      },
+      items,
+    };
+  }
+
+  private editorialBriefCandidateDto(
+    candidate: DiagnosisEditorialBriefCandidateRow,
+    currentBrief: RegistryRow['editorialBrief'],
+  ) {
+    const blockers = this.issueArray(candidate.validationBlockers);
+    const warnings = this.issueArray(candidate.validationWarnings);
+    const staleReason = this.editorialBriefCandidateStaleReason(
+      candidate,
+      currentBrief,
+    );
+    const applicationAllowed =
+      candidate.reviewStatus ===
+        DiagnosisEditorialBriefCandidateStatus.ACCEPTED &&
+      candidate.applicationStatus !==
+        DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS &&
+      !candidate.supersededByCandidateId &&
+      !staleReason;
+
+    return {
+      id: candidate.id,
+      diagnosisRegistryId: candidate.diagnosisRegistryId,
+      baseBriefId: candidate.baseBriefId,
+      baseBriefVersion: candidate.baseBriefVersion,
+      baseBriefMaterialHash: candidate.baseBriefMaterialHash,
+      currentBriefId: currentBrief?.id ?? null,
+      currentBriefVersion: currentBrief?.version ?? null,
+      stale: Boolean(staleReason),
+      staleReason,
+      reviewStatus: candidate.reviewStatus,
+      applicationStatus: candidate.applicationStatus,
+      applicationAllowed,
+      generatedAt: this.toIso(candidate.generatedAt),
+      createdAt: this.toIso(candidate.createdAt),
+      updatedAt: this.toIso(candidate.updatedAt),
+      acceptedAt: candidate.acceptedAt
+        ? this.toIso(candidate.acceptedAt)
+        : null,
+      acceptedByUserId: candidate.acceptedByUserId,
+      appliedAt: candidate.appliedAt ? this.toIso(candidate.appliedAt) : null,
+      appliedByUserId: candidate.appliedByUserId,
+      supersededByCandidateId: candidate.supersededByCandidateId,
+      resultingBriefId: candidate.resultingBriefId,
+      resultingBriefVersion: candidate.resultingBriefVersion,
+      applicationFailureReason: candidate.applicationFailureReason,
+      proposedBrief: candidate.proposedBrief,
+      resolvedMimics: candidate.resolvedMimics,
+      unresolvedMimics: candidate.unresolvedMimics,
+      validation: {
+        status: candidate.validationStatus,
+        summary: candidate.validationSummary,
+        blockers,
+        warnings,
+        blockerCount: blockers.length,
+        warningCount: warnings.length,
+        metadata: candidate.validationMetadata,
+        passed: candidate.validationStatus === ValidationOutcome.PASSED,
+      },
+      provenance: {
+        generationProvider: candidate.generationProvider,
+        generationModel: candidate.generationModel,
+        generatorVersion: candidate.generatorVersion,
+        promptVersion: candidate.promptVersion,
+        generationPurpose: candidate.generationPurpose,
+        inputContext: candidate.inputContext,
+        contextHash: candidate.contextHash,
+        sourceArtifactIds: candidate.sourceArtifactIds,
+      },
+      latestReviewDecision: candidate.latestReviewDecision
+        ? {
+            ...candidate.latestReviewDecision,
+            decidedAt: this.toIso(candidate.latestReviewDecision.decidedAt),
+          }
+        : null,
+      reviewDecisions: candidate.reviewDecisions.map((decision) => ({
+        ...decision,
+        decidedAt: this.toIso(decision.decidedAt),
+      })),
+      applicationCommands: candidate.applicationCommands.map((command) => ({
+        ...command,
+        createdAt: this.toIso(command.createdAt),
+        completedAt: command.completedAt
+          ? this.toIso(command.completedAt)
+          : null,
+      })),
+    };
+  }
+
+  private editorialBriefCandidateStaleReason(
+    candidate: {
+      baseBriefId: string | null;
+      baseBriefVersion: number | null;
+      baseBriefMaterialHash: string | null;
+    },
+    currentBrief: RegistryRow['editorialBrief'],
+  ) {
+    if (!candidate.baseBriefId) {
+      return currentBrief
+        ? `Generated with no governed Editorial Brief; current governed Brief is v${currentBrief.version}.`
+        : null;
+    }
+    if (!currentBrief) {
+      return `Generated from governed Editorial Brief v${candidate.baseBriefVersion ?? 'unknown'}; current governed Brief is missing.`;
+    }
+    if (currentBrief.id !== candidate.baseBriefId) {
+      return `Generated from a different governed Editorial Brief identity.`;
+    }
+    if (currentBrief.version !== candidate.baseBriefVersion) {
+      return `Generated from governed Editorial Brief v${candidate.baseBriefVersion ?? 'unknown'}; current governed Brief is v${currentBrief.version}.`;
+    }
+    if (
+      candidate.baseBriefMaterialHash &&
+      buildDiagnosisEditorialBriefMaterialHash(currentBrief) !==
+        candidate.baseBriefMaterialHash
+    ) {
+      return 'Generated from an older governed Editorial Brief material state.';
+    }
+    return null;
+  }
+
   private clinicalCaseDraftDto(
     draft: ClinicalCaseDraftRow,
     diagnosisName: string,
@@ -5145,6 +5486,9 @@ export class DiagnosisEditorialWorkspaceService {
     educationCandidates: ReturnType<
       DiagnosisEditorialWorkspaceService['buildEducationCandidateInventory']
     >;
+    editorialBriefCandidates: ReturnType<
+      DiagnosisEditorialWorkspaceService['buildEditorialBriefCandidateInventory']
+    >;
     educationGovernance: Awaited<
       ReturnType<
         DiagnosisEditorialWorkspaceService['buildEducationGovernanceSummary']
@@ -5166,6 +5510,16 @@ export class DiagnosisEditorialWorkspaceService {
       );
     const staleAcceptedEducationCandidate =
       input.educationCandidates.groups.acceptedAwaitingApplication.find(
+        (candidate) => !candidate.applicationAllowed || candidate.stale,
+      );
+    const pendingEditorialBriefCandidate =
+      input.editorialBriefCandidates.groups.pendingReview[0];
+    const acceptedEditorialBriefCandidate =
+      input.editorialBriefCandidates.groups.acceptedAwaitingApplication.find(
+        (candidate) => candidate.applicationAllowed,
+      );
+    const staleAcceptedEditorialBriefCandidate =
+      input.editorialBriefCandidates.groups.acceptedAwaitingApplication.find(
         (candidate) => !candidate.applicationAllowed || candidate.stale,
       );
 
@@ -5209,6 +5563,44 @@ export class DiagnosisEditorialWorkspaceService {
     }
     if (input.educationGovernance?.publicationAction) {
       actions.push(input.educationGovernance.publicationAction);
+    }
+
+    if (pendingEditorialBriefCandidate) {
+      actions.push({
+        id: 'review-editorial-brief-candidate',
+        label: 'Review Editorial Brief candidate',
+        source: 'editorial_brief_candidate',
+        sourceId: pendingEditorialBriefCandidate.id,
+        severity: 'warning',
+        targetTab: 'editorial-brief',
+        enabled: true,
+        disabledReason: null,
+        targetEndpoint: `${endpointBase}/editorial-brief/candidates/${pendingEditorialBriefCandidate.id}`,
+      });
+    } else if (acceptedEditorialBriefCandidate) {
+      actions.push({
+        id: 'apply-editorial-brief-candidate',
+        label: 'Apply accepted Editorial Brief candidate',
+        source: 'editorial_brief_candidate',
+        sourceId: acceptedEditorialBriefCandidate.id,
+        severity: 'warning',
+        targetTab: 'editorial-brief',
+        enabled: true,
+        disabledReason: null,
+        targetEndpoint: `${endpointBase}/editorial-brief/candidates/${acceptedEditorialBriefCandidate.id}/apply`,
+      });
+    } else if (staleAcceptedEditorialBriefCandidate) {
+      actions.push({
+        id: 'resolve-stale-editorial-brief-candidate',
+        label: 'Resolve stale Editorial Brief candidate',
+        source: 'editorial_brief_candidate',
+        sourceId: staleAcceptedEditorialBriefCandidate.id,
+        severity: 'warning',
+        targetTab: 'editorial-brief',
+        enabled: true,
+        disabledReason: staleAcceptedEditorialBriefCandidate.staleReason,
+        targetEndpoint: `${endpointBase}/editorial-brief/candidates/${staleAcceptedEditorialBriefCandidate.id}`,
+      });
     }
 
     if (

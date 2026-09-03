@@ -149,6 +149,9 @@ function packetTargetForItem(
   if (item.kind === 'education_candidate') {
     return { packetType: 'educationCandidate', packetId: item.sourceId };
   }
+  if (item.kind === 'editorial_brief_candidate') {
+    return { packetType: 'editorialBriefCandidate', packetId: item.sourceId };
+  }
   if (item.kind === 'education_revision') {
     return { packetType: 'educationRevision', packetId: item.sourceId };
   }
