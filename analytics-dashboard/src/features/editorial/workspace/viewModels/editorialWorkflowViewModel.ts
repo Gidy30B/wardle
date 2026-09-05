@@ -1014,6 +1014,10 @@ function buildEditorialBriefCandidatePacket(
   const generatedDraft = recordValue(proposed.generatedDraft);
   const validationFindings = editorialBriefQualityFindings(candidate);
   const mimicProposals = editorialBriefMimicProposals(candidate);
+  const automatedAssessment = editorialBriefAutomatedAssessment(
+    candidate,
+    validationFindings,
+  );
   const reviewStatus = candidate.reviewStatus;
   const applicationStatus = candidate.applicationStatus;
   const allowed = Boolean(candidate.applicationAllowed);
@@ -1035,8 +1039,7 @@ function buildEditorialBriefCandidatePacket(
     tone,
     status: {
       generation: 'Completed',
-      automatedAssessment:
-        candidate.validation?.status ?? candidate.validationStatus,
+      automatedAssessment,
       review: reviewStatus,
       application: applicationStatus,
       governedBrief: workspace.editorialBrief.version
@@ -1055,10 +1058,16 @@ function buildEditorialBriefCandidatePacket(
       coreClinicalPattern: stringValue(generatedDraft.coreClinicalPattern),
       learningGoals: stringListValue(generatedDraft.learningGoals),
       importantMimics: mimicProposals,
-      highValueFindings: stringListValue(generatedDraft.highValueFindings),
-      investigations: stringListValue(generatedDraft.keyInvestigations),
-      managementAnchors: stringListValue(generatedDraft.managementAnchors),
-      pitfalls: stringListValue(generatedDraft.pitfalls),
+      highValueFindings: editorialBriefHighValueFindings(
+        generatedDraft.highValueFindings,
+      ),
+      investigations: editorialBriefInvestigations(
+        generatedDraft.keyInvestigations,
+      ),
+      managementAnchors: editorialBriefManagementAnchors(
+        generatedDraft.managementAnchors,
+      ),
+      pitfalls: editorialBriefPitfalls(generatedDraft.pitfalls),
       difficultyGuidance: stringListValue(generatedDraft.difficultyGuidance),
       caseGenerationGuidance: stringListValue(
         generatedDraft.caseGenerationGuidance,
@@ -1067,7 +1076,7 @@ function buildEditorialBriefCandidatePacket(
       uncertainties: stringListValue(generatedDraft.uncertainties),
     },
     validation: {
-      status: candidate.validation?.status ?? candidate.validationStatus,
+      status: automatedAssessment,
       findings: validationFindings,
       emptyState: candidate.validation
         ? 'No validator findings were returned.'
@@ -1257,6 +1266,96 @@ function editorialBriefQualityFindings(
       }),
     ),
   ];
+}
+
+function editorialBriefAutomatedAssessment(
+  candidate: DiagnosisEditorialBriefCandidate,
+  findings: EditorialBriefQualityFindingViewModel[],
+) {
+  if (findings.some((finding) => finding.severity === 'blocker')) {
+    return 'BLOCKED';
+  }
+  if (findings.some((finding) => finding.severity === 'warning')) {
+    return 'PASS WITH WARNINGS';
+  }
+
+  const validation = candidate.validation;
+  const summary = recordValue(validation?.summary ?? candidate.validationSummary);
+  const summaryStatus = stringValue(summary.status);
+  if (summaryStatus === 'BLOCKED') return 'BLOCKED';
+  if (summaryStatus === 'PASS_WITH_WARNINGS') return 'PASS WITH WARNINGS';
+  if (summaryStatus === 'PASS') return 'PASSED';
+
+  const status = validation?.status ?? candidate.validationStatus;
+  return status === 'PASSED' || status === 'PASS' ? 'PASSED' : status;
+}
+
+function editorialBriefHighValueFindings(value: unknown): string[] {
+  return projectRichEditorialBriefItems(value, (record) =>
+    joinParts(
+      stringValue(record.finding),
+      labeledPart('Role', record.diagnosticRole),
+      labeledPart('Why it matters', record.whyItMatters),
+    ),
+  );
+}
+
+function editorialBriefInvestigations(value: unknown): string[] {
+  return projectRichEditorialBriefItems(value, (record) =>
+    joinParts(
+      stringValue(record.investigation),
+      labeledPart('Question', record.clinicalQuestion),
+      labeledPart('Role', record.role),
+      labeledPart('Priority', record.priority),
+      labeledPart('Expected', record.expectedInterpretation),
+      labeledPart('Caution', record.caution),
+    ),
+  );
+}
+
+function editorialBriefManagementAnchors(value: unknown): string[] {
+  return projectRichEditorialBriefItems(value, (record) =>
+    joinParts(
+      stringValue(record.principle),
+      labeledPart('Reason', record.reason),
+      labeledPart('Scope', record.scope),
+    ),
+  );
+}
+
+function editorialBriefPitfalls(value: unknown): string[] {
+  return projectRichEditorialBriefItems(value, (record) =>
+    joinParts(
+      stringValue(record.mistakenReasoning),
+      labeledPart('Correction', record.correctivePrinciple),
+    ),
+  );
+}
+
+function projectRichEditorialBriefItems(
+  value: unknown,
+  project: (record: Record<string, JsonValue>) => string | null,
+): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        return project(item as Record<string, JsonValue>);
+      }
+      return null;
+    })
+    .filter((item): item is string => Boolean(item?.trim()));
+}
+
+function labeledPart(label: string, value: unknown): string | null {
+  const text = stringValue(value);
+  return text ? `${label}: ${text}` : null;
+}
+
+function joinParts(...parts: Array<string | null>) {
+  const present = parts.filter((part): part is string => Boolean(part));
+  return present.length ? present.join(' | ') : null;
 }
 
 function qualityFindingFromRecord(

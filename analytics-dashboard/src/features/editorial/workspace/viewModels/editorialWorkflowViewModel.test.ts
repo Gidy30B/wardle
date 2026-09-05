@@ -1209,12 +1209,23 @@ describe('buildEditorialWorkflowViewModel', () => {
                 },
               ],
               keyInvestigations: [
-                'Calcium, phosphate, vitamin D, PTH, and alkaline phosphatase.',
+                {
+                  investigation:
+                    'Calcium, phosphate, vitamin D, PTH, and alkaline phosphatase',
+                  clinicalQuestion:
+                    'Does the biochemical pattern support mineralization failure?',
+                  role: 'SUPPORTIVE',
+                  priority: 'INITIAL',
+                  expectedInterpretation:
+                    'Low vitamin D with phosphate and alkaline phosphatase context supports osteomalacia review.',
+                  caution:
+                    'Interpret biochemical context with governed evidence before promotion.',
+                },
               ],
             }),
             validation: {
-              status: 'PASS_WITH_WARNINGS',
-              summary: {},
+              status: 'PASSED',
+              summary: { status: 'PASS_WITH_WARNINGS' },
               blockers: [],
               warnings: [
                 {
@@ -1259,7 +1270,20 @@ describe('buildEditorialWorkflowViewModel', () => {
     assert.equal(candidate?.mimicSummary.ambiguous, 1);
     assert.match(candidate?.validation.findings[0]?.message ?? '', /generic/i);
     assert.match(candidate?.validation.findings[1]?.message ?? '', /alkaline/i);
+    assert.equal(candidate?.status.automatedAssessment, 'PASS WITH WARNINGS');
+    assert.equal(candidate?.validation.status, 'PASS WITH WARNINGS');
+    assert.equal(candidate?.proposal.highValueFindings.length, 1);
+    assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Finding/);
+    assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Role:/);
+    assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Why it matters:/);
     assert.match(candidate?.proposal.investigations[0] ?? '', /vitamin D/i);
+    assert.match(candidate?.proposal.investigations[0] ?? '', /Question:/);
+    assert.match(candidate?.proposal.investigations[0] ?? '', /Priority: INITIAL/);
+    assert.equal(candidate?.proposal.managementAnchors.length, 1);
+    assert.match(candidate?.proposal.managementAnchors[0] ?? '', /Reason:/);
+    assert.match(candidate?.proposal.managementAnchors[0] ?? '', /Scope:/);
+    assert.equal(candidate?.proposal.pitfalls.length, 1);
+    assert.match(candidate?.proposal.pitfalls[0] ?? '', /Correction:/);
     assert.equal(
       viewModel.reviewQueue.items.some(
         (item) => item.kind === 'editorial_brief_candidate',
@@ -1272,6 +1296,30 @@ describe('buildEditorialWorkflowViewModel', () => {
       ),
       false,
     );
+  });
+
+  it('keeps zero Editorial Brief candidate sections as truthful empty projections', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({ status: null, version: null }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            proposedBrief: editorialBriefCandidateProposal({
+              highValueFindings: [],
+              keyInvestigations: [],
+              managementAnchors: [],
+              pitfalls: [],
+            }),
+          }),
+        ]),
+      }),
+    );
+    const candidate = viewModel.teaching.editorialBrief.candidates[0];
+
+    assert.deepEqual(candidate?.proposal.highValueFindings, []);
+    assert.deepEqual(candidate?.proposal.investigations, []);
+    assert.deepEqual(candidate?.proposal.managementAnchors, []);
+    assert.deepEqual(candidate?.proposal.pitfalls, []);
   });
 
   it('preserves OI-like mimic proposal text without claiming graph authority', () => {
@@ -1716,7 +1764,10 @@ function editorialBriefCandidateProposal(overrides: {
   coreClinicalPattern?: string;
   learningGoals?: string[];
   importantMimics?: JsonValue[];
-  keyInvestigations?: string[];
+  highValueFindings?: JsonValue[];
+  keyInvestigations?: JsonValue[];
+  managementAnchors?: JsonValue[];
+  pitfalls?: JsonValue[];
 } = {}): JsonValue {
   return {
     generatedDraft: {
@@ -1728,10 +1779,40 @@ function editorialBriefCandidateProposal(overrides: {
       coreClinicalPattern:
         overrides.coreClinicalPattern ?? 'Specific clinical pattern.',
       importantMimics: overrides.importantMimics ?? [],
-      highValueFindings: ['Finding that changes probability.'],
-      keyInvestigations: overrides.keyInvestigations ?? ['First-line testing.'],
-      managementAnchors: ['Treat cause and complications.'],
-      pitfalls: ['Do not equate screening with confirmation.'],
+      highValueFindings: overrides.highValueFindings ?? [
+        {
+          finding: 'Finding that changes probability.',
+          diagnosticRole: 'Supports the target diagnosis over a mimic.',
+          whyItMatters:
+            'It gives reviewers a concrete learner-facing reasoning anchor.',
+        },
+      ],
+      keyInvestigations: overrides.keyInvestigations ?? [
+        {
+          investigation: 'First-line testing.',
+          clinicalQuestion:
+            'Does this test answer the next diagnostic reasoning question?',
+          role: 'SUPPORTIVE',
+          priority: 'INITIAL',
+          expectedInterpretation:
+            'The result supports the candidate only in the right context.',
+          caution: 'Generated interpretation still requires editorial review.',
+        },
+      ],
+      managementAnchors: overrides.managementAnchors ?? [
+        {
+          principle: 'Treat cause and complications.',
+          reason: 'Management framing should teach priorities, not dosing.',
+          scope: 'Educational intent pending review.',
+        },
+      ],
+      pitfalls: overrides.pitfalls ?? [
+        {
+          mistakenReasoning: 'Do not equate screening with confirmation.',
+          correctivePrinciple:
+            'Keep uncertainty visible until discriminating evidence arrives.',
+        },
+      ],
       difficultyGuidance: ['Reveal discriminators progressively.'],
       caseGenerationGuidance: ['Keep mimic plausible until discriminator.'],
       educationGuidance: ['Teach why the discriminator matters.'],
