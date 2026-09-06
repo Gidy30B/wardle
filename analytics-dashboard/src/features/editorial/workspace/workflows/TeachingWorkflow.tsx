@@ -13,6 +13,7 @@ export function TeachingWorkflow({
   activeBoardId,
   activePacketTarget,
   onRunAction,
+  onSearchDiagnosisRegistry,
   onNavigate,
 }: WorkspaceWorkflowComponentProps) {
   const workflow = viewModel.teaching;
@@ -51,6 +52,7 @@ export function TeachingWorkflow({
               : null
           }
           onRunAction={onRunAction}
+          onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
         />
       ) : activeBoard === 'teachingRules' ? (
         <TeachingRulesBoard

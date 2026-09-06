@@ -113,6 +113,7 @@ import type {
   ReviewClinicalCaseDraftPayload,
   ApplyDiagnosisEditorialBriefCandidatePayload,
   ApplyDiagnosisEducationCandidatePayload,
+  ResolveDiagnosisEditorialBriefCandidateMimicPayload,
   AuthorizeDiagnosisEducationPublicationPayload,
   DecideDiagnosisEducationRevisionPayload,
   EducationPublicationReadiness,
@@ -904,6 +905,19 @@ export function applyDiagnosisEditorialBriefCandidate(
 ) {
   return client.post<DiagnosisEditorialBriefCandidate>(
     `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates/${candidateId}/apply`,
+    payload,
+  );
+}
+
+export function resolveDiagnosisEditorialBriefCandidateMimic(
+  client: ApiClient,
+  diagnosisRegistryId: string,
+  candidateId: string,
+  proposalIndex: number,
+  payload: ResolveDiagnosisEditorialBriefCandidateMimicPayload,
+) {
+  return client.post<DiagnosisEditorialBriefCandidate>(
+    `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/candidates/${candidateId}/mimics/${proposalIndex}/resolve`,
     payload,
   );
 }

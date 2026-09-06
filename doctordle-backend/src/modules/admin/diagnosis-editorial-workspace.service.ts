@@ -553,6 +553,22 @@ type DiagnosisEditorialBriefCandidateRow = {
     createdAt: Date;
     completedAt: Date | null;
   }>;
+  mimicResolutionDecisions: Array<{
+    id: string;
+    proposedMimicIndex: number;
+    originalProposedDiagnosis: string;
+    selectedDiagnosisRegistryId: string;
+    decision: string;
+    reviewerUserId: string | null;
+    rationale: string | null;
+    decidedAt: Date;
+    createdAt: Date;
+    selectedDiagnosisRegistry: {
+      id: string;
+      displayLabel: string;
+      canonicalName: string;
+    };
+  }>;
 };
 
 type GraphFactRow = {
@@ -1715,6 +1731,27 @@ export class DiagnosisEditorialWorkspaceService {
                 conflictReason: true,
                 createdAt: true,
                 completedAt: true,
+              },
+            },
+            mimicResolutionDecisions: {
+              orderBy: [{ proposedMimicIndex: 'asc' }],
+              select: {
+                id: true,
+                proposedMimicIndex: true,
+                originalProposedDiagnosis: true,
+                selectedDiagnosisRegistryId: true,
+                decision: true,
+                reviewerUserId: true,
+                rationale: true,
+                decidedAt: true,
+                createdAt: true,
+                selectedDiagnosisRegistry: {
+                  select: {
+                    id: true,
+                    displayLabel: true,
+                    canonicalName: true,
+                  },
+                },
               },
             },
           },
@@ -4768,6 +4805,13 @@ export class DiagnosisEditorialWorkspaceService {
           ? this.toIso(command.completedAt)
           : null,
       })),
+      mimicResolutionDecisions: candidate.mimicResolutionDecisions.map(
+        (decision) => ({
+          ...decision,
+          decidedAt: this.toIso(decision.decidedAt),
+          createdAt: this.toIso(decision.createdAt),
+        }),
+      ),
     };
   }
 

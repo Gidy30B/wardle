@@ -32,6 +32,10 @@ const REVIEWABLE_STATUSES: ReviewableStatus[] = [
   DiagnosisEditorialBriefCandidateStatus.NEEDS_CHANGES,
 ];
 
+type CandidateMimicResolutionDecision = {
+  selectedDiagnosisRegistryId: string;
+};
+
 @Injectable()
 export class DiagnosisEditorialBriefCandidateService {
   constructor(private readonly prisma: PrismaService) {}
@@ -199,6 +203,118 @@ export class DiagnosisEditorialBriefCandidateService {
     });
   }
 
+  async resolveMimicIdentity(input: {
+    diagnosisRegistryId: string;
+    candidateId: string;
+    proposedMimicIndex: number;
+    selectedDiagnosisRegistryId: string;
+    rationale?: string | null;
+    reviewerUserId?: string | null;
+  }) {
+    if (!Number.isInteger(input.proposedMimicIndex) || input.proposedMimicIndex < 0) {
+      throw new BadRequestException('Valid mimic proposal index is required');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const candidate =
+        await tx.diagnosisEditorialBriefCandidate.findUnique({
+          where: { id: input.candidateId },
+          include: {
+            mimicResolutionDecisions: true,
+          },
+        });
+      if (
+        !candidate ||
+        candidate.diagnosisRegistryId !== input.diagnosisRegistryId
+      ) {
+        throw new NotFoundException('Editorial Brief candidate not found');
+      }
+      if (!REVIEWABLE_STATUSES.includes(candidate.reviewStatus as ReviewableStatus)) {
+        throw new ConflictException(
+          'Mimic identity resolution is only available before candidate acceptance',
+        );
+      }
+      if (
+        candidate.applicationStatus !==
+        DiagnosisEditorialBriefCandidateApplicationStatus.NOT_REQUESTED
+      ) {
+        throw new ConflictException(
+          'Mimic identity resolution is not available after candidate application has started',
+        );
+      }
+
+      const proposal = this.mimicProposalAt(
+        candidate.proposedBrief,
+        input.proposedMimicIndex,
+      );
+      if (!proposal) {
+        throw new NotFoundException('Mimic proposal not found');
+      }
+
+      const automaticResolution = this.asRecord(proposal.resolution);
+      const automaticStatus = this.stringValue(automaticResolution.status);
+      if (automaticStatus === 'RESOLVED') {
+        throw new ConflictException('Mimic proposal already has an automatic identity resolution');
+      }
+      if (automaticStatus === 'SELF') {
+        throw new ConflictException('Self mimic proposals cannot be manually resolved');
+      }
+
+      const target = await tx.diagnosisRegistry.findUnique({
+        where: { id: input.selectedDiagnosisRegistryId },
+        select: {
+          id: true,
+          active: true,
+          status: true,
+        },
+      });
+      if (!target || !target.active || target.status !== 'ACTIVE') {
+        throw new BadRequestException(
+          'Selected Diagnosis Registry identity must exist and be active',
+        );
+      }
+      if (target.id === candidate.diagnosisRegistryId) {
+        throw new ConflictException('Self mimic identity resolution is not allowed');
+      }
+
+      const existing = candidate.mimicResolutionDecisions.find(
+        (decision) => decision.proposedMimicIndex === input.proposedMimicIndex,
+      );
+      if (existing) {
+        throw new ConflictException('Mimic proposal already has a reviewer identity resolution');
+      }
+
+      try {
+        await tx.diagnosisEditorialBriefCandidateMimicResolutionDecisionRecord.create(
+          {
+            data: {
+              candidateId: candidate.id,
+              proposedMimicIndex: input.proposedMimicIndex,
+              originalProposedDiagnosis:
+                this.mimicProposalName(proposal) ??
+                `Mimic proposal ${input.proposedMimicIndex + 1}`,
+              selectedDiagnosisRegistryId: target.id,
+              reviewerUserId: input.reviewerUserId ?? null,
+              rationale: input.rationale?.trim() || null,
+            },
+          },
+        );
+      } catch (error) {
+        if (this.isUniqueConstraintError(error)) {
+          throw new ConflictException(
+            'Mimic proposal already has a reviewer identity resolution',
+          );
+        }
+        throw error;
+      }
+
+      return tx.diagnosisEditorialBriefCandidate.findUniqueOrThrow({
+        where: { id: candidate.id },
+        include: this.candidateInclude(),
+      });
+    });
+  }
+
   async openApplicationCommand(input: {
     candidateId: string;
     idempotencyKey: string;
@@ -314,6 +430,9 @@ export class DiagnosisEditorialBriefCandidateService {
         const candidate =
           await tx.diagnosisEditorialBriefCandidate.findUnique({
             where: { id: input.candidateId },
+            include: {
+              mimicResolutionDecisions: true,
+            },
           });
         if (
           !candidate ||
@@ -541,6 +660,18 @@ export class DiagnosisEditorialBriefCandidateService {
       latestReviewDecision: true,
       reviewDecisions: { orderBy: { decidedAt: 'desc' as const } },
       applicationCommands: { orderBy: { createdAt: 'desc' as const } },
+      mimicResolutionDecisions: {
+        orderBy: { decidedAt: 'desc' as const },
+        include: {
+          selectedDiagnosisRegistry: {
+            select: {
+              id: true,
+              displayLabel: true,
+              canonicalName: true,
+            },
+          },
+        },
+      },
     } satisfies Prisma.DiagnosisEditorialBriefCandidateInclude;
   }
 
@@ -579,6 +710,7 @@ export class DiagnosisEditorialBriefCandidateService {
       diagnosisRegistryId: string;
       proposedBrief: Prisma.JsonValue;
       resolvedMimics: Prisma.JsonValue | null;
+      mimicResolutionDecisions?: CandidateMimicResolutionDecision[];
     },
     currentBrief: DiagnosisEditorialBrief | null,
   ) {
@@ -609,6 +741,7 @@ export class DiagnosisEditorialBriefCandidateService {
   private materialFromCandidate(candidate: {
     proposedBrief: Prisma.JsonValue;
     resolvedMimics: Prisma.JsonValue | null;
+    mimicResolutionDecisions?: CandidateMimicResolutionDecision[];
   }): Omit<
     Prisma.DiagnosisEditorialBriefCreateInput,
     'diagnosisRegistry' | 'status'
@@ -617,6 +750,7 @@ export class DiagnosisEditorialBriefCandidateService {
     const payload = this.asRecord(proposed.mappedBriefPayload);
     const safeResolvedMimicIds = this.safeResolvedMimicIds(
       candidate.resolvedMimics,
+      candidate.mimicResolutionDecisions ?? [],
     );
     const summary = this.stringValue(payload.summary);
     if (!summary) {
@@ -638,18 +772,64 @@ export class DiagnosisEditorialBriefCandidateService {
     };
   }
 
-  private safeResolvedMimicIds(value: Prisma.JsonValue | null) {
-    if (!Array.isArray(value)) return [];
-    return [
-      ...new Set(
-        value
+  private safeResolvedMimicIds(
+    value: Prisma.JsonValue | null,
+    reviewerResolutions: CandidateMimicResolutionDecision[] = [],
+  ) {
+    const automatic = !Array.isArray(value)
+      ? []
+      : value
           .map((item) => {
             const record = this.asRecord(item);
             return this.stringValue(record.diagnosisRegistryId);
           })
-          .filter((item): item is string => Boolean(item)),
+          .filter((item): item is string => Boolean(item));
+    return [
+      ...new Set(
+        [
+          ...automatic,
+          ...reviewerResolutions
+            .map((resolution) => resolution.selectedDiagnosisRegistryId)
+            .filter(Boolean),
+        ],
       ),
     ];
+  }
+
+  private mimicProposalAt(
+    proposedBrief: Prisma.JsonValue,
+    index: number,
+  ): Record<string, unknown> | null {
+    return this.mimicProposalRows(proposedBrief)[index] ?? null;
+  }
+
+  private mimicProposalRows(
+    proposedBrief: Prisma.JsonValue,
+  ): Array<Record<string, unknown>> {
+    const proposed = this.asRecord(proposedBrief);
+    const generatedDraft = this.asRecord(proposed.generatedDraft);
+    const provenance = this.asRecord(proposed.provenance);
+    const rows = [
+      ...this.recordArray(proposed.proposedMimicResolutions),
+      ...this.recordArray(provenance.proposedMimicResolutions),
+    ];
+    return rows.length ? rows : this.recordArray(generatedDraft.importantMimics);
+  }
+
+  private mimicProposalName(proposal: Record<string, unknown>) {
+    return (
+      this.stringValue(proposal.proposedName) ??
+      this.stringValue(proposal.name) ??
+      this.stringValue(proposal.diagnosis)
+    );
+  }
+
+  private recordArray(value: unknown): Array<Record<string, unknown>> {
+    return Array.isArray(value)
+      ? value
+          .map((item) => this.asRecord(item))
+          .filter((item) => Object.keys(item).length)
+      : [];
   }
 
   private async markCommandSuccess(

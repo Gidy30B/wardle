@@ -1,5 +1,6 @@
 import {
   applyDiagnosisEditorialBriefCandidate,
+  resolveDiagnosisEditorialBriefCandidateMimic,
   reviewDiagnosisEditorialBriefCandidate,
 } from '../../../../api/admin.ts';
 import type {
@@ -46,6 +47,19 @@ export const runEditorialBriefCandidateAction: WorkspaceActionExecutor = (
           rationale: requireNote(actionPayload),
         },
       );
+    case 'editorialBriefCandidate.resolveMimicIdentity':
+      return resolveDiagnosisEditorialBriefCandidateMimic(
+        context.client,
+        context.diagnosisRegistryId,
+        candidateId,
+        requireProposalIndex(actionPayload),
+        {
+          selectedDiagnosisRegistryId: requireSelectedDiagnosisRegistryId(
+            actionPayload,
+          ),
+          rationale: actionPayload.note ?? null,
+        },
+      );
     case 'editorialBriefCandidate.apply':
       return applyDiagnosisEditorialBriefCandidate(
         context.client,
@@ -69,6 +83,28 @@ function requireCandidateId(
     throw new Error('Editorial Brief candidate action requires candidateId.');
   }
   return payload.candidateId;
+}
+
+function requireProposalIndex(
+  payload: EditorialBriefCandidateActionPayload,
+): number {
+  if (
+    typeof payload.proposalIndex !== 'number' ||
+    !Number.isInteger(payload.proposalIndex) ||
+    payload.proposalIndex < 0
+  ) {
+    throw new Error('Editorial Brief candidate mimic resolution requires a proposal index.');
+  }
+  return payload.proposalIndex;
+}
+
+function requireSelectedDiagnosisRegistryId(
+  payload: EditorialBriefCandidateActionPayload,
+): string {
+  if (!payload.selectedDiagnosisRegistryId) {
+    throw new Error('Editorial Brief candidate mimic resolution requires a Registry identity.');
+  }
+  return payload.selectedDiagnosisRegistryId;
 }
 
 function requireNote(payload: EditorialBriefCandidateActionPayload): string {

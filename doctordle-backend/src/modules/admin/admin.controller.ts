@@ -12,6 +12,7 @@ import {
   Query,
   Req,
   UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 import {
   ClinicalCaseDraftReviewDecision,
@@ -140,6 +141,11 @@ type EditorialBriefCandidateReviewBody = {
 
 type EditorialBriefCandidateApplyBody = {
   idempotencyKey?: string;
+};
+
+type EditorialBriefCandidateMimicResolveBody = {
+  selectedDiagnosisRegistryId?: string;
+  rationale?: string | null;
 };
 
 const EDITORIAL_BRIEF_CANDIDATE_REVIEW_ACTIONS = {
@@ -1157,6 +1163,33 @@ export class AdminController {
       candidateId,
       decision,
       rationale: body?.rationale ?? '',
+      reviewerUserId: request.user.id,
+    });
+  }
+
+  @Post(
+    'diagnosis-workspace/:diagnosisRegistryId/editorial-brief/candidates/:candidateId/mimics/:proposalIndex/resolve',
+  )
+  @EditorialAccess()
+  async resolveDiagnosisEditorialBriefCandidateMimic(
+    @Param('diagnosisRegistryId', new ParseUUIDPipe())
+    diagnosisRegistryId: string,
+    @Param('candidateId', new ParseUUIDPipe()) candidateId: string,
+    @Param('proposalIndex', ParseIntPipe) proposalIndex: number,
+    @Req() request: AuthenticatedRequest,
+    @Body() body: EditorialBriefCandidateMimicResolveBody,
+  ) {
+    if (!body?.selectedDiagnosisRegistryId) {
+      throw new BadRequestException(
+        'selectedDiagnosisRegistryId is required',
+      );
+    }
+    return this.diagnosisEditorialBriefCandidateService.resolveMimicIdentity({
+      diagnosisRegistryId,
+      candidateId,
+      proposedMimicIndex: proposalIndex,
+      selectedDiagnosisRegistryId: body.selectedDiagnosisRegistryId,
+      rationale: body.rationale ?? null,
       reviewerUserId: request.user.id,
     });
   }

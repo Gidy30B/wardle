@@ -1384,6 +1384,80 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
   });
 
+  it('counts accepted applied reviewer-resolved mimics from effective resolution', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'SUCCESS',
+            applicationAllowed: false,
+            resultingBriefId: 'brief-cp-1',
+            resultingBriefVersion: 1,
+            proposedBrief: editorialBriefCandidateProposal({
+              importantMimics: [
+                {
+                  proposedName: 'Developmental Coordination Disorder',
+                  whyConfused:
+                    'Both can cause motor delay and gait difficulty.',
+                  keyDiscriminator:
+                    'Cerebral palsy has upper motor neuron signs and early brain injury context.',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+                {
+                  proposedName: 'Muscular Dystrophy',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+                {
+                  proposedName: 'Autism Spectrum Disorder',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+              ],
+            }),
+            mimicResolutionDecisions: [
+              {
+                id: 'resolution-1',
+                proposedMimicIndex: 0,
+                originalProposedDiagnosis:
+                  'Developmental Coordination Disorder',
+                selectedDiagnosisRegistryId: 'dcd-registry-id',
+                decision: 'MANUALLY_RESOLVED',
+                reviewerUserId: 'reviewer-1',
+                rationale: 'Matched existing registry identity.',
+                decidedAt: '2026-01-02T00:00:00.000Z',
+                selectedDiagnosisRegistry: {
+                  id: 'dcd-registry-id',
+                  displayLabel: 'Developmental Coordination Disorder',
+                  canonicalName: 'Developmental Coordination Disorder',
+                },
+              },
+            ],
+          }),
+        ]),
+      }),
+    );
+    const candidate = viewModel.teaching.editorialBrief.candidates[0];
+    const reviewerResolved = candidate?.proposal.importantMimics[0];
+    const unresolvedOne = candidate?.proposal.importantMimics[1];
+    const unresolvedTwo = candidate?.proposal.importantMimics[2];
+
+    assert.equal(candidate?.mimicSummary.proposed, 3);
+    assert.equal(candidate?.mimicSummary.resolved, 1);
+    assert.equal(candidate?.mimicSummary.unresolved, 2);
+    assert.equal(reviewerResolved?.identityStatus, 'RESOLVED');
+    assert.equal(reviewerResolved?.resolutionSource, 'reviewer');
+    assert.equal(
+      reviewerResolved?.resolvedLabel,
+      'Developmental Coordination Disorder',
+    );
+    assert.equal(reviewerResolved?.canResolveIdentity, false);
+    assert.equal(unresolvedOne?.identityStatus, 'UNRESOLVED');
+    assert.equal(unresolvedOne?.canResolveIdentity, false);
+    assert.equal(unresolvedTwo?.identityStatus, 'UNRESOLVED');
+    assert.equal(unresolvedTwo?.canResolveIdentity, false);
+    assert.deepEqual(candidate?.actionIds, []);
+  });
+
   it('keeps candidate lifecycle states separate from governed Brief standing', () => {
     const pending = buildEditorialWorkflowViewModel(
       baseWorkspace({
@@ -1736,6 +1810,7 @@ function editorialBriefCandidate(
     latestReviewDecision: null,
     reviewDecisions: [],
     applicationCommands: [],
+    mimicResolutionDecisions: [],
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

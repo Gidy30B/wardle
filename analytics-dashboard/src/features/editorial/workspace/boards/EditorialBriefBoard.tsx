@@ -1,5 +1,7 @@
-import { WandSparkles } from 'lucide-react';
+import { Check, Search, WandSparkles } from 'lucide-react';
+import { useState } from 'react';
 
+import type { DiagnosisRegistrySearchItem } from '../../../../api/admin.types.ts';
 import StatusBadge from '../../../../components/ui/StatusBadge';
 import { Btn, CompactPanel, IssueSummaryStrip } from '../EditorialPrimitives.tsx';
 import { BoardEmptyState } from '../components/BoardEmptyState.tsx';
@@ -24,12 +26,16 @@ export function EditorialBriefBoard({
   pendingAction,
   selectedCandidateId,
   onRunAction,
+  onSearchDiagnosisRegistry,
 }: {
   board: EditorialBriefBoardViewModel;
   actionAccess: WorkspaceActionAccess;
   pendingAction: string | null;
   selectedCandidateId?: string | null;
   onRunAction: WorkspaceActionRequestHandler;
+  onSearchDiagnosisRegistry?: (
+    query: string,
+  ) => Promise<DiagnosisRegistrySearchItem[]>;
 }) {
   return (
     <div className="space-y-4">
@@ -61,6 +67,7 @@ export function EditorialBriefBoard({
         pendingAction={pendingAction}
         selectedCandidateId={selectedCandidateId}
         onRunAction={onRunAction}
+        onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
       />
 
       <ScaffoldReadinessPanel board={board} />
@@ -145,12 +152,16 @@ function CandidateReviewArea({
   pendingAction,
   selectedCandidateId,
   onRunAction,
+  onSearchDiagnosisRegistry,
 }: {
   board: EditorialBriefBoardViewModel;
   actionAccess: WorkspaceActionAccess;
   pendingAction: string | null;
   selectedCandidateId?: string | null;
   onRunAction: WorkspaceActionRequestHandler;
+  onSearchDiagnosisRegistry?: (
+    query: string,
+  ) => Promise<DiagnosisRegistrySearchItem[]>;
 }) {
   const selected =
     board.candidates.find((candidate) => candidate.id === selectedCandidateId) ??
@@ -178,7 +189,12 @@ function CandidateReviewArea({
         <div className="space-y-4">
           <CandidateStatusStrip candidate={selected} />
           <CandidateProposal candidate={selected} />
-          <CandidateMimics candidate={selected} />
+          <CandidateMimics
+            candidate={selected}
+            pendingAction={pendingAction}
+            onRunAction={onRunAction}
+            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+          />
           <CandidateQuality candidate={selected} />
           <CandidateProvenance candidate={selected} />
           <CandidateHistory candidate={selected} />
@@ -302,8 +318,16 @@ function CandidateProposal({
 
 function CandidateMimics({
   candidate,
+  pendingAction,
+  onRunAction,
+  onSearchDiagnosisRegistry,
 }: {
   candidate: EditorialBriefCandidatePacketViewModel;
+  pendingAction: string | null;
+  onRunAction: WorkspaceActionRequestHandler;
+  onSearchDiagnosisRegistry?: (
+    query: string,
+  ) => Promise<DiagnosisRegistrySearchItem[]>;
 }) {
   return (
     <section className="rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-3">
@@ -329,13 +353,30 @@ function CandidateMimics({
                   {mimic.proposedName}
                 </p>
                 <StatusBadge
-                  status={identityLabel(mimic.identityStatus)}
-                  tone={mimic.identityStatus === 'RESOLVED' ? 'info' : 'warning'}
+                  status={identityLabel(mimic)}
+                  tone={
+                    mimic.identityStatus === 'RESOLVED'
+                      ? mimic.resolutionSource === 'reviewer'
+                        ? 'success'
+                        : 'info'
+                      : 'warning'
+                  }
                 />
               </div>
               {mimic.resolvedLabel ? (
                 <p className="mt-1 text-xs text-slate-400">
                   Resolved to Registry: {mimic.resolvedLabel}
+                </p>
+              ) : null}
+              {mimic.reviewerResolution ? (
+                <p className="mt-1 text-xs text-teal-100/80">
+                  Reviewer resolution
+                  {mimic.reviewerResolution.decidedAt
+                    ? ` - ${formatDate(mimic.reviewerResolution.decidedAt)}`
+                    : ''}
+                  {mimic.reviewerResolution.rationale
+                    ? `: ${mimic.reviewerResolution.rationale}`
+                    : ''}
                 </p>
               ) : null}
               {mimic.whyConfused ? (
@@ -356,6 +397,15 @@ function CandidateMimics({
               <p className="mt-2 text-xs text-amber-100/80">
                 Identity resolution is not clinical relationship approval.
               </p>
+              {mimic.canResolveIdentity && onSearchDiagnosisRegistry ? (
+                <ResolveMimicIdentityForm
+                  candidate={candidate}
+                  mimic={mimic}
+                  pendingAction={pendingAction}
+                  onRunAction={onRunAction}
+                  onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+                />
+              ) : null}
             </article>
           ))}
         </div>
@@ -365,6 +415,144 @@ function CandidateMimics({
         </p>
       )}
     </section>
+  );
+}
+
+function ResolveMimicIdentityForm({
+  candidate,
+  mimic,
+  pendingAction,
+  onRunAction,
+  onSearchDiagnosisRegistry,
+}: {
+  candidate: EditorialBriefCandidatePacketViewModel;
+  mimic: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number];
+  pendingAction: string | null;
+  onRunAction: WorkspaceActionRequestHandler;
+  onSearchDiagnosisRegistry: (
+    query: string,
+  ) => Promise<DiagnosisRegistrySearchItem[]>;
+}) {
+  const [query, setQuery] = useState(mimic.proposedName);
+  const [results, setResults] = useState<DiagnosisRegistrySearchItem[]>([]);
+  const [selected, setSelected] = useState<DiagnosisRegistrySearchItem | null>(
+    null,
+  );
+  const [rationale, setRationale] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const subjectId = `${candidate.id}:mimic:${mimic.proposalIndex}`;
+  const pendingKey = getWorkspaceActionPendingKey(
+    'editorialBriefCandidate.resolveMimicIdentity',
+    subjectId,
+  );
+  const disabled = pendingAction === pendingKey;
+
+  async function handleSearch() {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults([]);
+      setSelected(null);
+      return;
+    }
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const matches = await onSearchDiagnosisRegistry(trimmed);
+      setResults(matches);
+      setSelected((current) =>
+        current && matches.some((match) => match.id === current.id)
+          ? current
+          : null,
+      );
+    } catch (error) {
+      setSearchError(
+        error instanceof Error ? error.message : 'Diagnosis search failed.',
+      );
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function handleSubmit() {
+    if (!selected) return;
+    const label =
+      selected.displayLabel ?? selected.canonicalName ?? selected.id;
+    onRunAction(
+      'editorialBriefCandidate.resolveMimicIdentity',
+      {
+        candidateId: candidate.id,
+        proposalIndex: mimic.proposalIndex,
+        selectedDiagnosisRegistryId: selected.id,
+        note:
+          rationale.trim() ||
+          `Resolve ${mimic.proposedName} to ${label}.`,
+        confirmed: true,
+      },
+      subjectId,
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-white/10 bg-slate-950/30 p-3">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="min-h-9 flex-1 rounded-md border border-white/10 bg-slate-950/70 px-3 text-sm text-slate-100 outline-none focus:border-teal-300/60"
+          placeholder="Search Diagnosis Registry"
+        />
+        <Btn onClick={handleSearch} disabled={disabled || searching}>
+          <Search className="h-3.5 w-3.5" />
+          {searching ? 'Searching' : 'Search'}
+        </Btn>
+      </div>
+      {searchError ? (
+        <p className="mt-2 text-xs text-rose-200">{searchError}</p>
+      ) : null}
+      {results.length ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {results.map((result) => {
+            const label =
+              result.displayLabel ?? result.canonicalName ?? result.id;
+            const active = selected?.id === result.id;
+            return (
+              <button
+                key={result.id}
+                type="button"
+                onClick={() => setSelected(result)}
+                className={[
+                  'rounded-md border px-2.5 py-1.5 text-left text-xs transition',
+                  active
+                    ? 'border-teal-300/60 bg-teal-300/10 text-teal-100'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]',
+                ].join(' ')}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {selected ? (
+        <textarea
+          value={rationale}
+          onChange={(event) => setRationale(event.target.value)}
+          className="mt-2 min-h-20 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-300/60"
+          placeholder="Reviewer rationale"
+        />
+      ) : null}
+      <div className="mt-2 flex justify-end">
+        <Btn
+          variant="primary"
+          onClick={handleSubmit}
+          disabled={disabled || !selected}
+        >
+          <Check className="h-3.5 w-3.5" />
+          Resolve identity
+        </Btn>
+      </div>
+    </div>
   );
 }
 
@@ -655,11 +843,12 @@ function single(value: string | null): string[] {
 }
 
 function identityLabel(
-  status: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number]['identityStatus'],
+  mimic: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number],
 ) {
-  if (status === 'RESOLVED') return 'Identity resolved';
-  if (status === 'AMBIGUOUS') return 'Ambiguous identity';
-  if (status === 'SELF') return 'Self proposal';
+  if (mimic.resolutionSource === 'reviewer') return 'Reviewer resolved';
+  if (mimic.resolutionSource === 'automatic') return 'Automatically resolved';
+  if (mimic.identityStatus === 'AMBIGUOUS') return 'Ambiguous identity';
+  if (mimic.identityStatus === 'SELF') return 'Self proposal';
   return 'Unresolved identity';
 }
 

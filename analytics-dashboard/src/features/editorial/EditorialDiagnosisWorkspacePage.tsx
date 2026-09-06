@@ -29,6 +29,7 @@ import {
   reviewDiagnosisEditorialBrief,
   reviewDiagnosisTeachingRule,
   seedLegacyDiagnosisTeachingRules,
+  searchDiagnosisRegistry,
   supersedeCaseClueRevisionDraft,
   updateDiagnosisRegistryLifecycle,
   updateDiagnosisEditorialBrief,
@@ -715,6 +716,16 @@ export default function EditorialDiagnosisWorkspacePage() {
     ],
   );
 
+  const handleSearchDiagnosisRegistry = useCallback(
+    (query: string) =>
+      searchDiagnosisRegistry(client, {
+        q: query,
+        limit: 8,
+        status: "ACTIVE",
+      }),
+    [client],
+  );
+
   function handleGenerateTeachingRuleCandidates() {
     if (!diagnosisRegistryId) {
       return;
@@ -1331,6 +1342,7 @@ export default function EditorialDiagnosisWorkspacePage() {
         pendingAction={pendingAction}
         onDismissActionFeedback={clear}
         onRunAction={handleWorkflowAction}
+        onSearchDiagnosisRegistry={handleSearchDiagnosisRegistry}
         onWorkflowChange={setActiveWorkflow}
         onWorkflowTargetChange={setActiveWorkflowTarget}
       />

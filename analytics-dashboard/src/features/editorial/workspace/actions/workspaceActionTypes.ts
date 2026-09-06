@@ -49,6 +49,7 @@ export type WorkspaceActionIntent =
   | 'markReady'
   | 'authorize'
   | 'review'
+  | 'resolveIdentity'
   | 'create'
   | 'update'
   | 'delete';
@@ -61,6 +62,7 @@ export type WorkspaceActionId =
   | 'editorialBriefCandidate.accept'
   | 'editorialBriefCandidate.reject'
   | 'editorialBriefCandidate.requestChanges'
+  | 'editorialBriefCandidate.resolveMimicIdentity'
   | 'editorialBriefCandidate.apply'
   | 'teachingRule.approve'
   | 'teachingRule.reject'
@@ -195,6 +197,8 @@ export type EditorialBriefActionPayload = BaseActionPayload & {
 
 export type EditorialBriefCandidateActionPayload = BaseActionPayload & {
   candidateId?: string;
+  proposalIndex?: number;
+  selectedDiagnosisRegistryId?: string;
   note?: string;
   decision?: ReviewDiagnosisEditorialBriefCandidatePayload['action'];
   idempotencyKey?: string;

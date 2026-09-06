@@ -3660,6 +3660,22 @@ export type EditorialBriefCandidateApplicationCommand = {
   completedAt: string | null;
 };
 
+export type EditorialBriefCandidateMimicResolutionDecisionRecord = {
+  id: string;
+  proposedMimicIndex: number;
+  originalProposedDiagnosis: string;
+  selectedDiagnosisRegistryId: string;
+  decision: "MANUALLY_RESOLVED" | string;
+  reviewerUserId: string | null;
+  rationale: string | null;
+  decidedAt: string;
+  selectedDiagnosisRegistry?: {
+    id: string;
+    displayLabel: string | null;
+    canonicalName: string;
+  } | null;
+};
+
 export type DiagnosisEditorialBriefCandidate = {
   id: string;
   diagnosisRegistryId: string;
@@ -3721,6 +3737,7 @@ export type DiagnosisEditorialBriefCandidate = {
   latestReviewDecision?: EditorialBriefCandidateReviewDecisionRecord | null;
   reviewDecisions?: EditorialBriefCandidateReviewDecisionRecord[];
   applicationCommands?: EditorialBriefCandidateApplicationCommand[];
+  mimicResolutionDecisions?: EditorialBriefCandidateMimicResolutionDecisionRecord[];
   createdAt: string;
   updatedAt: string;
 };
@@ -3759,6 +3776,11 @@ export type ReviewDiagnosisEditorialBriefCandidatePayload = {
 
 export type ApplyDiagnosisEditorialBriefCandidatePayload = {
   idempotencyKey: string;
+};
+
+export type ResolveDiagnosisEditorialBriefCandidateMimicPayload = {
+  selectedDiagnosisRegistryId: string;
+  rationale?: string | null;
 };
 
 export type DiagnosisEditorialBriefWritePayload = {
@@ -4057,6 +4079,7 @@ export type MarkCaseReadyToPublishResult = EditorialCaseStatusSnapshot;
 export type DiagnosisRegistrySearchItem = {
   id: string;
   canonicalName: string;
+  displayLabel?: string | null;
   status: DiagnosisRegistryStatus;
   category: string | null;
   specialty: string | null;

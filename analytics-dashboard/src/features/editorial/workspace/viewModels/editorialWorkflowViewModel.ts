@@ -329,13 +329,23 @@ export type EditorialBriefCandidatePacketViewModel = {
 
 export type EditorialBriefMimicProposalViewModel = {
   id: string;
+  proposalIndex: number;
   proposedName: string;
   whyConfused: string | null;
   keyDiscriminator: string | null;
   identityStatus: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
+  resolutionSource: 'automatic' | 'reviewer' | 'unresolved' | 'ambiguous' | 'self';
   resolvedLabel: string | null;
+  resolvedDiagnosisRegistryId: string | null;
+  reviewerResolution: {
+    id: string;
+    reviewerUserId: string | null;
+    rationale: string | null;
+    decidedAt: string | null;
+  } | null;
   suggestions: string[];
   detail: string | null;
+  canResolveIdentity: boolean;
 };
 
 export type EditorialBriefQualityFindingViewModel = {
@@ -1176,6 +1186,12 @@ function editorialBriefMimicProposals(
   const proposed = recordValue(candidate.proposedBrief);
   const generatedDraft = recordValue(proposed.generatedDraft);
   const provenance = recordValue(proposed.provenance);
+  const reviewerResolutions = new Map(
+    (candidate.mimicResolutionDecisions ?? []).map((decision) => [
+      decision.proposedMimicIndex,
+      decision,
+    ]),
+  );
   const candidates = [
     ...recordArray(proposed.proposedMimicResolutions),
     ...recordArray(provenance.proposedMimicResolutions),
@@ -1185,7 +1201,18 @@ function editorialBriefMimicProposals(
 
   return rows.map((row, index) => {
     const resolution = recordValue(row.resolution);
-    const status = identityStatus(resolution, candidate.diagnosisRegistryId);
+    const automaticStatus = identityStatus(
+      resolution,
+      candidate.diagnosisRegistryId,
+    );
+    const reviewerResolution = reviewerResolutions.get(index);
+    const status = reviewerResolution ? 'RESOLVED' : automaticStatus;
+    const selectedRegistry = reviewerResolution?.selectedDiagnosisRegistry;
+    const resolvedDiagnosisRegistryId =
+      reviewerResolution?.selectedDiagnosisRegistryId ??
+      (status === 'RESOLVED'
+        ? stringValue(resolution.diagnosisRegistryId)
+        : null);
     const suggestions = recordArray(resolution.suggestions)
       .map((suggestion) =>
         stringValue(suggestion.displayLabel) ??
@@ -1196,6 +1223,7 @@ function editorialBriefMimicProposals(
 
     return {
       id: `${candidate.id}:mimic:${index}`,
+      proposalIndex: index,
       proposedName:
         stringValue(row.proposedName) ??
         stringValue(row.name) ??
@@ -1204,11 +1232,33 @@ function editorialBriefMimicProposals(
       whyConfused: stringValue(row.whyConfused),
       keyDiscriminator: stringValue(row.keyDiscriminator),
       identityStatus: status,
+      resolutionSource: reviewerResolution
+        ? 'reviewer'
+        : automaticStatus === 'RESOLVED'
+          ? 'automatic'
+          : automaticStatus === 'AMBIGUOUS'
+            ? 'ambiguous'
+            : automaticStatus === 'SELF'
+              ? 'self'
+              : 'unresolved',
       resolvedLabel:
-        status === 'RESOLVED'
-          ? stringValue(resolution.displayLabel) ??
-            stringValue(resolution.canonicalName) ??
-            stringValue(resolution.diagnosisRegistryId)
+        reviewerResolution
+          ? selectedRegistry?.displayLabel ??
+            selectedRegistry?.canonicalName ??
+            reviewerResolution.selectedDiagnosisRegistryId
+          : status === 'RESOLVED'
+            ? stringValue(resolution.displayLabel) ??
+              stringValue(resolution.canonicalName) ??
+              stringValue(resolution.diagnosisRegistryId)
+            : null,
+      resolvedDiagnosisRegistryId,
+      reviewerResolution: reviewerResolution
+        ? {
+            id: reviewerResolution.id,
+            reviewerUserId: reviewerResolution.reviewerUserId,
+            rationale: reviewerResolution.rationale,
+            decidedAt: reviewerResolution.decidedAt,
+          }
           : null,
       suggestions,
       detail:
@@ -1222,6 +1272,11 @@ function editorialBriefMimicProposals(
               .filter(Boolean)
               .join(' - ')
           : null,
+      canResolveIdentity:
+        !reviewerResolution &&
+        ['UNRESOLVED', 'AMBIGUOUS'].includes(automaticStatus) &&
+        ['PENDING_REVIEW', 'NEEDS_CHANGES'].includes(candidate.reviewStatus) &&
+        candidate.applicationStatus === 'NOT_REQUESTED',
     };
   });
 }

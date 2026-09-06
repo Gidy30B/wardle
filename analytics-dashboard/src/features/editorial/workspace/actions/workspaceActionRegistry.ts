@@ -87,6 +87,19 @@ export const WORKSPACE_ACTION_REGISTRY: Record<
     failureMessage: 'Unable to request Editorial Brief candidate changes.',
     sourceWorkflows: ['teaching', 'reviewQueue'],
   }),
+  'editorialBriefCandidate.resolveMimicIdentity': descriptor({
+    id: 'editorialBriefCandidate.resolveMimicIdentity',
+    domain: 'editorialBriefCandidate',
+    intent: 'resolveIdentity',
+    label: 'Resolve mimic identity',
+    description:
+      'Link an unresolved Editorial Brief candidate mimic proposal to an existing Registry identity.',
+    requiredAccess: 'editorial',
+    confirmationRequired: true,
+    successMessage: 'Mimic identity resolution recorded.',
+    failureMessage: 'Unable to resolve mimic identity.',
+    sourceWorkflows: ['teaching'],
+  }),
   'editorialBriefCandidate.apply': descriptor({
     id: 'editorialBriefCandidate.apply',
     domain: 'editorialBriefCandidate',

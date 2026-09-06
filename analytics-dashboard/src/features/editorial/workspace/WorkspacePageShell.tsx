@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
 
-import type { DiagnosisEditorialWorkspace } from '../../../api/admin.types.ts';
+import type {
+  DiagnosisEditorialWorkspace,
+  DiagnosisRegistrySearchItem,
+} from '../../../api/admin.types.ts';
 import ActionFeedback, {
   type ActionFeedbackState,
 } from '../../../components/ui/ActionFeedback.tsx';
@@ -38,6 +41,7 @@ export function WorkspacePageShell({
   pendingAction,
   onDismissActionFeedback,
   onRunAction,
+  onSearchDiagnosisRegistry,
   onWorkflowChange,
   onWorkflowTargetChange,
 }: {
@@ -48,6 +52,9 @@ export function WorkspacePageShell({
   pendingAction: string | null;
   onDismissActionFeedback: () => void;
   onRunAction: WorkspaceActionRequestHandler;
+  onSearchDiagnosisRegistry?: (
+    query: string,
+  ) => Promise<DiagnosisRegistrySearchItem[]>;
   onWorkflowChange: (workflowId: WorkspaceWorkflowId) => void;
   onWorkflowTargetChange: (target: {
     workflowId: WorkspaceWorkflowId;
@@ -132,6 +139,7 @@ export function WorkspacePageShell({
             activeBoardId={navigation.activeBoardId}
             activePacketTarget={navigation.activePacketTarget}
             onRunAction={onRunAction}
+            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
             onNavigate={onWorkflowTargetChange}
           />
         </main>

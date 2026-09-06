@@ -14,6 +14,9 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
       diagnosisEditorialBriefCandidateReviewDecisionRecord: {
         create: jest.fn(),
       },
+      diagnosisEditorialBriefCandidateMimicResolutionDecisionRecord: {
+        create: jest.fn(),
+      },
       diagnosisEditorialBriefCandidate: {
         findUnique: jest.fn(),
         updateMany: jest.fn(),
@@ -28,6 +31,9 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+      },
+      diagnosisRegistry: {
+        findUnique: jest.fn(),
       },
     };
     const prisma = {
@@ -204,6 +210,129 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
         reviewerUserId: 'reviewer-1',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('records reviewer mimic identity resolution without mutating candidate material or Brief authority', async () => {
+    const { tx, service } = buildService();
+    const candidate = candidateRow({
+      proposedBrief: {
+        proposedMimicResolutions: [
+          {
+            proposedName: 'Blue sclera mimic',
+            resolution: { status: 'UNRESOLVED' },
+          },
+        ],
+      },
+      mimicResolutionDecisions: [],
+    });
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+    tx.diagnosisRegistry.findUnique.mockResolvedValue({
+      id: 'mimic-2',
+      active: true,
+      status: 'ACTIVE',
+    });
+    tx.diagnosisEditorialBriefCandidate.findUniqueOrThrow.mockResolvedValue({
+      ...candidate,
+      mimicResolutionDecisions: [
+        {
+          id: 'resolution-1',
+          proposedMimicIndex: 0,
+          originalProposedDiagnosis: 'Blue sclera mimic',
+          selectedDiagnosisRegistryId: 'mimic-2',
+          reviewerUserId: 'reviewer-1',
+          rationale: 'Existing active Registry identity.',
+        },
+      ],
+    });
+
+    const result = await service.resolveMimicIdentity({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      proposedMimicIndex: 0,
+      selectedDiagnosisRegistryId: 'mimic-2',
+      rationale: ' Existing active Registry identity. ',
+      reviewerUserId: 'reviewer-1',
+    });
+
+    expect(
+      tx.diagnosisEditorialBriefCandidateMimicResolutionDecisionRecord.create,
+    ).toHaveBeenCalledWith({
+      data: {
+        candidateId: 'candidate-1',
+        proposedMimicIndex: 0,
+        originalProposedDiagnosis: 'Blue sclera mimic',
+        selectedDiagnosisRegistryId: 'mimic-2',
+        reviewerUserId: 'reviewer-1',
+        rationale: 'Existing active Registry identity.',
+      },
+    });
+    expect(tx.diagnosisEditorialBriefCandidate.update).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBrief.create).not.toHaveBeenCalled();
+    expect(tx.diagnosisEditorialBrief.update).not.toHaveBeenCalled();
+    expect(result.mimicResolutionDecisions).toHaveLength(1);
+  });
+
+  it('rejects reviewer mimic resolution after candidate acceptance', async () => {
+    const { tx, service } = buildService();
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      acceptedCandidate({
+        proposedBrief: {
+          proposedMimicResolutions: [
+            {
+              proposedName: 'Blue sclera mimic',
+              resolution: { status: 'UNRESOLVED' },
+            },
+          ],
+        },
+        mimicResolutionDecisions: [],
+      }),
+    );
+
+    await expect(
+      service.resolveMimicIdentity({
+        diagnosisRegistryId: 'registry-1',
+        candidateId: 'candidate-1',
+        proposedMimicIndex: 0,
+        selectedDiagnosisRegistryId: 'mimic-2',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(
+      tx.diagnosisEditorialBriefCandidateMimicResolutionDecisionRecord.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('requires an existing active Registry identity for reviewer mimic resolution', async () => {
+    const { tx, service } = buildService();
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow({
+        proposedBrief: {
+          proposedMimicResolutions: [
+            {
+              proposedName: 'Blue sclera mimic',
+              resolution: { status: 'UNRESOLVED' },
+            },
+          ],
+        },
+        mimicResolutionDecisions: [],
+      }),
+    );
+    tx.diagnosisRegistry.findUnique.mockResolvedValue({
+      id: 'mimic-2',
+      active: false,
+      status: 'ACTIVE',
+    });
+
+    await expect(
+      service.resolveMimicIdentity({
+        diagnosisRegistryId: 'registry-1',
+        candidateId: 'candidate-1',
+        proposedMimicIndex: 0,
+        selectedDiagnosisRegistryId: 'mimic-2',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(
+      tx.diagnosisEditorialBriefCandidateMimicResolutionDecisionRecord.create,
+    ).not.toHaveBeenCalled();
   });
 
   it('creates an idempotent application command without applying material', async () => {
@@ -385,6 +514,53 @@ describe('DiagnosisEditorialBriefCandidateService', () => {
       }),
     );
     expect(result.resultingBriefId).toBe('brief-created');
+  });
+
+  it('applies reviewer-resolved mimic identities into governed material with dedupe', async () => {
+    const { prisma, tx, service } = buildService();
+    const candidate = acceptedCandidate({
+      proposedBrief: proposedBriefPayload({
+        requiredMimicIds: ['unsafe-from-payload'],
+      }),
+      resolvedMimics: [{ diagnosisRegistryId: 'mimic-1' }],
+      mimicResolutionDecisions: [
+        { selectedDiagnosisRegistryId: 'mimic-1' },
+        { selectedDiagnosisRegistryId: 'mimic-2' },
+      ],
+    });
+    prisma.diagnosisEditorialBriefCandidateApplicationCommand.findUnique.mockResolvedValue(
+      null,
+    );
+    tx.diagnosisEditorialBriefCandidateApplicationCommand.create.mockResolvedValue(
+      { id: 'command-1' },
+    );
+    tx.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(candidate);
+    tx.diagnosisEditorialBriefCandidate.updateMany.mockResolvedValue({ count: 1 });
+    tx.diagnosisEditorialBrief.findUnique.mockResolvedValue(null);
+    tx.diagnosisEditorialBrief.create.mockResolvedValue(
+      briefRow({ id: 'brief-created', version: 1, status: 'NEEDS_REVIEW' }),
+    );
+    prisma.diagnosisEditorialBriefCandidate.findUnique.mockResolvedValue(
+      candidateRow({
+        ...candidate,
+        applicationStatus: DiagnosisEditorialBriefCandidateApplicationStatus.SUCCESS,
+        resultingBriefId: 'brief-created',
+        resultingBriefVersion: 1,
+      }),
+    );
+
+    await service.applyCandidate({
+      diagnosisRegistryId: 'registry-1',
+      candidateId: 'candidate-1',
+      idempotencyKey: 'apply-1',
+      actorUserId: 'editor-1',
+    });
+
+    expect(tx.diagnosisEditorialBrief.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        requiredMimicIds: ['mimic-1', 'mimic-2'],
+      }),
+    });
   });
 
   it('does not apply candidates that have not been accepted', async () => {
