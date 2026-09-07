@@ -97,6 +97,10 @@ export type TeachingRuleValidationContext = {
   aliases: string[];
   brief: {
     learningGoals: string[];
+    requiredMimics?: Array<{
+      diagnosisRegistryId: string | null;
+      displayLabel: string;
+    }>;
     requiredMimicNames: string[];
     requiredPitfalls: string[];
     keyInvestigations: string[];
@@ -307,11 +311,7 @@ export class TeachingRuleDraftQualityValidator {
         }
         break;
       case 'investigation_concept':
-        if (
-          !/\b(confirm|support|screen|exclude|monitor|stage|severity|interpret|biopsy|immunofluorescence|serology|test|ct|mri|ultrasound|lab)\b/.test(
-            text,
-          )
-        ) {
+        if (!this.hasInvestigationDiagnosticRole(rule, text)) {
           blockers.push('investigation_missing_diagnostic_role');
         } else {
           qualitySignals.add('investigation_role_present');
@@ -371,9 +371,7 @@ export class TeachingRuleDraftQualityValidator {
           : null,
       )
       .filter((index): index is number => index !== null);
-    const coveredMimics = context.brief.requiredMimicNames.filter((mimic) =>
-      this.overlaps(text, mimic),
-    );
+    const coveredMimics = this.coveredRequiredMimics(rules, context);
     const coveredInvestigations = context.brief.keyInvestigations.filter(
       (investigation) => this.overlaps(text, investigation),
     );
@@ -391,7 +389,8 @@ export class TeachingRuleDraftQualityValidator {
       coveredLearningGoalIndexes.length === 0
         ? 'learning_goals'
         : null,
-      context.brief.requiredMimicNames.length && coveredMimics.length === 0
+      this.requiredMimicObligations(context).length &&
+      coveredMimics.length < this.requiredMimicObligations(context).length
         ? 'mimics'
         : null,
       context.brief.keyInvestigations.length &&
@@ -430,6 +429,109 @@ export class TeachingRuleDraftQualityValidator {
       rule.category.includes('pitfall') ||
         /\bavoid|pitfall|mistake|exclude\b/i.test(rule.title),
     ].filter(Boolean).length;
+  }
+
+  private coveredRequiredMimics(
+    rules: TeachingRuleDraft[],
+    context: TeachingRuleValidationContext,
+  ) {
+    const differentialRules = rules.filter(
+      (rule) => rule.category === 'differential_concept',
+    );
+    return this.requiredMimicObligations(context)
+      .filter((mimic) =>
+        differentialRules.some((rule) =>
+          rule.requiredDifferentials.some((differential) =>
+            this.differentialCoversMimic(differential, mimic),
+          ),
+        ),
+      )
+      .map((mimic) => mimic.displayLabel);
+  }
+
+  private requiredMimicObligations(context: TeachingRuleValidationContext) {
+    const unique = new Map<
+      string,
+      { diagnosisRegistryId: string | null; displayLabel: string }
+    >();
+    for (const mimic of context.brief.requiredMimics ?? []) {
+      const displayLabel = mimic.displayLabel?.trim();
+      if (!displayLabel) continue;
+      unique.set(
+        mimic.diagnosisRegistryId
+          ? `id:${mimic.diagnosisRegistryId}`
+          : `name:${this.normalize(displayLabel)}`,
+        {
+          diagnosisRegistryId: mimic.diagnosisRegistryId,
+          displayLabel,
+        },
+      );
+    }
+    if (!unique.size) {
+      for (const name of context.brief.requiredMimicNames) {
+        if (!name.trim()) continue;
+        unique.set(`name:${this.normalize(name)}`, {
+          diagnosisRegistryId: null,
+          displayLabel: name,
+        });
+      }
+    }
+    return [...unique.values()];
+  }
+
+  private differentialCoversMimic(
+    differential: TeachingRuleDraftDifferential,
+    mimic: { diagnosisRegistryId: string | null; displayLabel: string },
+  ) {
+    if (mimic.diagnosisRegistryId) {
+      return differential.registryId === mimic.diagnosisRegistryId;
+    }
+    return this.overlaps(
+      this.normalize(
+        [
+          differential.diagnosis,
+          differential.whyConfused,
+          differential.keySeparator,
+        ]
+          .filter((item): item is string => Boolean(item))
+          .join(' '),
+      ),
+      mimic.displayLabel,
+    );
+  }
+
+  private hasInvestigationDiagnosticRole(
+    rule: TeachingRuleDraft,
+    normalizedCategoryText: string,
+  ) {
+    const roleText = this.normalize(
+      [
+        normalizedCategoryText,
+        rule.expectedEvidence.evidenceClass,
+        rule.expectedEvidence.reason,
+        rule.difficultyHints.relevance,
+        rule.difficultyHints.clueTiming,
+        ...rule.difficultyHints.revealConstraints,
+        ...rule.sourceConcepts,
+      ]
+        .filter((item): item is string => Boolean(item))
+        .join(' '),
+    );
+    const rolePatterns = [
+      /\bscreen(?:s|ed|ing)?\b/,
+      /\bconfirm(?:s|ed|ing|ation|atory)?\b/,
+      /\bsupport(?:s|ed|ing|ive)?\s+(?:evidence|diagnosis|diagnostic)\b/,
+      /\bexclud(?:e|es|ed|ing|sion)\b/,
+      /\bseverity\b/,
+      /\bstag(?:e|es|ed|ing)\b/,
+      /\bstaging\b/,
+      /\bmonitor(?:s|ed|ing)?\b/,
+      /\binterpret(?:s|ed|ing|ation)?\b/,
+      /\bdiagnostic\s+(?:role|purpose|confirmation|support|evidence)\b/,
+      /\btreatment\s+guidance\b/,
+      /\bguide(?:s|d|ing)?\s+treatment\b/,
+    ];
+    return rolePatterns.some((pattern) => pattern.test(roleText));
   }
 
   private referencesDiagnosis(

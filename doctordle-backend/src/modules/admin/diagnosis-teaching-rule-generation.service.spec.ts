@@ -36,7 +36,18 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
     resetEnvCacheForTests();
   });
 
-  function buildService(providerPayload: unknown = validProviderPayload()) {
+  function buildService(
+    providerPayload: unknown = validProviderPayload(),
+    registryRows = [
+      {
+        id: 'mimic-1',
+        displayLabel: 'Bullous pemphigoid',
+        canonicalName: 'bullous pemphigoid',
+        aliases: [],
+      },
+    ],
+    targetRegistry = registry(),
+  ) {
     Object.assign(process.env, requiredEnv);
     process.env.OPENAI_API_KEY = 'test-key';
     resetEnvCacheForTests();
@@ -45,15 +56,8 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
     });
     const prisma = {
       diagnosisRegistry: {
-        findUnique: jest.fn().mockResolvedValue(registry()),
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: 'mimic-1',
-            displayLabel: 'Bullous pemphigoid',
-            canonicalName: 'bullous pemphigoid',
-            aliases: [],
-          },
-        ]),
+        findUnique: jest.fn().mockResolvedValue(targetRegistry),
+        findMany: jest.fn().mockResolvedValue(registryRows),
       },
       aiDraftRevisionAudit: {
         create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
@@ -110,7 +114,60 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
         version: 3,
         status: 'APPROVED',
         summary: expect.stringContaining('Dermatitis herpetiformis'),
+        resolvedRequiredMimics: [
+          expect.objectContaining({
+            diagnosisRegistryId: 'mimic-1',
+            displayLabel: 'Bullous pemphigoid',
+          }),
+        ],
       }),
+    );
+    expect(prompt.ruleDesignRequirements).toEqual(
+      expect.arrayContaining([
+        'Required mimics are governed requirements. Every supplied required mimic must be represented in the generated Teaching Rule set.',
+        'Cover each governed required mimic with at least one differential_concept rule requiredDifferentials item.',
+      ]),
+    );
+    expect(prompt.governedRequiredMimicContract).toEqual(
+      expect.objectContaining({
+        source:
+          'Editorial Brief requiredMimicIds resolved through Diagnosis Registry',
+        requiredMimicDifferentialSlots: [
+          {
+            slotKey: 'mimic_0',
+            diagnosisRegistryId: 'mimic-1',
+            displayLabel: 'Bullous pemphigoid',
+          },
+        ],
+        nonAuthoritativeProseRule:
+          'Narrative/prose mimic mentions outside requiredMimicIds are context only and are not required mimic obligations.',
+      }),
+    );
+    expect(prompt.expectedShape).toHaveProperty('requiredMimicDifferentials');
+    expect(prompt.expectedShape).toHaveProperty('additionalRules');
+    expect(request.response_format.json_schema.schema).toEqual(
+      expect.objectContaining({
+        required: ['requiredMimicDifferentials', 'additionalRules'],
+      }),
+    );
+    expect(
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials.required,
+    ).toEqual(['mimic_0']);
+    expect(
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials.properties.mimic_0.properties
+        .requiredMimicRegistryId,
+    ).toEqual({ type: 'string', enum: ['mimic-1'] });
+    expect(
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials.properties.mimic_0.properties.diagnosis,
+    ).toEqual({ type: 'string', enum: ['Bullous pemphigoid'] });
+    expect(JSON.stringify(prompt.governedRequiredMimicContract)).not.toContain(
+      'Non-accidental injury',
+    );
+    expect(JSON.stringify(prompt.governedRequiredMimicContract)).not.toContain(
+      'Ehlers-Danlos',
     );
     expect(prompt.context).toHaveProperty('approvedReasoningContext');
     expect(prompt.context.registry).not.toHaveProperty('education');
@@ -162,6 +219,24 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
     );
   });
 
+  it('does not create Registry identities, Graph facts or Teaching relationships during generation', async () => {
+    const { prisma, service } = buildService();
+    Object.assign(prisma, {
+      diagnosisGraphFact: { create: jest.fn() },
+      diagnosisTeachingRelationship: { create: jest.fn() },
+    });
+    Object.assign(prisma.diagnosisRegistry, { create: jest.fn() });
+
+    await service.generate({
+      diagnosisRegistryId: 'registry-1',
+      approvedBrief: approvedBrief(),
+    });
+
+    expect(prisma.diagnosisRegistry.create).not.toHaveBeenCalled();
+    expect(prisma.diagnosisGraphFact.create).not.toHaveBeenCalled();
+    expect(prisma.diagnosisTeachingRelationship.create).not.toHaveBeenCalled();
+  });
+
   it('blocks generic provider rules and records rejected generation audit', async () => {
     const { prisma, service } = buildService(genericProviderPayload());
 
@@ -183,12 +258,12 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
 
   it('blocks wrong-diagnosis rule output', async () => {
     const payload = validProviderPayload();
-    payload.rules[0].title =
+    payload.additionalRules[0].title =
       'Bullous pemphigoid uses tense bullae and linear basement membrane staining as its discriminator.';
-    payload.rules[0].acceptableManifestations = [
+    payload.additionalRules[0].acceptableManifestations = [
       'Bullous pemphigoid has tense bullae and linear staining.',
     ];
-    payload.rules[0].sourceConcepts = ['Bullous pemphigoid'];
+    payload.additionalRules[0].sourceConcepts = ['Bullous pemphigoid'];
     const { service } = buildService(payload);
 
     await expect(
@@ -205,10 +280,29 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
     });
   });
 
+  it('blocks provider output that omits a governed required mimic differential', async () => {
+    const payload = validProviderPayload();
+    payload.requiredMimicDifferentials = {};
+    const { service } = buildService(payload);
+
+    await expect(
+      service.generate({
+        diagnosisRegistryId: 'registry-1',
+        approvedBrief: approvedBrief(),
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        blockers: expect.arrayContaining([
+          'brief_intent_missing:mimics',
+        ]),
+      }),
+    });
+  });
+
   it('surfaces useful partial coverage as warnings when safe', async () => {
     const payload = validProviderPayload();
-    payload.rules = payload.rules.slice(0, 2);
-    payload.rules[0].title =
+    payload.additionalRules = payload.additionalRules.slice(0, 1);
+    payload.additionalRules[0].title =
       'Dermatitis herpetiformis rash recognition, direct immunofluorescence confirmation and symptom-control management should be decomposed for review.';
     const { service } = buildService(payload);
 
@@ -226,6 +320,178 @@ describe('DiagnosisTeachingRuleGenerationService', () => {
       expect.arrayContaining([
         expect.stringContaining('multi_concept_overloaded_rule'),
       ]),
+    );
+  });
+
+  it('creates exact structural required-mimic slots for multiple governed identities', async () => {
+    const { service, openAiCreate } = buildService(
+      multiMimicProviderPayload(),
+      [
+        {
+          id: 'mimic-1',
+          displayLabel: 'Bullous pemphigoid',
+          canonicalName: 'bullous pemphigoid',
+          aliases: [],
+        },
+        {
+          id: 'mimic-2',
+          displayLabel: 'Linear IgA bullous dermatosis',
+          canonicalName: 'linear iga bullous dermatosis',
+          aliases: [],
+        },
+      ],
+    );
+
+    const result = await service.generate({
+      diagnosisRegistryId: 'registry-1',
+      approvedBrief: {
+        ...approvedBrief(),
+        requiredMimicIds: ['mimic-2', 'mimic-1'],
+      },
+    });
+
+    const request = openAiCreate.mock.calls[0][0];
+    const requiredMimicSchema =
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials;
+    expect(requiredMimicSchema.required).toEqual(['mimic_0', 'mimic_1']);
+    expect(
+      requiredMimicSchema.properties.mimic_0.properties
+        .requiredMimicRegistryId,
+    ).toEqual({ type: 'string', enum: ['mimic-2'] });
+    expect(
+      requiredMimicSchema.properties.mimic_1.properties
+        .requiredMimicRegistryId,
+    ).toEqual({ type: 'string', enum: ['mimic-1'] });
+    expect(result.generatedDrafts[0].requiredDifferentials[0]).toEqual(
+      expect.objectContaining({
+        registryId: 'mimic-2',
+        diagnosis: 'Linear IgA bullous dermatosis',
+      }),
+    );
+    expect(result.generatedDrafts[1].requiredDifferentials[0]).toEqual(
+      expect.objectContaining({
+        registryId: 'mimic-1',
+        diagnosis: 'Bullous pemphigoid',
+      }),
+    );
+  });
+
+  it('deduplicates repeated governed Registry identities before creating structural slots', async () => {
+    const { service, openAiCreate } = buildService();
+
+    await service.generate({
+      diagnosisRegistryId: 'registry-1',
+      approvedBrief: {
+        ...approvedBrief(),
+        requiredMimicIds: ['mimic-1', 'mimic-1'],
+      },
+    });
+
+    const request = openAiCreate.mock.calls[0][0];
+    expect(
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials.required,
+    ).toEqual(['mimic_0']);
+  });
+
+  it('does not fabricate governed mimic slots when the Brief has no required mimics', async () => {
+    const { service, openAiCreate } = buildService(
+      {
+        requiredMimicDifferentials: {},
+        additionalRules: validProviderPayload().additionalRules,
+      },
+      [],
+    );
+
+    const result = await service.generate({
+      diagnosisRegistryId: 'registry-1',
+      approvedBrief: {
+        ...approvedBrief(),
+        requiredMimicIds: [],
+      },
+    });
+
+    const request = openAiCreate.mock.calls[0][0];
+    expect(
+      request.response_format.json_schema.schema.properties
+        .requiredMimicDifferentials.required,
+    ).toEqual([]);
+    expect(result.generatedDrafts).toHaveLength(
+      validProviderPayload().additionalRules.length,
+    );
+  });
+
+  it('keeps OI prose mimics optional while making governed rickets mandatory', async () => {
+    const { service, openAiCreate } = buildService(
+      oiRegressionProviderPayload(),
+      [
+        {
+          id: '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+          displayLabel: 'Nutritional Vitamin D Deficiency Rickets',
+          canonicalName: 'nutritional vitamin d deficiency rickets',
+          aliases: [],
+        },
+      ],
+      {
+        ...registry(),
+        canonicalName: 'osteogenesis imperfecta',
+        canonicalNormalized: 'osteogenesis imperfecta',
+        displayLabel: 'Osteogenesis imperfecta',
+        aliases: [
+          {
+            term: 'OI',
+            kind: 'ABBREVIATION',
+            acceptedForMatch: true,
+          },
+        ],
+      },
+    );
+
+    const result = await service.generate({
+      diagnosisRegistryId: 'registry-1',
+      approvedBrief: {
+        ...approvedBrief(),
+        summary:
+          'Osteogenesis imperfecta. Non-accidental injury and Ehlers-Danlos syndrome appear in prose/context only.',
+        learningGoals: [],
+        requiredPitfalls: [],
+        keyInvestigations: [],
+        managementAnchors: [],
+        difficultyGuidance: [],
+        requiredMimicIds: [
+          '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+        ],
+      },
+    });
+
+    const userMessage = openAiCreate.mock.calls[0][0].messages.find(
+      (message: { role: string }) => message.role === 'user',
+    );
+    const prompt = JSON.parse(userMessage.content);
+    expect(prompt.governedRequiredMimicContract).toEqual(
+      expect.objectContaining({
+        requiredMimicDifferentialSlots: [
+          {
+            slotKey: 'mimic_0',
+            diagnosisRegistryId:
+              '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+            displayLabel: 'Nutritional Vitamin D Deficiency Rickets',
+          },
+        ],
+      }),
+    );
+    expect(JSON.stringify(prompt.governedRequiredMimicContract)).not.toContain(
+      'Non-accidental injury',
+    );
+    expect(JSON.stringify(prompt.governedRequiredMimicContract)).not.toContain(
+      'Ehlers-Danlos',
+    );
+    expect(result.generatedDrafts[0].requiredDifferentials[0]).toEqual(
+      expect.objectContaining({
+        registryId: '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+        diagnosis: 'Nutritional Vitamin D Deficiency Rickets',
+      }),
     );
   });
 
@@ -378,7 +644,7 @@ function approvedBrief() {
     status: 'APPROVED',
     version: 3,
     summary:
-      'Dermatitis herpetiformis should teach grouped extensor vesicles, gluten-sensitive enteropathy and direct immunofluorescence confirmation.',
+      'Dermatitis herpetiformis should teach grouped extensor vesicles, gluten-sensitive enteropathy and direct immunofluorescence confirmation. Non-accidental injury and Ehlers-Danlos syndrome may appear in narrative context but are not governed required mimics unless listed by requiredMimicIds.',
     learningGoals: [
       'Recognize Dermatitis herpetiformis from intensely pruritic grouped extensor papulovesicles.',
       'Distinguish Dermatitis herpetiformis from bullous pemphigoid using morphology, distribution and granular IgA.',
@@ -430,7 +696,26 @@ function approvedReasoningContext() {
 
 function validProviderPayload() {
   return {
-    rules: [
+    requiredMimicDifferentials: {
+      mimic_0: requiredMimicSlot({
+        requiredMimicRegistryId: 'mimic-1',
+        diagnosis: 'Bullous pemphigoid',
+        stableKeyHint: 'dh_bp_separator',
+        title:
+          'Dermatitis herpetiformis keeps bullous pemphigoid plausible until morphology, distribution and granular IgA separate them.',
+        rationale: 'The Brief requires explicit mimic separation.',
+        acceptableManifestations: [
+          'Bullous pemphigoid remains plausible until granular IgA and grouped extensor morphology favor Dermatitis herpetiformis.',
+        ],
+        whyConfused:
+          'Both can cause pruritic blistering eruptions in adults.',
+        keySeparator:
+          'Dermatitis herpetiformis favors grouped extensor papulovesicles and granular IgA.',
+        sourceBriefGoalIndexes: [1],
+        sourceConcepts: ['bullous pemphigoid', 'granular IgA'],
+      }),
+    },
+    additionalRules: [
       {
         stableKeyHint: 'dh_extensor_grouped_eruption',
         title:
@@ -459,45 +744,6 @@ function validProviderPayload() {
         appliesToGraph: false,
         sourceBriefGoalIndexes: [0],
         sourceConcepts: ['grouped extensor papulovesicles'],
-      },
-      {
-        stableKeyHint: 'dh_bp_separator',
-        title:
-          'Dermatitis herpetiformis keeps bullous pemphigoid plausible until morphology, distribution and granular IgA separate them.',
-        category: 'differential_concept',
-        importance: 'critical',
-        rationale: 'The Brief requires explicit mimic separation.',
-        acceptableManifestations: [
-          'Bullous pemphigoid remains plausible until granular IgA and grouped extensor morphology favor Dermatitis herpetiformis.',
-        ],
-        requiredDifferentials: [
-          {
-            registryId: null,
-            diagnosis: 'Bullous pemphigoid',
-            whyConfused:
-              'Both can cause pruritic blistering eruptions in adults.',
-            keySeparator:
-              'Dermatitis herpetiformis favors grouped extensor papulovesicles and granular IgA.',
-          },
-        ],
-        expectedEvidence: {
-          evidenceExpected: true,
-          evidenceClass: 'mimic discriminator',
-          reason: 'Differential discriminator should be evidence reviewed.',
-        },
-        difficultyHints: {
-          relevance: 'Maintain ambiguity through early clues.',
-          clueTiming: 'mid',
-          revealConstraints: [
-            'Do not collapse the differential before morphology is described.',
-          ],
-        },
-        avoidTooEarly: true,
-        appliesToEducation: true,
-        appliesToCaseGeneration: true,
-        appliesToGraph: false,
-        sourceBriefGoalIndexes: [1],
-        sourceConcepts: ['bullous pemphigoid', 'granular IgA'],
       },
       {
         stableKeyHint: 'dh_dif_role',
@@ -590,6 +836,110 @@ function validProviderPayload() {
         ],
       },
     ],
+  };
+}
+
+function multiMimicProviderPayload() {
+  return {
+    requiredMimicDifferentials: {
+      mimic_0: requiredMimicSlot({
+        requiredMimicRegistryId: 'mimic-2',
+        diagnosis: 'Linear IgA bullous dermatosis',
+        title:
+          'Dermatitis herpetiformis separates from linear IgA bullous dermatosis using distribution and granular IgA pattern.',
+        whyConfused:
+          'Both diagnoses can produce blistering eruptions with immune-mediated skin findings.',
+        keySeparator:
+          'Dermatitis herpetiformis favors grouped extensor lesions and granular IgA at dermal papillae.',
+      }),
+      mimic_1: requiredMimicSlot({
+        requiredMimicRegistryId: 'mimic-1',
+        diagnosis: 'Bullous pemphigoid',
+      }),
+    },
+    additionalRules: validProviderPayload().additionalRules,
+  };
+}
+
+function oiRegressionProviderPayload() {
+  return {
+    requiredMimicDifferentials: {
+      mimic_0: requiredMimicSlot({
+        requiredMimicRegistryId:
+          '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+        diagnosis: 'Nutritional Vitamin D Deficiency Rickets',
+        title:
+          'Osteogenesis imperfecta keeps nutritional vitamin D deficiency rickets plausible until fracture pattern and mineral findings separate them.',
+        whyConfused:
+          'Both can present with fragility, bone pain, deformity or fractures in children.',
+        keySeparator:
+          'Osteogenesis imperfecta favors blue sclera or family fracture history, while rickets favors low vitamin D and calcium abnormalities.',
+        sourceConcepts: [
+          'Osteogenesis imperfecta',
+          'Nutritional Vitamin D Deficiency Rickets',
+        ],
+      }),
+    },
+    additionalRules: [
+      {
+        ...validProviderPayload().additionalRules[0],
+        title:
+          'Osteogenesis imperfecta should present with recurrent minimal-trauma fractures and blue sclera rather than nonspecific bone fragility.',
+        sourceConcepts: ['Osteogenesis imperfecta', 'blue sclera'],
+      },
+    ],
+  };
+}
+
+function requiredMimicSlot(
+  overrides: Partial<{
+    requiredMimicRegistryId: string | null;
+    diagnosis: string;
+    stableKeyHint: string | null;
+    title: string;
+    importance: string;
+    rationale: string | null;
+    acceptableManifestations: string[];
+    whyConfused: string;
+    keySeparator: string;
+    sourceBriefGoalIndexes: number[];
+    sourceConcepts: string[];
+  }> = {},
+) {
+  return {
+    requiredMimicRegistryId: 'mimic-1',
+    diagnosis: 'Bullous pemphigoid',
+    stableKeyHint: 'required_mimic_slot',
+    title:
+      'Dermatitis herpetiformis keeps bullous pemphigoid plausible until morphology, distribution and granular IgA separate them.',
+    importance: 'critical',
+    rationale: 'The Brief requires explicit governed mimic separation.',
+    acceptableManifestations: [
+      'Bullous pemphigoid remains plausible until granular IgA and grouped extensor morphology favor Dermatitis herpetiformis.',
+    ],
+    whyConfused:
+      'Both can cause pruritic blistering eruptions in adults.',
+    keySeparator:
+      'Dermatitis herpetiformis favors grouped extensor papulovesicles and granular IgA.',
+    expectedEvidence: {
+      evidenceExpected: true,
+      evidenceClass: 'mimic discriminator',
+      reason: 'Differential discriminator should be evidence reviewed.',
+    },
+    difficultyHints: {
+      relevance: 'Maintain ambiguity through early clues.',
+      clueTiming: 'mid',
+      revealConstraints: [
+        'Do not collapse the differential before morphology is described.',
+      ],
+    },
+    avoidTooEarly: true,
+    appliesToEducation: true,
+    appliesToCaseGeneration: true,
+    appliesToGraph: false,
+    sourceBriefGoalIndexes: [1],
+    sourceConcepts: ['bullous pemphigoid', 'granular IgA'],
+    ...overrides,
   };
 }
 

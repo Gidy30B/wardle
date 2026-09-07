@@ -31,6 +31,11 @@ const RULE_PROMPT_VERSION = 'diagnosis_teaching_rule_generation.v1';
 const PROVIDER_FAILURE_CODE = 'TEACHING_RULE_GENERATION_FAILED';
 
 type TeachingRuleOpenAiClient = Pick<OpenAI, 'chat'>;
+type RequiredMimicObligation = {
+  slotKey: string;
+  diagnosisRegistryId: string | null;
+  displayLabel: string;
+};
 
 export type GeneratedTeachingRuleCandidates = {
   candidates: Array<
@@ -114,7 +119,9 @@ export class DiagnosisTeachingRuleGenerationService {
           json_schema: {
             name: 'diagnosis_teaching_rule_candidates',
             strict: true,
-            schema: TEACHING_RULE_GENERATION_SCHEMA as Record<string, unknown>,
+            schema: this.buildGenerationSchema(
+              context,
+            ) as Record<string, unknown>,
           },
         },
         messages: [
@@ -125,6 +132,7 @@ export class DiagnosisTeachingRuleGenerationService {
               'Return JSON only. Do not include markdown.',
               'Rules are candidate operational constraints, not editorial approval, graph authority, or verified evidence.',
               'Derive each rule from the exact approved Editorial Brief and diagnosis identity supplied.',
+              'Required mimics are governed requirements. Every supplied required mimic must be represented in the generated Teaching Rule set.',
               'Reject generic pedagogy and workflow recommendations.',
               'Avoid exact doses, durations, guideline-edition claims, unsupported thresholds, or diagnostic performance statistics unless supplied in trusted context.',
             ].join(' '),
@@ -153,7 +161,12 @@ export class DiagnosisTeachingRuleGenerationService {
     }
 
     const parsed = this.parseJson(raw);
-    const generatedDrafts = this.sanitizeRules(parsed);
+    const requiredMimicObligations =
+      this.requiredMimicObligationsForContext(context);
+    const generatedDrafts = this.sanitizeRules(
+      parsed,
+      requiredMimicObligations,
+    );
     const validation = this.validator.validate({
       rules: generatedDrafts,
       context: {
@@ -163,6 +176,10 @@ export class DiagnosisTeachingRuleGenerationService {
         aliases: context.registry.aliases.map((alias) => alias.term),
         brief: {
           learningGoals: context.editorialBrief.learningGoals,
+          requiredMimics: requiredMimicObligations.map((mimic) => ({
+            diagnosisRegistryId: mimic.diagnosisRegistryId,
+            displayLabel: mimic.displayLabel,
+          })),
           requiredMimicNames: [
             ...context.editorialBrief.resolvedRequiredMimics.map(
               (mimic) => mimic.displayLabel,
@@ -409,8 +426,14 @@ export class DiagnosisTeachingRuleGenerationService {
         'Each rule is one reusable operational constraint.',
         'Rules must preserve approved Brief educational priorities.',
         'Rules must be diagnosis-specific and usable by Education or Case generation.',
-        'Encode important mimics, why-confused reasoning and key separators.',
+        'Required mimics are governed requirements. Every supplied required mimic must be represented in the generated Teaching Rule set.',
+        'Cover each governed required mimic with at least one differential_concept rule requiredDifferentials item.',
+        'For every governed required mimic, include the mimic identity/name, clinically meaningful whyConfused, and clinically meaningful keySeparator.',
+        'keySeparator must be a substantive clinical discriminator, not punctuation, arrows, placeholders, or generic statements such as different clinical features.',
+        'Do not turn prose-only mimic references into required mimic obligations unless they are present in requiredMimicIds.',
         'Describe investigation roles such as screening, supportive, confirmatory, exclusion, monitoring, severity or staging.',
+        'For investigation_concept rules, state the diagnostic role in title, rationale, acceptableManifestations, expectedEvidence.evidenceClass, or expectedEvidence.reason.',
+        'Do not use generic investigation wording such as order the test or perform testing without a diagnostic purpose.',
         'Describe management principles only where educationally relevant.',
         'Preserve difficulty and reveal guidance as operational constraints.',
         'Mark expected evidence for management, confirmatory investigations, criteria, scoring or high-consequence claims.',
@@ -428,6 +451,16 @@ export class DiagnosisTeachingRuleGenerationService {
       allowedCategories: TEACHING_RULE_CATEGORIES,
       allowedImportance: TEACHING_RULE_IMPORTANCE,
       expectedShape: TEACHING_RULE_RESPONSE_SHAPE,
+      governedRequiredMimicContract: {
+        source:
+          'Editorial Brief requiredMimicIds resolved through Diagnosis Registry',
+        requiredMimicDifferentialSlots:
+          this.requiredMimicObligationsForContext(context),
+        requirement:
+          'Return every requiredMimicDifferentials slot exactly once. Do not substitute another diagnosis for a slot identity. Put additional prose or model-selected mimics only in additionalRules.',
+        nonAuthoritativeProseRule:
+          'Narrative/prose mimic mentions outside requiredMimicIds are context only and are not required mimic obligations.',
+      },
       context,
     });
   }
@@ -537,65 +570,261 @@ export class DiagnosisTeachingRuleGenerationService {
     return { resolvedMimics, unresolvedMimics };
   }
 
-  private sanitizeRules(value: unknown): TeachingRuleDraft[] {
+  private sanitizeRules(
+    value: unknown,
+    requiredMimicObligations: RequiredMimicObligation[] = [],
+  ): TeachingRuleDraft[] {
     const record = this.asRecord(value);
-    return this.objectArray(record.rules)
-      .map((rule) => ({
-        stableKeyHint: this.stringValue(rule.stableKeyHint),
-        title: this.requiredString(rule.title),
-        category: this.requiredString(rule.category),
-        importance: this.requiredString(rule.importance) || 'supporting',
-        rationale: this.stringValue(rule.rationale),
-        acceptableManifestations: this.stringArray(
-          rule.acceptableManifestations,
-        ).slice(0, 8),
-        requiredDifferentials: this.objectArray(rule.requiredDifferentials)
-          .map((differential) => ({
-            registryId: this.stringValue(differential.registryId),
-            diagnosis: this.requiredString(differential.diagnosis),
-            whyConfused: this.requiredString(differential.whyConfused),
-            keySeparator: this.requiredString(differential.keySeparator),
-          }))
-          .filter((differential) => differential.diagnosis)
-          .slice(0, 6),
-        expectedEvidence: {
-          evidenceExpected: this.booleanValue(
-            this.asRecord(rule.expectedEvidence).evidenceExpected,
-            false,
+    const requiredMimicRules = requiredMimicObligations
+      .map((obligation) =>
+        this.requiredMimicRuleFromSlot(
+          obligation,
+          this.asRecord(
+            this.asRecord(record.requiredMimicDifferentials)[
+              obligation.slotKey
+            ],
           ),
-          evidenceClass: this.stringValue(
-            this.asRecord(rule.expectedEvidence).evidenceClass ??
-              this.asRecord(rule.expectedEvidence).class,
-          ),
-          reason: this.stringValue(this.asRecord(rule.expectedEvidence).reason),
-        },
-        difficultyHints: {
-          relevance: this.stringValue(
-            this.asRecord(rule.difficultyHints).relevance,
-          ),
-          clueTiming: this.stringValue(
-            this.asRecord(rule.difficultyHints).clueTiming,
-          ),
-          revealConstraints: this.stringArray(
-            this.asRecord(rule.difficultyHints).revealConstraints,
-          ).slice(0, 6),
-        },
-        avoidTooEarly: this.booleanValue(rule.avoidTooEarly, false),
-        appliesToEducation: this.booleanValue(rule.appliesToEducation, true),
-        appliesToCaseGeneration: this.booleanValue(
-          rule.appliesToCaseGeneration,
-          true,
         ),
-        appliesToGraph: this.booleanValue(rule.appliesToGraph, false),
-        sourceBriefGoalIndexes: this.numberArray(
-          rule.sourceBriefGoalIndexes,
-        ).slice(0, 8),
-        sourceConcepts: this.stringArray(
-          rule.sourceConcepts ?? rule.sourceBriefConcepts,
-        ).slice(0, 10),
-      }))
+      )
+      .filter((rule): rule is TeachingRuleDraft => Boolean(rule));
+    const additionalRules = this.objectArray(
+      record.additionalRules ?? record.rules,
+    ).map((rule) => this.sanitizeRule(rule));
+    return [...requiredMimicRules, ...additionalRules]
       .filter((rule) => rule.title)
       .slice(0, 12);
+  }
+
+  private sanitizeRule(rule: Record<string, unknown>): TeachingRuleDraft {
+    return {
+      stableKeyHint: this.stringValue(rule.stableKeyHint),
+      title: this.requiredString(rule.title),
+      category: this.requiredString(rule.category),
+      importance: this.requiredString(rule.importance) || 'supporting',
+      rationale: this.stringValue(rule.rationale),
+      acceptableManifestations: this.stringArray(
+        rule.acceptableManifestations,
+      ).slice(0, 8),
+      requiredDifferentials: this.objectArray(rule.requiredDifferentials)
+        .map((rule) => ({
+          registryId: this.stringValue(rule.registryId),
+          diagnosis: this.requiredString(rule.diagnosis),
+          whyConfused: this.requiredString(rule.whyConfused),
+          keySeparator: this.requiredString(rule.keySeparator),
+        }))
+        .filter((differential) => differential.diagnosis)
+        .slice(0, 6),
+      expectedEvidence: {
+        evidenceExpected: this.booleanValue(
+          this.asRecord(rule.expectedEvidence).evidenceExpected,
+          false,
+        ),
+        evidenceClass: this.stringValue(
+          this.asRecord(rule.expectedEvidence).evidenceClass ??
+            this.asRecord(rule.expectedEvidence).class,
+        ),
+        reason: this.stringValue(this.asRecord(rule.expectedEvidence).reason),
+      },
+      difficultyHints: {
+        relevance: this.stringValue(
+          this.asRecord(rule.difficultyHints).relevance,
+        ),
+        clueTiming: this.stringValue(
+          this.asRecord(rule.difficultyHints).clueTiming,
+        ),
+        revealConstraints: this.stringArray(
+          this.asRecord(rule.difficultyHints).revealConstraints,
+        ).slice(0, 6),
+      },
+      avoidTooEarly: this.booleanValue(rule.avoidTooEarly, false),
+      appliesToEducation: this.booleanValue(rule.appliesToEducation, true),
+      appliesToCaseGeneration: this.booleanValue(
+        rule.appliesToCaseGeneration,
+        true,
+      ),
+      appliesToGraph: this.booleanValue(rule.appliesToGraph, false),
+      sourceBriefGoalIndexes: this.numberArray(
+        rule.sourceBriefGoalIndexes,
+      ).slice(0, 8),
+      sourceConcepts: this.stringArray(
+        rule.sourceConcepts ?? rule.sourceBriefConcepts,
+      ).slice(0, 10),
+    };
+  }
+
+  private requiredMimicRuleFromSlot(
+    obligation: RequiredMimicObligation,
+    slot: Record<string, unknown>,
+  ): TeachingRuleDraft | null {
+    if (!Object.keys(slot).length) {
+      return null;
+    }
+    const expectedEvidence = this.asRecord(slot.expectedEvidence);
+    const difficultyHints = this.asRecord(slot.difficultyHints);
+    return {
+      stableKeyHint:
+        this.stringValue(slot.stableKeyHint) ??
+        `required_mimic_${obligation.slotKey}`,
+      title:
+        this.requiredString(slot.title) ||
+        `Differentiate from ${obligation.displayLabel}`,
+      category: 'differential_concept',
+      importance: this.requiredString(slot.importance) || 'critical',
+      rationale: this.stringValue(slot.rationale),
+      acceptableManifestations: this.stringArray(
+        slot.acceptableManifestations,
+      ).slice(0, 8),
+      requiredDifferentials: [
+        {
+          registryId: obligation.diagnosisRegistryId,
+          diagnosis: obligation.displayLabel,
+          whyConfused: this.requiredString(slot.whyConfused),
+          keySeparator: this.requiredString(slot.keySeparator),
+        },
+      ],
+      expectedEvidence: {
+        evidenceExpected: this.booleanValue(
+          expectedEvidence.evidenceExpected,
+          true,
+        ),
+        evidenceClass: this.stringValue(
+          expectedEvidence.evidenceClass ?? expectedEvidence.class,
+        ),
+        reason: this.stringValue(expectedEvidence.reason),
+      },
+      difficultyHints: {
+        relevance: this.stringValue(difficultyHints.relevance),
+        clueTiming: this.stringValue(difficultyHints.clueTiming),
+        revealConstraints: this.stringArray(
+          difficultyHints.revealConstraints,
+        ).slice(0, 6),
+      },
+      avoidTooEarly: this.booleanValue(slot.avoidTooEarly, false),
+      appliesToEducation: this.booleanValue(slot.appliesToEducation, true),
+      appliesToCaseGeneration: this.booleanValue(
+        slot.appliesToCaseGeneration,
+        true,
+      ),
+      appliesToGraph: this.booleanValue(slot.appliesToGraph, false),
+      sourceBriefGoalIndexes: this.numberArray(
+        slot.sourceBriefGoalIndexes,
+      ).slice(0, 8),
+      sourceConcepts: this.stringArray(slot.sourceConcepts).slice(0, 10),
+    };
+  }
+
+  private requiredMimicObligationsForContext(
+    context: Awaited<
+      ReturnType<
+        DiagnosisTeachingRuleGenerationService['buildGenerationContext']
+      >
+    >,
+  ): RequiredMimicObligation[] {
+    const unique = new Map<string, Omit<RequiredMimicObligation, 'slotKey'>>();
+    for (const mimic of context.editorialBrief.resolvedRequiredMimics) {
+      unique.set(`id:${mimic.diagnosisRegistryId}`, {
+        diagnosisRegistryId: mimic.diagnosisRegistryId,
+        displayLabel: mimic.displayLabel,
+      });
+    }
+    for (const name of context.editorialBrief.unresolvedRequiredMimics) {
+      unique.set(`name:${this.normalize(name)}`, {
+        diagnosisRegistryId: null,
+        displayLabel: name,
+      });
+    }
+    return [...unique.values()].map((mimic, index) => ({
+      slotKey: `mimic_${index}`,
+      ...mimic,
+    }));
+  }
+
+  private buildGenerationSchema(
+    context: Awaited<
+      ReturnType<
+        DiagnosisTeachingRuleGenerationService['buildGenerationContext']
+      >
+    >,
+  ) {
+    const requiredMimicProperties = Object.fromEntries(
+      this.requiredMimicObligationsForContext(context).map((mimic) => [
+        mimic.slotKey,
+        this.requiredMimicSlotSchema(mimic),
+      ]),
+    );
+    const requiredMimicCount = Object.keys(requiredMimicProperties).length;
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: ['requiredMimicDifferentials', 'additionalRules'],
+      properties: {
+        requiredMimicDifferentials: {
+          type: 'object',
+          additionalProperties: false,
+          required: Object.keys(requiredMimicProperties),
+          properties: requiredMimicProperties,
+        },
+        additionalRules: {
+          type: 'array',
+          minItems: requiredMimicCount ? 0 : 1,
+          maxItems: 12,
+          items: TEACHING_RULE_SCHEMA,
+        },
+      },
+    };
+  }
+
+  private requiredMimicSlotSchema(mimic: RequiredMimicObligation) {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'requiredMimicRegistryId',
+        'diagnosis',
+        'stableKeyHint',
+        'title',
+        'importance',
+        'rationale',
+        'acceptableManifestations',
+        'whyConfused',
+        'keySeparator',
+        'expectedEvidence',
+        'difficultyHints',
+        'avoidTooEarly',
+        'appliesToEducation',
+        'appliesToCaseGeneration',
+        'appliesToGraph',
+        'sourceBriefGoalIndexes',
+        'sourceConcepts',
+      ],
+      properties: {
+        requiredMimicRegistryId: this.exactNullableStringSchema(
+          mimic.diagnosisRegistryId,
+        ),
+        diagnosis: { type: 'string', enum: [mimic.displayLabel] },
+        stableKeyHint: nullableStringSchema,
+        title: stringSchema,
+        importance: { type: 'string', enum: TEACHING_RULE_IMPORTANCE },
+        rationale: nullableStringSchema,
+        acceptableManifestations: stringArraySchema,
+        whyConfused: { type: 'string', minLength: 20 },
+        keySeparator: { type: 'string', minLength: 20 },
+        expectedEvidence: EXPECTED_EVIDENCE_SCHEMA,
+        difficultyHints: DIFFICULTY_HINTS_SCHEMA,
+        avoidTooEarly: { type: 'boolean' },
+        appliesToEducation: { type: 'boolean' },
+        appliesToCaseGeneration: { type: 'boolean' },
+        appliesToGraph: { type: 'boolean' },
+        sourceBriefGoalIndexes: NUMBER_ARRAY_SCHEMA,
+        sourceConcepts: stringArraySchema,
+      },
+    };
+  }
+
+  private exactNullableStringSchema(value: string | null) {
+    return value === null
+      ? { type: 'null' }
+      : { type: 'string', enum: [value] };
   }
 
   private parseJson(value: string): unknown {
@@ -720,9 +949,62 @@ export class DiagnosisTeachingRuleGenerationService {
 const stringSchema = { type: 'string' };
 const nullableStringSchema = { anyOf: [stringSchema, { type: 'null' }] };
 const stringArraySchema = { type: 'array', items: stringSchema };
+const NUMBER_ARRAY_SCHEMA = {
+  type: 'array',
+  items: { type: 'number' },
+};
+const EXPECTED_EVIDENCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['evidenceExpected', 'evidenceClass', 'reason'],
+  properties: {
+    evidenceExpected: { type: 'boolean' },
+    evidenceClass: nullableStringSchema,
+    reason: nullableStringSchema,
+  },
+};
+const DIFFICULTY_HINTS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['relevance', 'clueTiming', 'revealConstraints'],
+  properties: {
+    relevance: nullableStringSchema,
+    clueTiming: nullableStringSchema,
+    revealConstraints: stringArraySchema,
+  },
+};
 
 const TEACHING_RULE_RESPONSE_SHAPE = {
-  rules: [
+  requiredMimicDifferentials: {
+    mimic_0: {
+      requiredMimicRegistryId: 'exact governed Registry id|null',
+      diagnosis: 'exact governed display label',
+      stableKeyHint: 'string|null',
+      title: 'string',
+      importance: TEACHING_RULE_IMPORTANCE,
+      rationale: 'string|null',
+      acceptableManifestations: ['string'],
+      whyConfused: 'string',
+      keySeparator: 'string',
+      expectedEvidence: {
+        evidenceExpected: 'boolean',
+        evidenceClass: 'string|null',
+        reason: 'string|null',
+      },
+      difficultyHints: {
+        relevance: 'string|null',
+        clueTiming: 'string|null',
+        revealConstraints: ['string'],
+      },
+      avoidTooEarly: 'boolean',
+      appliesToEducation: 'boolean',
+      appliesToCaseGeneration: 'boolean',
+      appliesToGraph: 'boolean',
+      sourceBriefGoalIndexes: ['number'],
+      sourceConcepts: ['string'],
+    },
+  },
+  additionalRules: [
     {
       stableKeyHint: 'string|null',
       title: 'string',
@@ -758,76 +1040,43 @@ const TEACHING_RULE_RESPONSE_SHAPE = {
   ],
 };
 
-const TEACHING_RULE_GENERATION_SCHEMA = {
+const TEACHING_RULE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['rules'],
+  required: Object.keys(TEACHING_RULE_RESPONSE_SHAPE.additionalRules[0]),
   properties: {
-    rules: {
+    stableKeyHint: nullableStringSchema,
+    title: stringSchema,
+    category: { type: 'string', enum: TEACHING_RULE_CATEGORIES },
+    importance: { type: 'string', enum: TEACHING_RULE_IMPORTANCE },
+    rationale: nullableStringSchema,
+    acceptableManifestations: stringArraySchema,
+    requiredDifferentials: {
       type: 'array',
-      minItems: 1,
-      maxItems: 12,
       items: {
         type: 'object',
         additionalProperties: false,
-        required: Object.keys(TEACHING_RULE_RESPONSE_SHAPE.rules[0]),
+        required: [
+          'registryId',
+          'diagnosis',
+          'whyConfused',
+          'keySeparator',
+        ],
         properties: {
-          stableKeyHint: nullableStringSchema,
-          title: stringSchema,
-          category: { type: 'string', enum: TEACHING_RULE_CATEGORIES },
-          importance: { type: 'string', enum: TEACHING_RULE_IMPORTANCE },
-          rationale: nullableStringSchema,
-          acceptableManifestations: stringArraySchema,
-          requiredDifferentials: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: [
-                'registryId',
-                'diagnosis',
-                'whyConfused',
-                'keySeparator',
-              ],
-              properties: {
-                registryId: nullableStringSchema,
-                diagnosis: stringSchema,
-                whyConfused: stringSchema,
-                keySeparator: stringSchema,
-              },
-            },
-          },
-          expectedEvidence: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['evidenceExpected', 'evidenceClass', 'reason'],
-            properties: {
-              evidenceExpected: { type: 'boolean' },
-              evidenceClass: nullableStringSchema,
-              reason: nullableStringSchema,
-            },
-          },
-          difficultyHints: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['relevance', 'clueTiming', 'revealConstraints'],
-            properties: {
-              relevance: nullableStringSchema,
-              clueTiming: nullableStringSchema,
-              revealConstraints: stringArraySchema,
-            },
-          },
-          avoidTooEarly: { type: 'boolean' },
-          appliesToEducation: { type: 'boolean' },
-          appliesToCaseGeneration: { type: 'boolean' },
-          appliesToGraph: { type: 'boolean' },
-          sourceBriefGoalIndexes: {
-            type: 'array',
-            items: { type: 'number' },
-          },
-          sourceConcepts: stringArraySchema,
+          registryId: nullableStringSchema,
+          diagnosis: { type: 'string', minLength: 3 },
+          whyConfused: { type: 'string', minLength: 20 },
+          keySeparator: { type: 'string', minLength: 20 },
         },
       },
     },
+    expectedEvidence: EXPECTED_EVIDENCE_SCHEMA,
+    difficultyHints: DIFFICULTY_HINTS_SCHEMA,
+    avoidTooEarly: { type: 'boolean' },
+    appliesToEducation: { type: 'boolean' },
+    appliesToCaseGeneration: { type: 'boolean' },
+    appliesToGraph: { type: 'boolean' },
+    sourceBriefGoalIndexes: NUMBER_ARRAY_SCHEMA,
+    sourceConcepts: stringArraySchema,
   },
 };
