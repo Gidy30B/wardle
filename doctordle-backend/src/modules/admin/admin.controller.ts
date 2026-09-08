@@ -1278,7 +1278,11 @@ export class AdminController {
       'DEPRECATED',
       'REJECTED',
     ]);
-    return this.teachingRulesAdminService.createRule(diagnosisRegistryId, body);
+    return this.teachingRulesAdminService.createRule(
+      diagnosisRegistryId,
+      body,
+      request.user.id,
+    );
   }
 
   @Post('diagnosis-workspace/:diagnosisRegistryId/teaching-rules/generate')
@@ -1316,7 +1320,23 @@ export class AdminController {
       'DEPRECATED',
       'REJECTED',
     ]);
-    return this.teachingRulesAdminService.updateRule(ruleId, body);
+    return this.teachingRulesAdminService.updateRule(
+      ruleId,
+      body,
+      request.user.id,
+    );
+  }
+
+  @Post('teaching-rules/:ruleId/revisions/capture-current')
+  @EditorialAccess()
+  async captureCurrentTeachingRuleRevision(
+    @Param('ruleId', new ParseUUIDPipe()) ruleId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.teachingRulesAdminService.captureLegacyCurrentRevision(
+      ruleId,
+      request.user.id,
+    );
   }
 
   @Post('teaching-rules/:ruleId/review')

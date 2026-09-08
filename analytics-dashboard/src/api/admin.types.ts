@@ -3523,6 +3523,19 @@ export type DiagnosisTeachingRuleReviewAction =
 export type DiagnosisTeachingRule = {
   id: string;
   diagnosisRegistryId: string;
+  currentRevisionId: string | null;
+  currentRevisionNumber: number | null;
+  materialHash: string | null;
+  legacyUnrevisioned: boolean;
+  revisionHistory?: Array<{
+    id: string;
+    revisionNumber: number;
+    baseRevisionId: string | null;
+    materialHash: string;
+    captureReason: string;
+    createdByUserId: string | null;
+    createdAt: string;
+  }>;
   stableKey: string;
   title: string;
   category: DiagnosisTeachingRuleCategory;
@@ -3532,6 +3545,7 @@ export type DiagnosisTeachingRule = {
   requiredDifferentials: JsonValue | null;
   expectedEvidence: JsonValue | null;
   difficultyHints: JsonValue | null;
+  sourceConcepts?: JsonValue | null;
   generationMetadata?: JsonValue | null;
   reasoningQualityWarnings?: string[];
   avoidTooEarly: boolean;
@@ -3559,12 +3573,18 @@ export type DiagnosisTeachingRuleWritePayload = {
   rationale?: string | null;
   acceptableManifestations?: JsonValue[];
   requiredDifferentials?: JsonValue[];
+  expectedEvidence?: JsonValue;
+  difficultyHints?: JsonValue;
+  sourceConcepts?: JsonValue[];
   avoidTooEarly?: boolean;
   appliesToEducation?: boolean;
   appliesToCaseGeneration?: boolean;
   appliesToGraph?: boolean;
   status?: DiagnosisTeachingRuleStatus;
   source?: DiagnosisTeachingRuleSource;
+  expectedVersion?: number;
+  expectedCurrentRevisionId?: string;
+  currentRevisionId?: string;
 };
 
 export type DiagnosisTeachingRuleGenerateResult = {

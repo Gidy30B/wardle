@@ -8,6 +8,7 @@ import {
   GenerationPurpose,
   Prisma,
   type DiagnosisTeachingRule,
+  type DiagnosisTeachingRuleRevision,
 } from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
 import { DiagnosisCurriculumProviderService } from '../education/diagnosis-curriculum-provider.service';
@@ -23,6 +24,10 @@ import {
 } from './reasoning-path.service';
 import { ReasoningDraftValidationService } from './reasoning-draft-validation.service';
 import { DiagnosisTeachingRuleGenerationService } from './diagnosis-teaching-rule-generation.service';
+import {
+  buildDiagnosisTeachingRuleMaterialHash,
+  type DiagnosisTeachingRuleMaterial,
+} from './diagnosis-teaching-rule-material';
 
 const VALID_CATEGORIES = [
   'differential_concept',
@@ -68,13 +73,44 @@ type TeachingRuleWritePayload = {
   requiredDifferentials?: unknown;
   expectedEvidence?: unknown;
   difficultyHints?: unknown;
+  sourceConcepts?: unknown;
   avoidTooEarly?: unknown;
   appliesToEducation?: unknown;
   appliesToCaseGeneration?: unknown;
   appliesToGraph?: unknown;
   status?: unknown;
   source?: unknown;
+  expectedVersion?: unknown;
+  expectedCurrentRevisionId?: unknown;
+  currentRevisionId?: unknown;
 };
+
+type TeachingRuleWithRevision = DiagnosisTeachingRule & {
+  currentRevision?: DiagnosisTeachingRuleRevision | null;
+  revisions?: DiagnosisTeachingRuleRevision[];
+};
+
+const MATERIAL_FIELDS = new Set<keyof TeachingRuleWritePayload>([
+  'title',
+  'category',
+  'importance',
+  'rationale',
+  'acceptableManifestations',
+  'requiredDifferentials',
+  'expectedEvidence',
+  'difficultyHints',
+  'sourceConcepts',
+  'avoidTooEarly',
+  'appliesToEducation',
+  'appliesToCaseGeneration',
+  'appliesToGraph',
+  'source',
+]);
+
+const REVISION_INCLUDE = {
+  currentRevision: true,
+  revisions: { orderBy: { revisionNumber: 'asc' as const } },
+} satisfies Prisma.DiagnosisTeachingRuleInclude;
 
 @Injectable()
 export class TeachingRulesAdminService {
@@ -96,6 +132,7 @@ export class TeachingRulesAdminService {
     const rules = await this.prisma.diagnosisTeachingRule.findMany({
       where: { diagnosisRegistryId },
       orderBy: [{ status: 'asc' }, { category: 'asc' }, { stableKey: 'asc' }],
+      include: REVISION_INCLUDE,
     });
 
     return {
@@ -108,12 +145,19 @@ export class TeachingRulesAdminService {
   async createRule(
     diagnosisRegistryId: string,
     payload: TeachingRuleWritePayload,
+    createdByUserId?: string,
   ) {
     await this.requireDiagnosis(diagnosisRegistryId);
     const data = this.toCreateInput(diagnosisRegistryId, payload);
 
     try {
-      const rule = await this.prisma.diagnosisTeachingRule.create({ data });
+      const rule = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.diagnosisTeachingRule.create({ data });
+        return this.createRevisionedProjection(tx, created, {
+          captureReason: 'INITIAL_CREATE',
+          createdByUserId,
+        });
+      });
       return this.toDto(rule);
     } catch (error) {
       if (
@@ -128,20 +172,34 @@ export class TeachingRulesAdminService {
     }
   }
 
-  async updateRule(ruleId: string, payload: TeachingRuleWritePayload) {
-    await this.requireRule(ruleId);
+  async updateRule(
+    ruleId: string,
+    payload: TeachingRuleWritePayload,
+    createdByUserId?: string,
+  ) {
+    const currentRule = await this.requireRule(ruleId);
     const data = this.toUpdateInput(payload);
     if (!Object.keys(data).length) {
       throw new BadRequestException(
         'No supported teaching rule fields provided',
       );
     }
+    const hasMaterialChange = this.hasMaterialChange(payload);
 
     try {
-      const rule = await this.prisma.diagnosisTeachingRule.update({
-        where: { id: ruleId },
-        data,
-      });
+      const rule = hasMaterialChange
+        ? await this.updateMaterialRevision(
+            ruleId,
+            currentRule,
+            data,
+            payload,
+            createdByUserId,
+          )
+        : await this.prisma.diagnosisTeachingRule.update({
+            where: { id: ruleId },
+            data,
+            include: REVISION_INCLUDE,
+          });
       return this.toDto(rule);
     } catch (error) {
       if (
@@ -170,8 +228,39 @@ export class TeachingRulesAdminService {
             action as keyof typeof REVIEW_ACTION_TO_STATUS
           ],
       },
+      include: REVISION_INCLUDE,
     });
     return this.toDto(rule);
+  }
+
+  async captureLegacyCurrentRevision(ruleId: string, createdByUserId?: string) {
+    const rule = await this.requireRule(ruleId);
+    if (rule.currentRevisionId) {
+      return this.toDto(rule);
+    }
+
+    const captured = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.diagnosisTeachingRule.findUnique({
+        where: { id: ruleId },
+      });
+      if (!locked) {
+        throw new NotFoundException('Teaching rule not found');
+      }
+      if (locked.currentRevisionId) {
+        return tx.diagnosisTeachingRule.findUniqueOrThrow({
+          where: { id: ruleId },
+          include: REVISION_INCLUDE,
+        });
+      }
+
+      return this.createRevisionedProjection(tx, locked, {
+        revisionNumber: this.initialLegacyRevisionNumber(locked.version),
+        captureReason: 'LEGACY_CURRENT_STATE_CAPTURE',
+        createdByUserId,
+      });
+    });
+
+    return this.toDto(captured);
   }
 
   async generateCandidateRules(diagnosisRegistryId: string) {
@@ -247,16 +336,21 @@ export class TeachingRulesAdminService {
         continue;
       }
 
-      const rule = await this.prisma.diagnosisTeachingRule.create({
-        data: {
-          diagnosisRegistry: { connect: { id: diagnosisRegistryId } },
-          ...candidate,
-        },
+      const revisioned = await this.prisma.$transaction(async (tx) => {
+        const rule = await tx.diagnosisTeachingRule.create({
+          data: {
+            diagnosisRegistry: { connect: { id: diagnosisRegistryId } },
+            ...candidate,
+          },
+        });
+        return this.createRevisionedProjection(tx, rule, {
+          captureReason: 'AI_GENERATED_CANDIDATE',
+        });
       });
-      created.push(rule);
+      created.push(revisioned);
       await this.reasoningDraftValidationService?.runAfterGeneration({
         artifactType: 'TEACHING_RULE',
-        artifactId: rule.id,
+        artifactId: revisioned.id,
       });
     }
 
@@ -352,6 +446,7 @@ export class TeachingRulesAdminService {
   private async requireRule(ruleId: string) {
     const rule = await this.prisma.diagnosisTeachingRule.findUnique({
       where: { id: ruleId },
+      include: REVISION_INCLUDE,
     });
     if (!rule) {
       throw new NotFoundException('Teaching rule not found');
@@ -380,6 +475,7 @@ export class TeachingRulesAdminService {
       requiredDifferentials: this.jsonArray(payload.requiredDifferentials),
       expectedEvidence: this.jsonObject(payload.expectedEvidence),
       difficultyHints: this.jsonObject(payload.difficultyHints),
+      sourceConcepts: this.jsonArray(payload.sourceConcepts),
       avoidTooEarly: this.optionalBoolean(payload.avoidTooEarly, false),
       appliesToEducation: this.optionalBoolean(
         payload.appliesToEducation,
@@ -433,6 +529,8 @@ export class TeachingRulesAdminService {
       data.expectedEvidence = this.jsonObject(payload.expectedEvidence);
     if (payload.difficultyHints !== undefined)
       data.difficultyHints = this.jsonObject(payload.difficultyHints);
+    if (payload.sourceConcepts !== undefined)
+      data.sourceConcepts = this.jsonArray(payload.sourceConcepts);
     if (payload.avoidTooEarly !== undefined)
       data.avoidTooEarly = this.optionalBoolean(payload.avoidTooEarly, false);
     if (payload.appliesToEducation !== undefined)
@@ -452,6 +550,191 @@ export class TeachingRulesAdminService {
     if (payload.source !== undefined)
       data.source = this.enumValue(payload.source, VALID_SOURCES, 'source');
     return data;
+  }
+
+  private async updateMaterialRevision(
+    ruleId: string,
+    currentRule: TeachingRuleWithRevision,
+    data: Prisma.DiagnosisTeachingRuleUpdateInput,
+    payload: TeachingRuleWritePayload,
+    createdByUserId?: string,
+  ) {
+    this.assertExpectedRevisionState(currentRule, payload);
+    const nextRevisionNumber = currentRule.version + 1;
+
+    return this.prisma.$transaction(async (tx) => {
+      const materialProjection = await tx.diagnosisTeachingRule.update({
+        where: { id: ruleId },
+        data: {
+          ...data,
+          version: nextRevisionNumber,
+        },
+      });
+
+      return this.createRevisionedProjection(tx, materialProjection, {
+        revisionNumber: nextRevisionNumber,
+        baseRevisionId: currentRule.currentRevisionId,
+        captureReason: 'MATERIAL_CHANGE',
+        createdByUserId,
+      });
+    });
+  }
+
+  private async createRevisionedProjection(
+    tx: Prisma.TransactionClient,
+    rule: DiagnosisTeachingRule,
+    input: {
+      revisionNumber?: number;
+      baseRevisionId?: string | null;
+      captureReason: string;
+      createdByUserId?: string | null;
+    },
+  ): Promise<TeachingRuleWithRevision> {
+    const revisionNumber = input.revisionNumber ?? rule.version;
+    const revision = await tx.diagnosisTeachingRuleRevision.upsert({
+      where: {
+        teachingRuleId_revisionNumber: {
+          teachingRuleId: rule.id,
+          revisionNumber,
+        },
+      },
+      create: {
+        teachingRuleId: rule.id,
+        revisionNumber,
+        baseRevisionId: input.baseRevisionId ?? null,
+        ...this.toRevisionMaterialCreateInput(rule),
+        materialHash: buildDiagnosisTeachingRuleMaterialHash(
+          this.toMaterial(rule),
+        ),
+        provenance: this.toRevisionProvenance(rule),
+        captureReason: input.captureReason,
+        createdByUserId: input.createdByUserId ?? null,
+      },
+      update: {},
+    });
+
+    return tx.diagnosisTeachingRule.update({
+      where: { id: rule.id },
+      data: {
+        currentRevisionId: revision.id,
+        version: revision.revisionNumber,
+      },
+      include: REVISION_INCLUDE,
+    });
+  }
+
+  private assertExpectedRevisionState(
+    currentRule: TeachingRuleWithRevision,
+    payload: TeachingRuleWritePayload,
+  ) {
+    if (!currentRule.currentRevisionId) {
+      throw new ConflictException({
+        code: 'LEGACY_TEACHING_RULE_REQUIRES_REVISION_CAPTURE',
+        message:
+          'Capture the current legacy Teaching Rule material as a revision before editing governed content.',
+      });
+    }
+
+    const expectedVersion = this.optionalInteger(payload.expectedVersion);
+    if (expectedVersion !== currentRule.version) {
+      throw new ConflictException({
+        code: 'STALE_TEACHING_RULE_VERSION',
+        message: `Stale Teaching Rule update: expected version ${expectedVersion ?? 'missing'}, current version ${currentRule.version}`,
+      });
+    }
+
+    const expectedRevisionId =
+      this.optionalString(payload.expectedCurrentRevisionId) ??
+      this.optionalString(payload.currentRevisionId);
+    if (expectedRevisionId !== currentRule.currentRevisionId) {
+      throw new ConflictException({
+        code: 'STALE_TEACHING_RULE_REVISION',
+        message:
+          'Teaching Rule revision changed since this view was loaded. Refresh before continuing.',
+      });
+    }
+  }
+
+  private hasMaterialChange(payload: TeachingRuleWritePayload): boolean {
+    return Object.keys(payload).some((key) =>
+      MATERIAL_FIELDS.has(key as keyof TeachingRuleWritePayload),
+    );
+  }
+
+  private toRevisionMaterialCreateInput(
+    rule: DiagnosisTeachingRule,
+  ): Pick<
+    Prisma.DiagnosisTeachingRuleRevisionCreateInput,
+    | 'title'
+    | 'category'
+    | 'importance'
+    | 'rationale'
+    | 'acceptableManifestations'
+    | 'requiredDifferentials'
+    | 'expectedEvidence'
+    | 'difficultyHints'
+    | 'sourceConcepts'
+    | 'avoidTooEarly'
+    | 'appliesToEducation'
+    | 'appliesToCaseGeneration'
+    | 'appliesToGraph'
+    | 'source'
+  > {
+    return {
+      title: rule.title,
+      category: rule.category,
+      importance: rule.importance,
+      rationale: rule.rationale,
+      acceptableManifestations: this.toNullableJsonInput(
+        rule.acceptableManifestations,
+      ),
+      requiredDifferentials: this.toNullableJsonInput(
+        rule.requiredDifferentials,
+      ),
+      expectedEvidence: this.toNullableJsonInput(rule.expectedEvidence),
+      difficultyHints: this.toNullableJsonInput(rule.difficultyHints),
+      sourceConcepts: this.toNullableJsonInput(rule.sourceConcepts),
+      avoidTooEarly: rule.avoidTooEarly,
+      appliesToEducation: rule.appliesToEducation,
+      appliesToCaseGeneration: rule.appliesToCaseGeneration,
+      appliesToGraph: rule.appliesToGraph,
+      source: rule.source,
+    };
+  }
+
+  private toMaterial(rule: DiagnosisTeachingRule): DiagnosisTeachingRuleMaterial {
+    return {
+      title: rule.title,
+      category: rule.category,
+      importance: rule.importance,
+      rationale: rule.rationale,
+      acceptableManifestations: rule.acceptableManifestations,
+      requiredDifferentials: rule.requiredDifferentials,
+      expectedEvidence: rule.expectedEvidence,
+      difficultyHints: rule.difficultyHints,
+      sourceConcepts: rule.sourceConcepts,
+      avoidTooEarly: rule.avoidTooEarly,
+      appliesToEducation: rule.appliesToEducation,
+      appliesToCaseGeneration: rule.appliesToCaseGeneration,
+      appliesToGraph: rule.appliesToGraph,
+      source: rule.source,
+    };
+  }
+
+  private toRevisionProvenance(
+    rule: DiagnosisTeachingRule,
+  ): Prisma.InputJsonObject {
+    return {
+      source: rule.source,
+      generationMetadata:
+        this.asObject(rule.difficultyHints)?.generationMetadata ??
+        this.asObject(rule.difficultyHints)?.generatedBecause ??
+        null,
+    };
+  }
+
+  private initialLegacyRevisionNumber(version: number): number {
+    return Number.isInteger(version) && version > 0 ? version : 1;
   }
 
   private async getApprovedBriefContext(diagnosisRegistryId: string) {
@@ -534,10 +817,25 @@ export class TeachingRulesAdminService {
     ].join(':');
   }
 
-  private toDto(rule: DiagnosisTeachingRule) {
+  private toDto(rule: TeachingRuleWithRevision) {
+    const currentRevision = rule.currentRevision ?? null;
+    const revisionHistory = rule.revisions ?? [];
     return {
       id: rule.id,
       diagnosisRegistryId: rule.diagnosisRegistryId,
+      currentRevisionId: rule.currentRevisionId ?? null,
+      currentRevisionNumber: currentRevision?.revisionNumber ?? null,
+      materialHash: currentRevision?.materialHash ?? null,
+      legacyUnrevisioned: !rule.currentRevisionId,
+      revisionHistory: revisionHistory.map((revision) => ({
+        id: revision.id,
+        revisionNumber: revision.revisionNumber,
+        baseRevisionId: revision.baseRevisionId,
+        materialHash: revision.materialHash,
+        captureReason: revision.captureReason,
+        createdByUserId: revision.createdByUserId,
+        createdAt: revision.createdAt.toISOString(),
+      })),
       stableKey: rule.stableKey,
       title: rule.title,
       category: rule.category,
@@ -547,6 +845,7 @@ export class TeachingRulesAdminService {
       requiredDifferentials: rule.requiredDifferentials,
       expectedEvidence: rule.expectedEvidence,
       difficultyHints: rule.difficultyHints,
+      sourceConcepts: rule.sourceConcepts,
       generationMetadata:
         this.asObject(rule.difficultyHints)?.generatedBecause ?? null,
       reasoningQualityWarnings: this.stringArray(
@@ -640,5 +939,19 @@ export class TeachingRulesAdminService {
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 80);
+  }
+
+  private optionalInteger(value: unknown): number | null {
+    if (value === undefined || value === null) return null;
+    if (!Number.isInteger(value)) {
+      throw new BadRequestException('Expected integer');
+    }
+    return value as number;
+  }
+
+  private toNullableJsonInput(
+    value: Prisma.JsonValue | null,
+  ): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue {
+    return value === null ? Prisma.JsonNull : (value as Prisma.InputJsonValue);
   }
 }

@@ -460,6 +460,10 @@ describe('buildEditorialWorkflowViewModel', () => {
             {
               id: 'rule-1',
               diagnosisRegistryId: 'dx-1',
+              currentRevisionId: 'rule-revision-1',
+              currentRevisionNumber: 1,
+              materialHash: 'rule-material-hash',
+              legacyUnrevisioned: false,
               stableKey: 'rule-1',
               title: 'Thunderclap headache discriminator',
               category: 'differential_concept',
@@ -2059,6 +2063,10 @@ function teachingRule(
   return {
     id: 'rule-review-1',
     diagnosisRegistryId: 'dx-1',
+    currentRevisionId: 'rule-review-revision-1',
+    currentRevisionNumber: 1,
+    materialHash: 'rule-review-material-hash',
+    legacyUnrevisioned: false,
     stableKey: 'rule-review-1',
     title: 'Review the key discriminator',
     category: 'differential_concept',

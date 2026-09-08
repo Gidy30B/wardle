@@ -1261,6 +1261,15 @@ export function updateDiagnosisTeachingRule(
   );
 }
 
+export function captureCurrentDiagnosisTeachingRuleRevision(
+  client: ApiClient,
+  ruleId: string,
+) {
+  return client.post<DiagnosisTeachingRule>(
+    `/admin/teaching-rules/${ruleId}/revisions/capture-current`,
+  );
+}
+
 export function reviewDiagnosisTeachingRule(
   client: ApiClient,
   ruleId: string,

@@ -662,6 +662,7 @@ model ReasoningDraftValidationRun {
 model DiagnosisTeachingRule {
   id                       String                          @id @default(uuid())
   diagnosisRegistryId      String
+  currentRevisionId        String?                         @unique
   stableKey                String
   title                    String
   category                 String
@@ -671,6 +672,7 @@ model DiagnosisTeachingRule {
   requiredDifferentials    Json?
   expectedEvidence         Json?
   difficultyHints          Json?
+  sourceConcepts           Json?
   avoidTooEarly            Boolean                         @default(false)
   appliesToEducation       Boolean                         @default(true)
   appliesToCaseGeneration  Boolean                         @default(true)
@@ -681,6 +683,8 @@ model DiagnosisTeachingRule {
   createdAt                DateTime                        @default(now())
   updatedAt                DateTime                        @updatedAt
   diagnosisRegistry        DiagnosisRegistry               @relation(fields: [diagnosisRegistryId], references: [id], onDelete: Cascade)
+  currentRevision          DiagnosisTeachingRuleRevision?  @relation("DiagnosisTeachingRuleCurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
+  revisions                DiagnosisTeachingRuleRevision[] @relation("DiagnosisTeachingRuleRevisions")
   teachingRelationships    DiagnosisTeachingRelationship[] @relation("DiagnosisTeachingRelationshipTeachingRule")
   evidenceRelationships    DiagnosisEvidenceRelationship[] @relation("DiagnosisEvidenceRelationshipTeachingRule")
 
@@ -688,6 +692,44 @@ model DiagnosisTeachingRule {
   @@index([diagnosisRegistryId])
   @@index([status])
   @@index([category])
+}
+
+model DiagnosisTeachingRuleRevision {
+  id                       String                          @id @default(uuid())
+  teachingRuleId           String
+  revisionNumber           Int
+  baseRevisionId           String?
+  title                    String
+  category                 String
+  importance               String
+  rationale                String?
+  acceptableManifestations Json?
+  requiredDifferentials    Json?
+  expectedEvidence         Json?
+  difficultyHints          Json?
+  sourceConcepts           Json?
+  avoidTooEarly            Boolean                         @default(false)
+  appliesToEducation       Boolean                         @default(true)
+  appliesToCaseGeneration  Boolean                         @default(true)
+  appliesToGraph           Boolean                         @default(false)
+  source                   String
+  materialHash             String
+  provenance               Json?
+  captureReason            String                          @default("MATERIAL_CHANGE")
+  createdByUserId          String?
+  createdAt                DateTime                        @default(now())
+  teachingRule             DiagnosisTeachingRule           @relation("DiagnosisTeachingRuleRevisions", fields: [teachingRuleId], references: [id], onDelete: Cascade)
+  baseRevision             DiagnosisTeachingRuleRevision?  @relation("DiagnosisTeachingRuleRevisionLineage", fields: [baseRevisionId], references: [id], onDelete: SetNull)
+  derivedRevisions         DiagnosisTeachingRuleRevision[] @relation("DiagnosisTeachingRuleRevisionLineage")
+  currentForRule           DiagnosisTeachingRule?          @relation("DiagnosisTeachingRuleCurrentRevision")
+  createdBy                User?                           @relation("DiagnosisTeachingRuleRevisionCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([teachingRuleId, revisionNumber])
+  @@index([teachingRuleId])
+  @@index([baseRevisionId])
+  @@index([materialHash])
+  @@index([createdByUserId])
+  @@index([createdAt])
 }
 
 model DiagnosisEditorialBrief {
@@ -2218,6 +2260,7 @@ model User {
   reviewedEditorialBriefCandidates                DiagnosisEditorialBriefCandidateReviewDecisionRecord[]          @relation("DiagnosisEditorialBriefCandidateReviewDecisionReviewer")
   appliedEditorialBriefCandidateCommands          DiagnosisEditorialBriefCandidateApplicationCommand[]            @relation("DiagnosisEditorialBriefCandidateApplicationActor")
   reviewedEditorialBriefCandidateMimicResolutions DiagnosisEditorialBriefCandidateMimicResolutionDecisionRecord[] @relation("EditorialBriefCandidateMimicResolutionReviewer")
+  createdDiagnosisTeachingRuleRevisions           DiagnosisTeachingRuleRevision[]                                 @relation("DiagnosisTeachingRuleRevisionCreatedByUser")
   diagnosisEducationRevisionApprovals             DiagnosisEducationRevisionApprovalDecision[]                    @relation("DiagnosisEducationRevisionApprovalActor")
   diagnosisEducationPublicationDecisions          DiagnosisEducationPublicationDecision[]                         @relation("DiagnosisEducationPublicationActor")
   withdrawnDiagnosisEducationPublications         DiagnosisEducationPublicationDecision[]                         @relation("DiagnosisEducationPublicationWithdrawnByUser")

@@ -5,12 +5,45 @@ import { TeachingRulesAdminService } from './teaching-rules-admin.service';
 
 const diagnosisRegistryId = '11111111-1111-4111-8111-111111111111';
 const ruleId = '22222222-2222-4222-8222-222222222222';
+const revisionId = '33333333-3333-4333-8333-333333333333';
 
 describe('TeachingRulesAdminService', () => {
+  function buildRevision(overrides: Record<string, unknown> = {}) {
+    return {
+      id: revisionId,
+      teachingRuleId: ruleId,
+      revisionNumber: 1,
+      baseRevisionId: null,
+      title: 'Potassium before insulin',
+      category: 'management_concept',
+      importance: 'critical',
+      rationale: 'Insulin can worsen hypokalemia.',
+      acceptableManifestations: ['check potassium before insulin'],
+      requiredDifferentials: [],
+      expectedEvidence: {},
+      difficultyHints: {},
+      sourceConcepts: [],
+      avoidTooEarly: false,
+      appliesToEducation: true,
+      appliesToCaseGeneration: true,
+      appliesToGraph: false,
+      source: 'EDITOR_CREATED',
+      materialHash:
+        '1111111111111111111111111111111111111111111111111111111111111111',
+      provenance: {},
+      captureReason: 'INITIAL_CREATE',
+      createdByUserId: null,
+      createdAt: new Date('2026-06-01T00:00:00.000Z'),
+      ...overrides,
+    };
+  }
+
   function buildRule(overrides: Record<string, unknown> = {}) {
+    const currentRevision = buildRevision();
     return {
       id: ruleId,
       diagnosisRegistryId,
+      currentRevisionId: revisionId,
       stableKey: 'potassium_before_insulin',
       title: 'Potassium before insulin',
       category: 'management_concept',
@@ -20,6 +53,7 @@ describe('TeachingRulesAdminService', () => {
       requiredDifferentials: [],
       expectedEvidence: {},
       difficultyHints: {},
+      sourceConcepts: [],
       avoidTooEarly: false,
       appliesToEducation: true,
       appliesToCaseGeneration: true,
@@ -29,6 +63,8 @@ describe('TeachingRulesAdminService', () => {
       version: 1,
       createdAt: new Date('2026-06-01T00:00:00.000Z'),
       updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      currentRevision,
+      revisions: [currentRevision],
       ...overrides,
     };
   }
@@ -36,6 +72,7 @@ describe('TeachingRulesAdminService', () => {
   function buildService(
     generation: GeneratedTeachingRuleCandidates = generatedRules(),
   ) {
+    let lastRule = buildRule();
     const prisma = {
       diagnosisRegistry: {
         findUnique: jest.fn().mockResolvedValue({
@@ -56,9 +93,36 @@ describe('TeachingRulesAdminService', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest
           .fn()
-          .mockImplementation(({ data }) => Promise.resolve(buildRule(data))),
-        update: jest.fn().mockResolvedValue(buildRule({ status: 'APPROVED' })),
+          .mockImplementation(({ data }) => {
+            lastRule = buildRule({
+              ...data,
+              diagnosisRegistryId,
+              currentRevisionId: null,
+              currentRevision: null,
+              revisions: [],
+            });
+            return Promise.resolve(lastRule);
+          }),
+        update: jest.fn().mockImplementation(({ data }) => {
+          lastRule = buildRule({
+            ...lastRule,
+            ...data,
+            currentRevision: data?.currentRevisionId
+              ? buildRevision({ id: data.currentRevisionId })
+              : lastRule.currentRevision,
+          });
+          return Promise.resolve(lastRule);
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(buildRule()),
       },
+      diagnosisTeachingRuleRevision: {
+        upsert: jest
+          .fn()
+          .mockImplementation(({ create }) =>
+            Promise.resolve(buildRevision(create)),
+          ),
+      },
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
     const curriculumProvider = {
       getRules: jest.fn().mockResolvedValue({
@@ -150,14 +214,34 @@ describe('TeachingRulesAdminService', () => {
         }),
       }),
     );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          revisionNumber: 1,
+          title: 'DKA vs HHS',
+          captureReason: 'INITIAL_CREATE',
+        }),
+        update: {},
+      }),
+    );
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          currentRevisionId: revisionId,
+          version: 1,
+        }),
+      }),
+    );
   });
 
-  it('updates a rule', async () => {
+  it('material edit creates a new current revision without changing revision 1', async () => {
     const { prisma, service } = buildService();
 
     await service.updateRule(ruleId, {
       title: 'Potassium safety before insulin',
       importance: 'high',
+      expectedVersion: 1,
+      expectedCurrentRevisionId: revisionId,
     });
 
     expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
@@ -169,6 +253,91 @@ describe('TeachingRulesAdminService', () => {
         }),
       }),
     );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          revisionNumber: 2,
+          baseRevisionId: revisionId,
+          title: 'Potassium safety before insulin',
+          importance: 'high',
+          captureReason: 'MATERIAL_CHANGE',
+        }),
+        update: {},
+      }),
+    );
+    expect(prisma.diagnosisTeachingRuleRevision.update).toBeUndefined();
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          currentRevisionId: revisionId,
+          version: 2,
+        }),
+      }),
+    );
+  });
+
+  it('rejects stale material edits by expected version', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.updateRule(ruleId, {
+        title: 'Potassium safety before insulin',
+        expectedVersion: 0,
+        expectedCurrentRevisionId: revisionId,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale material edits by current revision id', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.updateRule(ruleId, {
+        title: 'Potassium safety before insulin',
+        expectedVersion: 1,
+        expectedCurrentRevisionId: '44444444-4444-4444-8444-444444444444',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
+  });
+
+  it('blocks material edit of legacy unrevisioned rules until capture', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisTeachingRule.findUnique.mockResolvedValueOnce(
+      buildRule({
+        currentRevisionId: null,
+        currentRevision: null,
+        revisions: [],
+      }),
+    );
+
+    await expect(
+      service.updateRule(ruleId, {
+        title: 'Potassium safety before insulin',
+        expectedVersion: 1,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does not create a revision for non-material status update', async () => {
+    const { prisma, service } = buildService();
+
+    await service.updateRule(ruleId, {
+      status: 'NEEDS_REVIEW',
+    });
+
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: 'NEEDS_REVIEW' },
+        include: expect.any(Object),
+      }),
+    );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -183,6 +352,7 @@ describe('TeachingRulesAdminService', () => {
     expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith({
       where: { id: ruleId },
       data: { status },
+      include: expect.any(Object),
     });
   });
 
@@ -225,6 +395,14 @@ describe('TeachingRulesAdminService', () => {
         data: expect.objectContaining({
           status: 'CANDIDATE',
           source: 'GENERATED',
+        }),
+      }),
+    );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          captureReason: 'AI_GENERATED_CANDIDATE',
+          revisionNumber: 1,
         }),
       }),
     );
@@ -320,7 +498,13 @@ describe('TeachingRulesAdminService', () => {
 
     expect(result.generatedCount).toBe(1);
     expect(result.duplicatesSkipped).toBe(1);
-    expect(prisma.diagnosisTeachingRule.update).not.toHaveBeenCalled();
+    expect(prisma.diagnosisTeachingRule.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          title: expect.any(String),
+        }),
+      }),
+    );
   });
 
   it('provider failure creates no fake generic rules', async () => {
@@ -351,6 +535,55 @@ describe('TeachingRulesAdminService', () => {
     expect(
       seedService.seedLegacyTeachingRulesForDiagnosis,
     ).toHaveBeenCalledWith(diagnosisRegistryId);
+  });
+
+  it('captures a legacy current-state revision without approval', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisTeachingRule.findUnique.mockResolvedValueOnce(
+      buildRule({
+        currentRevisionId: null,
+        currentRevision: null,
+        revisions: [],
+        status: 'CANDIDATE',
+      }),
+    ).mockResolvedValueOnce(
+      buildRule({
+        currentRevisionId: null,
+        currentRevision: null,
+        revisions: [],
+        status: 'CANDIDATE',
+      }),
+    );
+
+    const result = await service.captureLegacyCurrentRevision(ruleId, 'user-1');
+
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          revisionNumber: 1,
+          captureReason: 'LEGACY_CURRENT_STATE_CAPTURE',
+          createdByUserId: 'user-1',
+        }),
+        update: {},
+      }),
+    );
+    expect(result.status).toBe('NEEDS_REVIEW');
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.not.objectContaining({
+          status: 'APPROVED',
+        }),
+      }),
+    );
+  });
+
+  it('legacy capture is idempotent when a current revision already exists', async () => {
+    const { prisma, service } = buildService();
+
+    await service.captureLegacyCurrentRevision(ruleId, 'user-1');
+
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
+    expect(prisma.diagnosisTeachingRule.update).not.toHaveBeenCalled();
   });
 });
 
