@@ -256,6 +256,75 @@ describe('importDiagnosisRegistryCsv', () => {
     );
   });
 
+  it('imports British SAH spelling as an accepted alias of the canonical identity', async () => {
+    const fixture = createCsvImporterFixture();
+    fixture.prisma.diagnosisRegistry.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        id: 'registry-sah',
+        displayLabel: 'Subarachnoid Hemorrhage',
+        canonicalNormalized: 'subarachnoid hemorrhage',
+      });
+    fixture.prisma.diagnosisRegistry.create.mockResolvedValue({
+      id: 'registry-sah',
+    });
+    fixture.prisma.diagnosisAlias.findFirst.mockResolvedValue(null);
+    const csv = [
+      CSV_HEADER,
+      csvRow([
+        'Subarachnoid Hemorrhage',
+        'Subarachnoid Hemorrhage',
+        'Neurology',
+        'Vascular Neurology',
+        'Nervous System',
+        'Brain',
+        'Vascular',
+        'SAH;Aneurysmal hemorrhage;Subarachnoid Haemorrhage',
+        'ADVANCED',
+        'UNCOMMON',
+        'EMERGENCY',
+        'ADULT',
+        'EMERGENT',
+        'true',
+        'true',
+        '80',
+        'false',
+        'false',
+        'High acuity neurologic diagnosis',
+      ]),
+    ].join('\n');
+
+    const summary = await importDiagnosisRegistryCsv(
+      fixture.prisma as never,
+      csv,
+      { mode: 'apply' },
+    );
+
+    expect(summary.created).toBe(1);
+    expect(summary.aliasesCreated).toBe(3);
+    expect(fixture.prisma.diagnosisRegistry.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          canonicalName: 'Subarachnoid Hemorrhage',
+          canonicalNormalized: 'subarachnoid hemorrhage',
+          displayLabel: 'Subarachnoid Hemorrhage',
+        }),
+      }),
+    );
+    expect(fixture.prisma.diagnosisAlias.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          diagnosisRegistryId: 'registry-sah',
+          term: 'Subarachnoid Haemorrhage',
+          normalizedTerm: 'subarachnoid haemorrhage',
+          kind: DiagnosisAliasKind.ACCEPTED,
+          acceptedForMatch: true,
+          active: true,
+        }),
+      }),
+    );
+  });
+
   it('rejects duplicate canonical names in the same CSV', async () => {
     const fixture = createCsvImporterFixture();
     const csv = [

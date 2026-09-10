@@ -265,6 +265,61 @@ describe('DiagnosisRegistryCandidateService', () => {
     );
   });
 
+  it('records British SAH spelling as an existing alias collision', async () => {
+    const { prisma, service } = createFixture();
+    prisma.caseDifferentialMapping.findUnique.mockResolvedValue({
+      ...unresolvedCaseMapping(),
+      rawText: 'Subarachnoid Haemorrhage',
+      normalizedText: 'subarachnoid haemorrhage',
+    });
+    prisma.diagnosisAlias.findMany.mockResolvedValue([
+      {
+        id: 'alias-sah-british',
+        term: 'Subarachnoid Haemorrhage',
+        kind: 'ACCEPTED',
+        diagnosis: {
+          id: 'registry-sah',
+          canonicalName: 'Subarachnoid Hemorrhage',
+          canonicalNormalized: 'subarachnoid hemorrhage',
+          displayLabel: 'Subarachnoid Hemorrhage',
+          status: 'ACTIVE',
+          active: true,
+          isPlayable: true,
+          isGeneratable: true,
+          specialty: 'Neurology',
+          bodySystem: 'Nervous System',
+          category: 'Vascular',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          createdRegistryCandidates: [],
+          aliases: [{ id: 'alias-sah-british' }],
+        },
+      },
+    ]);
+
+    await service.createFromDifferentialMapping({ mappingId: 'map-1' });
+
+    expect(prisma.diagnosisRegistryCandidate.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          proposedCanonicalName: 'Subarachnoid Haemorrhage',
+          proposedCanonicalNormalized: 'subarachnoid haemorrhage',
+          duplicateSuggestions: expect.objectContaining({
+            registryAliasMatches: [
+              expect.objectContaining({
+                aliasId: 'alias-sah-british',
+                aliasTerm: 'Subarachnoid Haemorrhage',
+                registry: expect.objectContaining({
+                  id: 'registry-sah',
+                  canonicalName: 'Subarachnoid Hemorrhage',
+                }),
+              }),
+            ],
+          }),
+        }),
+      }),
+    );
+  });
+
   it('returns exact editorial queue counts', async () => {
     const { prisma, service } = createFixture();
     prisma.diagnosisRegistryCandidate.count
@@ -465,6 +520,48 @@ describe('DiagnosisRegistryCandidateService', () => {
         canonicalName: 'Rare Mimic Syndrome',
         displayLabel: 'Rare Mimic Syndrome',
         status: 'ACTIVE',
+      },
+    ]);
+
+    await expect(
+      service.createRegistryFromCandidate('candidate-1', 'senior-1'),
+    ).rejects.toThrow(ConflictException);
+    expect(prisma.diagnosisRegistry.create).not.toHaveBeenCalled();
+  });
+
+  it('blocks registry creation when British SAH spelling is an existing alias', async () => {
+    const { prisma, service } = createFixture();
+    prisma.diagnosisRegistryCandidate.findUnique.mockResolvedValue({
+      id: 'candidate-1',
+      proposedCanonicalName: 'Subarachnoid Haemorrhage',
+      proposedDisplayLabel: 'Subarachnoid Haemorrhage',
+      proposedAliases: [],
+      sourceMappingId: null,
+      sourceRawText: 'Subarachnoid Haemorrhage',
+      status: DiagnosisRegistryCandidateStatus.CANDIDATE,
+      createdRegistryId: null,
+    });
+    prisma.diagnosisAlias.findMany.mockResolvedValue([
+      {
+        id: 'alias-sah-british',
+        term: 'Subarachnoid Haemorrhage',
+        kind: 'ACCEPTED',
+        diagnosis: {
+          id: 'registry-sah',
+          canonicalName: 'Subarachnoid Hemorrhage',
+          canonicalNormalized: 'subarachnoid hemorrhage',
+          displayLabel: 'Subarachnoid Hemorrhage',
+          status: 'ACTIVE',
+          active: true,
+          isPlayable: true,
+          isGeneratable: true,
+          specialty: 'Neurology',
+          bodySystem: 'Nervous System',
+          category: 'Vascular',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          createdRegistryCandidates: [],
+          aliases: [{ id: 'alias-sah-british' }],
+        },
       },
     ]);
 

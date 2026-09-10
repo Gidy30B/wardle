@@ -73,6 +73,33 @@ describe('DifferentialRegistryResolutionService', () => {
     });
   });
 
+  it('resolves British SAH spelling through the canonical registry alias', async () => {
+    const { service } = buildService([
+      {
+        id: 'registry-sah',
+        displayLabel: 'Subarachnoid Hemorrhage',
+        canonicalName: 'Subarachnoid Hemorrhage',
+        canonicalNormalized: 'subarachnoid hemorrhage',
+        aliases: [
+          {
+            normalizedTerm: 'subarachnoid haemorrhage',
+            kind: DiagnosisAliasKind.ACCEPTED,
+            acceptedForMatch: true,
+          },
+        ],
+      },
+    ]);
+
+    await expect(
+      service.resolve({ rawText: 'Subarachnoid Haemorrhage' }),
+    ).resolves.toMatchObject({
+      status: 'resolved',
+      resolvedRegistryId: 'registry-sah',
+      resolvedDisplayLabel: 'Subarachnoid Hemorrhage',
+      matchType: 'alias',
+    });
+  });
+
   it('resolves a parenthetical variant', async () => {
     const { service } = buildService([
       {
