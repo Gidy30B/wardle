@@ -41,6 +41,7 @@ type Props = {
   onReviewRule: (
     ruleId: string,
     action: DiagnosisTeachingRuleReviewAction,
+    note?: string,
   ) => void;
   canReviewRules?: boolean;
   reviewDisabledReason?: string;
@@ -82,8 +83,6 @@ const importances: DiagnosisTeachingRuleImportance[] = [
 const statuses: DiagnosisTeachingRuleStatus[] = [
   'CANDIDATE',
   'NEEDS_REVIEW',
-  'APPROVED',
-  'ACTIVE',
   'DEPRECATED',
   'REJECTED',
 ];
@@ -139,6 +138,11 @@ export default function TeachingRulesCard({
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [form, setForm] = useState<RuleFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
+  const [reviewDraft, setReviewDraft] = useState<{
+    rule: DiagnosisTeachingRule;
+    action: DiagnosisTeachingRuleReviewAction;
+    note: string;
+  } | null>(null);
 
   const visibleRules = useMemo(() => {
     const items = rules?.rules ?? [];
@@ -184,9 +188,16 @@ export default function TeachingRulesCard({
   }
 
   async function submitForm() {
-    const payload = toPayload(form);
+    const editingRule = editingRuleId
+      ? rules?.rules.find((rule) => rule.id === editingRuleId)
+      : null;
+    const payload = toPayload(form, editingRule);
     if (!payload) {
       setFormError('Title and stableKey are required.');
+      return;
+    }
+    if (editingRuleId && !editingRule?.currentRevisionId) {
+      setFormError('Current revision unavailable');
       return;
     }
 
@@ -197,6 +208,26 @@ export default function TeachingRulesCard({
     if (success) {
       closeForm();
     }
+  }
+
+  function requestReview(
+    rule: DiagnosisTeachingRule,
+    action: DiagnosisTeachingRuleReviewAction,
+  ) {
+    if (!hasCurrentRevision(rule)) {
+      return;
+    }
+    if (action === 'request_changes') {
+      setReviewDraft({ rule, action, note: '' });
+      return;
+    }
+    onReviewRule(rule.id, action);
+  }
+
+  function submitReviewDraft() {
+    if (!reviewDraft) return;
+    onReviewRule(reviewDraft.rule.id, reviewDraft.action, reviewDraft.note);
+    setReviewDraft(null);
   }
 
   return (
@@ -315,11 +346,21 @@ export default function TeachingRulesCard({
               reviewDisabledReason={reviewDisabledReason}
               validationRun={latestValidationRun(validationRuns, rule.id)}
               onEdit={() => beginEdit(rule)}
-              onReview={(action) => onReviewRule(rule.id, action)}
+              onReview={(action) => requestReview(rule, action)}
             />
           ))}
         </div>
       )}
+      {reviewDraft ? (
+        <ReviewNoteDialog
+          title={`Request changes to ${reviewDraft.rule.title}`}
+          note={reviewDraft.note}
+          disabled={disabledReviewPending(pendingAction)}
+          onChange={(note) => setReviewDraft({ ...reviewDraft, note })}
+          onCancel={() => setReviewDraft(null)}
+          onSubmit={submitReviewDraft}
+        />
+      ) : null}
     </section>
   );
 }
@@ -342,6 +383,8 @@ function RuleRow({
   onReview: (action: DiagnosisTeachingRuleReviewAction) => void;
 }) {
   const primary = primaryRuleAction(rule);
+  const revisionReady = hasCurrentRevision(rule);
+  const unavailableTitle = revisionReady ? undefined : 'Current revision unavailable';
   const entityTone =
     rule.status === 'ACTIVE' || rule.status === 'APPROVED'
       ? 'success'
@@ -375,8 +418,8 @@ function RuleRow({
           <ReviewButton
             label={primary.label}
             action={primary.action}
-            disabled={disabled || !canReview || primary.disabled}
-            title={!canReview ? reviewDisabledReason : undefined}
+            disabled={disabled || !canReview || primary.disabled || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
         ) : (
@@ -462,6 +505,13 @@ function RuleRow({
               value: rule.appliesToGraph ? 'Drives' : 'Off',
               tone: rule.appliesToGraph ? 'success' : 'neutral',
             },
+            {
+              label: 'Revision',
+              value: rule.currentRevisionNumber
+                ? `R${rule.currentRevisionNumber}`
+                : 'Legacy',
+              tone: rule.currentRevisionNumber ? 'info' : 'warning',
+            },
           ]}
         />
       </div>
@@ -484,36 +534,36 @@ function RuleRow({
           <ReviewButton
             label="Approve"
             action="approve"
-            disabled={disabled || !canReview || rule.status === 'APPROVED'}
-            title={!canReview ? reviewDisabledReason : undefined}
+            disabled={disabled || !canReview || rule.status === 'APPROVED' || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
           <ReviewButton
             label="Activate"
             action="activate"
-            disabled={disabled || !canReview || rule.status === 'ACTIVE'}
-            title={!canReview ? reviewDisabledReason : undefined}
+            disabled={disabled || !canReview || rule.status === 'ACTIVE' || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
           <ReviewButton
             label="Needs review"
             action="needs_review"
-            disabled={disabled || !canReview || rule.status === 'NEEDS_REVIEW'}
-            title={!canReview ? reviewDisabledReason : undefined}
+            disabled={disabled || !canReview || rule.status === 'NEEDS_REVIEW' || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
           <ReviewButton
             label="Reject"
             action="reject"
-            disabled={disabled || !canReview || rule.status === 'REJECTED'}
-            title={!canReview ? reviewDisabledReason : undefined}
+            disabled={disabled || !canReview || rule.status === 'REJECTED' || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
           <ReviewButton
-            label="Deprecate"
-            action="deprecate"
-            disabled={disabled || !canReview || rule.status === 'DEPRECATED'}
-            title={!canReview ? reviewDisabledReason : undefined}
+            label="Request changes"
+            action="request_changes"
+            disabled={disabled || !canReview || rule.status === 'NEEDS_REVIEW' || !revisionReady}
+            title={!canReview ? reviewDisabledReason : unavailableTitle}
             onReview={onReview}
           />
         </SecondaryActionDisclosure>
@@ -533,6 +583,20 @@ function RuleRow({
           />
           <GeneratedBecauseBlock metadata={rule.generationMetadata} />
           <ValidationTrustBlock validationRun={validationRun} />
+          <div className="rounded border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+            <div>Current revision: {rule.currentRevisionId ?? 'not captured'}</div>
+            <div>
+              Revision version:{' '}
+              {rule.currentRevisionNumber ? `R${rule.currentRevisionNumber}` : 'not captured'}
+            </div>
+            <div>Material hash: {rule.materialHash ?? 'not captured'}</div>
+            <div>
+              Review decision:{' '}
+              {rule.currentReviewDecision
+                ? `${rule.currentReviewDecision.decision} by ${rule.currentReviewDecision.actorUserId ?? 'unknown'}`
+                : 'pending'}
+            </div>
+          </div>
           <div className="md:col-span-2 text-xs leading-5 text-slate-500">
             Stable key: {rule.stableKey} - Updated:{' '}
             {new Date(rule.updatedAt).toLocaleDateString()}
@@ -711,6 +775,57 @@ function RuleForm({
         >
           {editing ? 'Save rule' : 'Create rule'}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewNoteDialog({
+  title,
+  note,
+  disabled,
+  onChange,
+  onCancel,
+  onSubmit,
+}: {
+  title: string;
+  note: string;
+  disabled: boolean;
+  onChange: (note: string) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 px-4">
+      <div className="w-full max-w-lg rounded-lg border border-[var(--color-navy-border)] bg-[var(--color-navy)] p-4 text-slate-100 shadow-2xl">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <label className="mt-3 block text-sm font-medium text-slate-300">
+          Review note
+          <textarea
+            value={note}
+            onChange={(event) => onChange(event.target.value)}
+            rows={4}
+            className="mt-1 w-full rounded-lg border border-[var(--color-navy-border)] bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-[var(--color-teal)]"
+          />
+        </label>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={disabled}
+            className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={disabled}
+            className="editorial-action editorial-action-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Submit
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -989,14 +1104,17 @@ function toForm(rule: DiagnosisTeachingRule): RuleFormState {
   };
 }
 
-function toPayload(form: RuleFormState): DiagnosisTeachingRuleWritePayload | null {
+function toPayload(
+  form: RuleFormState,
+  currentRule?: DiagnosisTeachingRule | null,
+): DiagnosisTeachingRuleWritePayload | null {
   const title = form.title.trim();
   const stableKey = form.stableKey.trim();
   if (!title || !stableKey) {
     return null;
   }
 
-  return {
+  const payload: DiagnosisTeachingRuleWritePayload = {
     stableKey,
     title,
     category: form.category,
@@ -1011,6 +1129,21 @@ function toPayload(form: RuleFormState): DiagnosisTeachingRuleWritePayload | nul
     appliesToCaseGeneration: form.appliesToCaseGeneration,
     appliesToGraph: form.appliesToGraph,
   };
+  if (currentRule) {
+    payload.expectedVersion = currentRule.version;
+    if (currentRule.currentRevisionId) {
+      payload.expectedCurrentRevisionId = currentRule.currentRevisionId;
+    }
+  }
+  return payload;
+}
+
+function hasCurrentRevision(rule: DiagnosisTeachingRule) {
+  return Boolean(rule.currentRevisionId && typeof rule.version === 'number');
+}
+
+function disabledReviewPending(pendingAction: string | null) {
+  return pendingAction?.startsWith('teaching-rule') ?? false;
 }
 
 function jsonList(value: JsonValue | null): string[] {

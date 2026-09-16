@@ -9,6 +9,7 @@ import {
   Prisma,
   type DiagnosisTeachingRule,
   type DiagnosisTeachingRuleRevision,
+  type DiagnosisTeachingRuleRevisionReviewDecision,
 } from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
 import { DiagnosisCurriculumProviderService } from '../education/diagnosis-curriculum-provider.service';
@@ -17,6 +18,7 @@ import {
   DiagnosisEditorialBriefService,
   type EditorialBriefContext,
 } from '../education/diagnosis-editorial-brief.service';
+import { buildDiagnosisEditorialBriefMaterialHash } from '../education/diagnosis-editorial-brief-material';
 import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
 import {
   ReasoningPathService,
@@ -55,12 +57,17 @@ const VALID_SOURCES = [
   'GENERATED',
   'GRAPH_DERIVED',
 ] as const;
-const REVIEW_ACTION_TO_STATUS = {
-  approve: 'APPROVED',
-  activate: 'ACTIVE',
-  reject: 'REJECTED',
-  deprecate: 'DEPRECATED',
-  needs_review: 'NEEDS_REVIEW',
+const REVIEW_ACTION_TO_DECISION = {
+  approve: 'APPROVE',
+  reject: 'REJECT',
+  needs_review: 'REQUEST_CHANGES',
+  request_changes: 'REQUEST_CHANGES',
+} as const;
+
+const REVIEW_DECISION_TO_STATUS = {
+  APPROVE: 'APPROVED',
+  REJECT: 'REJECTED',
+  REQUEST_CHANGES: 'NEEDS_REVIEW',
 } as const;
 
 type TeachingRuleWritePayload = {
@@ -88,6 +95,16 @@ type TeachingRuleWritePayload = {
 type TeachingRuleWithRevision = DiagnosisTeachingRule & {
   currentRevision?: DiagnosisTeachingRuleRevision | null;
   revisions?: DiagnosisTeachingRuleRevision[];
+  reviewDecisions?: DiagnosisTeachingRuleRevisionReviewDecision[];
+};
+
+type TeachingRuleReviewPayload = {
+  action?: unknown;
+  expectedVersion?: unknown;
+  expectedRevisionId?: unknown;
+  idempotencyKey?: unknown;
+  rationale?: unknown;
+  comment?: unknown;
 };
 
 const MATERIAL_FIELDS = new Set<keyof TeachingRuleWritePayload>([
@@ -110,6 +127,7 @@ const MATERIAL_FIELDS = new Set<keyof TeachingRuleWritePayload>([
 const REVISION_INCLUDE = {
   currentRevision: true,
   revisions: { orderBy: { revisionNumber: 'asc' as const } },
+  reviewDecisions: { orderBy: { occurredAt: 'desc' as const } },
 } satisfies Prisma.DiagnosisTeachingRuleInclude;
 
 @Injectable()
@@ -214,23 +232,127 @@ export class TeachingRulesAdminService {
     }
   }
 
-  async reviewRule(ruleId: string, action: unknown) {
-    await this.requireRule(ruleId);
-    if (typeof action !== 'string' || !(action in REVIEW_ACTION_TO_STATUS)) {
+  async reviewRule(
+    ruleId: string,
+    payload: TeachingRuleReviewPayload,
+    actorUserId?: string,
+  ) {
+    const action = payload?.action;
+    if (action === 'activate') {
+      return this.activateRule(ruleId, payload, actorUserId);
+    }
+    if (
+      typeof action !== 'string' ||
+      !(action in REVIEW_ACTION_TO_DECISION)
+    ) {
       throw new BadRequestException('Invalid teaching rule review action');
     }
+    const decision =
+      REVIEW_ACTION_TO_DECISION[
+        action as keyof typeof REVIEW_ACTION_TO_DECISION
+      ];
+    const idempotencyKey = this.requiredString(
+      payload?.idempotencyKey,
+      'idempotencyKey',
+    );
+    const rationale =
+      this.optionalString(payload?.rationale) ??
+      this.optionalString(payload?.comment);
+    if (decision !== 'APPROVE' && !rationale) {
+      throw new BadRequestException(
+        'rationale is required when requesting changes or rejecting a Teaching Rule revision',
+      );
+    }
 
-    const rule = await this.prisma.diagnosisTeachingRule.update({
+    const existing =
+      await this.prisma.diagnosisTeachingRuleRevisionReviewDecision.findUnique({
+        where: { idempotencyKey },
+      });
+    if (existing) {
+      return this.handleReviewIdempotency({
+        existing,
+        ruleId,
+        payload,
+        decision,
+        rationale,
+      });
+    }
+
+    const rule = await this.requireRule(ruleId);
+    this.assertReviewSourceState(rule);
+    const currentRevision = this.assertReviewExpectedState(rule, payload);
+    const materialHash = buildDiagnosisTeachingRuleMaterialHash(
+      this.toMaterial(currentRevision),
+    );
+    if (currentRevision.materialHash !== materialHash) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_REVISION_HASH_MISMATCH',
+        message:
+          'The Teaching Rule revision material hash no longer matches its governed material.',
+      });
+    }
+
+    try {
+      const reviewed = await this.prisma.$transaction(async (tx) => {
+        await tx.diagnosisTeachingRuleRevisionReviewDecision.create({
+          data: {
+            teachingRuleId: rule.id,
+            teachingRuleRevisionId: currentRevision.id,
+            revisionNumber: currentRevision.revisionNumber,
+            materialHashAtDecision: currentRevision.materialHash,
+            decision,
+            actorUserId: actorUserId ?? null,
+            rationale: rationale ?? null,
+            idempotencyKey,
+          },
+        });
+        return tx.diagnosisTeachingRule.update({
+          where: { id: ruleId },
+          data: { status: REVIEW_DECISION_TO_STATUS[decision] },
+          include: REVISION_INCLUDE,
+        });
+      });
+      return this.toDto(reviewed);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({
+          code: 'TEACHING_RULE_REVISION_ALREADY_REVIEWED',
+          message:
+            'This Teaching Rule revision already has a governed review decision.',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async activateRule(
+    ruleId: string,
+    payload: TeachingRuleReviewPayload,
+    actorUserId?: string,
+  ) {
+    const rule = await this.requireRule(ruleId);
+    const currentRevision = this.assertReviewExpectedState(rule, payload);
+    const approval = this.currentApprovalDecision(rule, currentRevision.id);
+    if (!approval) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_ACTIVATION_REQUIRES_CURRENT_REVISION_APPROVAL',
+        message:
+          'A Teaching Rule can only be activated after its exact current revision has governed approval.',
+      });
+    }
+    if (approval.actorUserId === actorUserId) {
+      // The actor is intentionally not authority here; activation is an
+      // operational projection after exact revision approval.
+    }
+    const updated = await this.prisma.diagnosisTeachingRule.update({
       where: { id: ruleId },
-      data: {
-        status:
-          REVIEW_ACTION_TO_STATUS[
-            action as keyof typeof REVIEW_ACTION_TO_STATUS
-          ],
-      },
+      data: { status: 'ACTIVE' },
       include: REVISION_INCLUDE,
     });
-    return this.toDto(rule);
+    return this.toDto(updated);
   }
 
   async captureLegacyCurrentRevision(ruleId: string, createdByUserId?: string) {
@@ -487,7 +609,7 @@ export class TeachingRulesAdminService {
       ),
       appliesToGraph: this.optionalBoolean(payload.appliesToGraph, false),
       status: payload.status
-        ? this.enumValue(payload.status, VALID_STATUSES, 'status')
+        ? this.nonApprovalStatus(payload.status, 'status')
         : 'NEEDS_REVIEW',
       source: payload.source
         ? this.enumValue(payload.source, VALID_SOURCES, 'source')
@@ -546,7 +668,7 @@ export class TeachingRulesAdminService {
     if (payload.appliesToGraph !== undefined)
       data.appliesToGraph = this.optionalBoolean(payload.appliesToGraph, false);
     if (payload.status !== undefined)
-      data.status = this.enumValue(payload.status, VALID_STATUSES, 'status');
+      data.status = this.nonApprovalStatus(payload.status, 'status');
     if (payload.source !== undefined)
       data.source = this.enumValue(payload.source, VALID_SOURCES, 'source');
     return data;
@@ -567,6 +689,7 @@ export class TeachingRulesAdminService {
         where: { id: ruleId },
         data: {
           ...data,
+          status: 'NEEDS_REVIEW',
           version: nextRevisionNumber,
         },
       });
@@ -655,6 +778,117 @@ export class TeachingRulesAdminService {
     }
   }
 
+  private assertReviewSourceState(currentRule: TeachingRuleWithRevision) {
+    if (!['CANDIDATE', 'NEEDS_REVIEW'].includes(currentRule.status)) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_REVIEW_STATE_NOT_ALLOWED',
+        message:
+          'Teaching Rule review is only allowed for candidate or review-needed current material.',
+      });
+    }
+  }
+
+  private assertReviewExpectedState(
+    currentRule: TeachingRuleWithRevision,
+    payload: TeachingRuleReviewPayload,
+  ): DiagnosisTeachingRuleRevision {
+    if (!currentRule.currentRevisionId || !currentRule.currentRevision) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_REVIEW_REQUIRES_CURRENT_REVISION',
+        message:
+          'Teaching Rule review requires an immutable current revision.',
+      });
+    }
+
+    const expectedVersion = this.optionalInteger(payload.expectedVersion);
+    if (expectedVersion !== currentRule.version) {
+      throw new ConflictException({
+        code: 'STALE_TEACHING_RULE_VERSION',
+        message: `Stale Teaching Rule review: expected version ${expectedVersion ?? 'missing'}, current version ${currentRule.version}`,
+      });
+    }
+
+    const expectedRevisionId = this.optionalString(payload.expectedRevisionId);
+    if (expectedRevisionId !== currentRule.currentRevisionId) {
+      throw new ConflictException({
+        code: 'STALE_TEACHING_RULE_REVISION',
+        message:
+          'Teaching Rule revision changed since this view was loaded. Refresh before reviewing.',
+      });
+    }
+
+    if (currentRule.currentRevision.teachingRuleId !== currentRule.id) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_REVISION_OWNERSHIP_MISMATCH',
+        message:
+          'Current Teaching Rule revision does not belong to the Teaching Rule being reviewed.',
+      });
+    }
+
+    return currentRule.currentRevision;
+  }
+
+  private async handleReviewIdempotency(input: {
+    existing: DiagnosisTeachingRuleRevisionReviewDecision;
+    ruleId: string;
+    payload: TeachingRuleReviewPayload;
+    decision: DiagnosisTeachingRuleRevisionReviewDecision['decision'];
+    rationale?: string | null;
+  }) {
+    const expectedVersion = this.optionalInteger(input.payload.expectedVersion);
+    const expectedRevisionId = this.optionalString(
+      input.payload.expectedRevisionId,
+    );
+    const sameCommand =
+      input.existing.teachingRuleId === input.ruleId &&
+      input.existing.teachingRuleRevisionId === expectedRevisionId &&
+      input.existing.decision === input.decision &&
+      (input.existing.rationale ?? null) === (input.rationale ?? null);
+    if (!sameCommand) {
+      throw new ConflictException({
+        code: 'TEACHING_RULE_REVIEW_IDEMPOTENCY_CONFLICT',
+        message:
+          'The supplied idempotencyKey was already used for a different Teaching Rule review command.',
+      });
+    }
+
+    const rule = await this.requireRule(input.ruleId);
+    if (
+      rule.version !== expectedVersion ||
+      rule.currentRevisionId !== expectedRevisionId
+    ) {
+      throw new ConflictException({
+        code: 'STALE_TEACHING_RULE_REVIEW_IDEMPOTENCY_STATE',
+        message:
+          'The idempotent Teaching Rule review command no longer matches the current rule state.',
+      });
+    }
+    return this.toDto(rule);
+  }
+
+  private currentApprovalDecision(
+    rule: TeachingRuleWithRevision,
+    currentRevisionId: string,
+  ) {
+    const currentRevision = rule.currentRevision;
+    if (!currentRevision) {
+      return null;
+    }
+    const computedHash = buildDiagnosisTeachingRuleMaterialHash(
+      this.toMaterial(currentRevision),
+    );
+    return (
+      rule.reviewDecisions?.find(
+        (decision) =>
+          decision.teachingRuleId === rule.id &&
+          decision.teachingRuleRevisionId === currentRevisionId &&
+          decision.decision === 'APPROVE' &&
+          decision.materialHashAtDecision === currentRevision.materialHash &&
+          currentRevision.materialHash === computedHash,
+      ) ?? null
+    );
+  }
+
   private hasMaterialChange(payload: TeachingRuleWritePayload): boolean {
     return Object.keys(payload).some((key) =>
       MATERIAL_FIELDS.has(key as keyof TeachingRuleWritePayload),
@@ -702,7 +936,25 @@ export class TeachingRulesAdminService {
     };
   }
 
-  private toMaterial(rule: DiagnosisTeachingRule): DiagnosisTeachingRuleMaterial {
+  private toMaterial(
+    rule: Pick<
+      DiagnosisTeachingRule | DiagnosisTeachingRuleRevision,
+      | 'title'
+      | 'category'
+      | 'importance'
+      | 'rationale'
+      | 'acceptableManifestations'
+      | 'requiredDifferentials'
+      | 'expectedEvidence'
+      | 'difficultyHints'
+      | 'sourceConcepts'
+      | 'avoidTooEarly'
+      | 'appliesToEducation'
+      | 'appliesToCaseGeneration'
+      | 'appliesToGraph'
+      | 'source'
+    >,
+  ): DiagnosisTeachingRuleMaterial {
     return {
       title: rule.title,
       category: rule.category,
@@ -737,6 +989,16 @@ export class TeachingRulesAdminService {
     return Number.isInteger(version) && version > 0 ? version : 1;
   }
 
+  private nonApprovalStatus(value: unknown, field: string): string {
+    const status = this.enumValue(value, VALID_STATUSES, field);
+    if (status === 'APPROVED' || status === 'ACTIVE') {
+      throw new BadRequestException(
+        'APPROVED and ACTIVE Teaching Rule status changes must use governed review or activation paths',
+      );
+    }
+    return status;
+  }
+
   private async getApprovedBriefContext(diagnosisRegistryId: string) {
     if (this.diagnosisEditorialBriefService) {
       return this.diagnosisEditorialBriefService.getApprovedBriefContext(
@@ -748,9 +1010,22 @@ export class TeachingRulesAdminService {
         diagnosisRegistryId,
         status: { in: ['APPROVED', 'ACTIVE'] },
       },
+      include: {
+        reviewDecisions: { orderBy: { occurredAt: 'desc' } },
+      },
       orderBy: [{ updatedAt: 'desc' }],
     });
     if (!brief) {
+      return null;
+    }
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+    const exactApproval = brief.reviewDecisions.some(
+      (decision) =>
+        decision.decision === 'APPROVE' &&
+        decision.briefVersion === brief.version &&
+        decision.materialHashAtDecision === materialHash,
+    );
+    if (!exactApproval) {
       return null;
     }
     return {
@@ -820,6 +1095,13 @@ export class TeachingRulesAdminService {
   private toDto(rule: TeachingRuleWithRevision) {
     const currentRevision = rule.currentRevision ?? null;
     const revisionHistory = rule.revisions ?? [];
+    const currentReviewDecision =
+      currentRevision && rule.reviewDecisions
+        ? (rule.reviewDecisions.find(
+            (decision) =>
+              decision.teachingRuleRevisionId === currentRevision.id,
+          ) ?? null)
+        : null;
     return {
       id: rule.id,
       diagnosisRegistryId: rule.diagnosisRegistryId,
@@ -827,6 +1109,19 @@ export class TeachingRulesAdminService {
       currentRevisionNumber: currentRevision?.revisionNumber ?? null,
       materialHash: currentRevision?.materialHash ?? null,
       legacyUnrevisioned: !rule.currentRevisionId,
+      currentReviewDecision: currentReviewDecision
+        ? {
+            id: currentReviewDecision.id,
+            decision: currentReviewDecision.decision,
+            reviewedRevisionId:
+              currentReviewDecision.teachingRuleRevisionId,
+            revisionNumber: currentReviewDecision.revisionNumber,
+            materialHash: currentReviewDecision.materialHashAtDecision,
+            actorUserId: currentReviewDecision.actorUserId,
+            occurredAt: currentReviewDecision.occurredAt.toISOString(),
+            rationale: currentReviewDecision.rationale,
+          }
+        : null,
       revisionHistory: revisionHistory.map((revision) => ({
         id: revision.id,
         revisionNumber: revision.revisionNumber,
@@ -835,6 +1130,16 @@ export class TeachingRulesAdminService {
         captureReason: revision.captureReason,
         createdByUserId: revision.createdByUserId,
         createdAt: revision.createdAt.toISOString(),
+        reviewDecision: rule.reviewDecisions
+          ?.filter((decision) => decision.teachingRuleRevisionId === revision.id)
+          .map((decision) => ({
+            id: decision.id,
+            decision: decision.decision,
+            materialHash: decision.materialHashAtDecision,
+            actorUserId: decision.actorUserId,
+            occurredAt: decision.occurredAt.toISOString(),
+            rationale: decision.rationale,
+          }))[0] ?? null,
       })),
       stableKey: rule.stableKey,
       title: rule.title,

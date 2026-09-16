@@ -4805,7 +4805,7 @@ export class DiagnosisEditorialWorkspaceService {
           ? this.toIso(command.completedAt)
           : null,
       })),
-      mimicResolutionDecisions: candidate.mimicResolutionDecisions.map(
+      mimicResolutionDecisions: (candidate.mimicResolutionDecisions ?? []).map(
         (decision) => ({
           ...decision,
           decidedAt: this.toIso(decision.decidedAt),

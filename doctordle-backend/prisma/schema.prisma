@@ -450,6 +450,18 @@ enum DiagnosisEducationPublicationStanding {
   WITHDRAWN
 }
 
+enum DiagnosisTeachingRuleRevisionReviewDecisionType {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+}
+
+enum DiagnosisEditorialBriefReviewDecisionType {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+}
+
 model Diagnosis {
   id            String               @id @default(uuid())
   name          String               @unique
@@ -685,6 +697,7 @@ model DiagnosisTeachingRule {
   diagnosisRegistry        DiagnosisRegistry               @relation(fields: [diagnosisRegistryId], references: [id], onDelete: Cascade)
   currentRevision          DiagnosisTeachingRuleRevision?  @relation("DiagnosisTeachingRuleCurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
   revisions                DiagnosisTeachingRuleRevision[] @relation("DiagnosisTeachingRuleRevisions")
+  reviewDecisions          DiagnosisTeachingRuleRevisionReviewDecision[]
   teachingRelationships    DiagnosisTeachingRelationship[] @relation("DiagnosisTeachingRelationshipTeachingRule")
   evidenceRelationships    DiagnosisEvidenceRelationship[] @relation("DiagnosisEvidenceRelationshipTeachingRule")
 
@@ -723,6 +736,7 @@ model DiagnosisTeachingRuleRevision {
   derivedRevisions         DiagnosisTeachingRuleRevision[] @relation("DiagnosisTeachingRuleRevisionLineage")
   currentForRule           DiagnosisTeachingRule?          @relation("DiagnosisTeachingRuleCurrentRevision")
   createdBy                User?                           @relation("DiagnosisTeachingRuleRevisionCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  reviewDecisions          DiagnosisTeachingRuleRevisionReviewDecision[]
 
   @@unique([teachingRuleId, revisionNumber])
   @@index([teachingRuleId])
@@ -730,6 +744,29 @@ model DiagnosisTeachingRuleRevision {
   @@index([materialHash])
   @@index([createdByUserId])
   @@index([createdAt])
+}
+
+model DiagnosisTeachingRuleRevisionReviewDecision {
+  id                     String                                      @id @default(uuid())
+  teachingRuleId         String
+  teachingRuleRevisionId String
+  revisionNumber         Int
+  materialHashAtDecision String
+  decision               DiagnosisTeachingRuleRevisionReviewDecisionType
+  actorUserId            String?
+  rationale              String?
+  idempotencyKey         String                                      @unique
+  occurredAt             DateTime                                    @default(now())
+  createdAt              DateTime                                    @default(now())
+  teachingRule           DiagnosisTeachingRule                       @relation(fields: [teachingRuleId], references: [id], onDelete: Cascade)
+  teachingRuleRevision   DiagnosisTeachingRuleRevision               @relation(fields: [teachingRuleRevisionId], references: [id], onDelete: Restrict)
+  actorUser              User?                                       @relation("DiagnosisTeachingRuleRevisionReviewActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([teachingRuleId])
+  @@index([teachingRuleRevisionId])
+  @@index([actorUserId])
+  @@index([decision])
+  @@index([occurredAt])
 }
 
 model DiagnosisEditorialBrief {
@@ -751,11 +788,36 @@ model DiagnosisEditorialBrief {
   createdAt               DateTime                           @default(now())
   updatedAt               DateTime                           @updatedAt
   diagnosisRegistry       DiagnosisRegistry                  @relation(fields: [diagnosisRegistryId], references: [id], onDelete: Cascade)
+  reviewDecisions         DiagnosisEditorialBriefReviewDecision[]
   baseForCandidates       DiagnosisEditorialBriefCandidate[] @relation("DiagnosisEditorialBriefCandidateBaseBrief")
   resultingCandidates     DiagnosisEditorialBriefCandidate[] @relation("DiagnosisEditorialBriefCandidateResultingBrief")
 
   @@index([status])
   @@index([diagnosisRegistryId])
+}
+
+model DiagnosisEditorialBriefReviewDecision {
+  id                     String                                  @id @default(uuid())
+  editorialBriefId       String
+  diagnosisRegistryId    String
+  briefVersion           Int
+  materialHashAtDecision String
+  decision               DiagnosisEditorialBriefReviewDecisionType
+  actorUserId            String?
+  rationale              String?
+  idempotencyKey         String                                  @unique
+  occurredAt             DateTime                                @default(now())
+  createdAt              DateTime                                @default(now())
+  editorialBrief         DiagnosisEditorialBrief                  @relation(fields: [editorialBriefId], references: [id], onDelete: Cascade)
+  actorUser              User?                                   @relation("DiagnosisEditorialBriefReviewActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([editorialBriefId])
+  @@index([diagnosisRegistryId])
+  @@index([actorUserId])
+  @@index([decision])
+  @@index([briefVersion])
+  @@index([materialHashAtDecision])
+  @@index([occurredAt])
 }
 
 model DiagnosisEditorialBriefCandidate {
@@ -2236,6 +2298,8 @@ model User {
   reviewedDiagnosisGraphCandidates                DiagnosisGraphCandidate[]                                       @relation("DiagnosisGraphCandidateReviewedByUser")
   reviewedDiagnosisTeachingRelationships          DiagnosisTeachingRelationship[]                                 @relation("DiagnosisTeachingRelationshipReviewedByUser")
   reviewedDiagnosisEvidenceRelationships          DiagnosisEvidenceRelationship[]                                 @relation("DiagnosisEvidenceRelationshipReviewedByUser")
+  diagnosisTeachingRuleRevisionReviewDecisions    DiagnosisTeachingRuleRevisionReviewDecision[]                   @relation("DiagnosisTeachingRuleRevisionReviewActor")
+  diagnosisEditorialBriefReviewDecisions          DiagnosisEditorialBriefReviewDecision[]                         @relation("DiagnosisEditorialBriefReviewActor")
   reviewedCaseDifferentialMappings                CaseDifferentialMapping[]                                       @relation("CaseDifferentialMappingReviewedByUser")
   reviewedEducationDifferentialMappings           EducationDifferentialMapping[]                                  @relation("EducationDifferentialMappingReviewedByUser")
   reviewedDiagnosisRegistryCandidates             DiagnosisRegistryCandidate[]                                    @relation("DiagnosisRegistryCandidateReviewer")

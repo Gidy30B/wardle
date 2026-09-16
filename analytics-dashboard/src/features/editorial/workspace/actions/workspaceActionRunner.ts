@@ -131,13 +131,26 @@ function classifyGovernedFailure(message: string): {
     normalized.includes('education candidate base version is stale') ||
     normalized.includes('editorial brief candidate base state is stale') ||
     normalized.includes('editorial_brief_candidate_stale_base') ||
+    normalized.includes('stale editorial brief review') ||
+    normalized.includes('stale_editorial_brief_version') ||
+    normalized.includes('editorial brief review command no longer matches') ||
+    normalized.includes('stale teaching rule review') ||
+    normalized.includes('stale_teaching_rule_review') ||
+    normalized.includes('stale teaching rule review idempotency state') ||
+    normalized.includes('teaching rule changed since') ||
     normalized.includes('publication approval decision expectation is stale') ||
     normalized.includes('active education publication expectation is stale')
   ) {
     return {
       message:
-        normalized.includes('editorial brief candidate') ||
-        normalized.includes('editorial_brief_candidate_stale_base')
+        normalized.includes('teaching rule') ||
+        normalized.includes('teaching_rule')
+          ? 'This rule changed since you opened it. Refresh and review the latest revision.'
+          : normalized.includes('editorial brief review') ||
+            normalized.includes('stale_editorial_brief_version')
+          ? 'This Editorial Brief changed since you opened it. Nothing was approved; the workspace has refreshed to show the current governed state.'
+          : normalized.includes('editorial brief candidate') ||
+          normalized.includes('editorial_brief_candidate_stale_base')
           ? 'The governed Editorial Brief changed since this candidate was generated. Nothing was applied; the workspace has refreshed to show the current governed state.'
           : 'Education changed since this review was opened. Nothing was applied; the workspace has refreshed to show the current governed state.',
       refresh: true,

@@ -1226,6 +1226,7 @@ export class AdminController {
       'ACTIVE',
       'DEPRECATED',
     ]);
+    this.assertGovernedBriefStatusNotInGenericMutation(body);
     return this.diagnosisEditorialBriefService.createBrief(
       diagnosisRegistryId,
       body,
@@ -1245,6 +1246,7 @@ export class AdminController {
       'ACTIVE',
       'DEPRECATED',
     ]);
+    this.assertGovernedBriefStatusNotInGenericMutation(body);
     return this.diagnosisEditorialBriefService.updateBrief(
       diagnosisRegistryId,
       body,
@@ -1256,11 +1258,13 @@ export class AdminController {
   async reviewDiagnosisEditorialBrief(
     @Param('diagnosisRegistryId', new ParseUUIDPipe())
     diagnosisRegistryId: string,
-    @Body() body: { action?: unknown },
+    @Req() request: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
   ) {
     return this.diagnosisEditorialBriefService.reviewBrief(
       diagnosisRegistryId,
-      body?.action,
+      body,
+      request.user.id,
     );
   }
 
@@ -1343,9 +1347,14 @@ export class AdminController {
   @SeniorEditorialAccess()
   async reviewTeachingRule(
     @Param('ruleId', new ParseUUIDPipe()) ruleId: string,
-    @Body() body: { action?: unknown },
+    @Req() request: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
   ) {
-    return this.teachingRulesAdminService.reviewRule(ruleId, body?.action);
+    return this.teachingRulesAdminService.reviewRule(
+      ruleId,
+      body,
+      request.user.id,
+    );
   }
 
   @Post('diagnosis-workspace/:diagnosisRegistryId/generate-case')
@@ -2259,6 +2268,17 @@ export class AdminController {
       !canPublishEditorial(role)
     ) {
       throw new ForbiddenException('Requires senior editor');
+    }
+  }
+
+  private assertGovernedBriefStatusNotInGenericMutation(
+    body: Record<string, unknown>,
+  ) {
+    const status = typeof body.status === 'string' ? body.status : null;
+    if (status === 'APPROVED' || status === 'ACTIVE') {
+      throw new BadRequestException(
+        'Editorial Brief status changes must use governed review',
+      );
     }
   }
 }

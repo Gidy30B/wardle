@@ -5,7 +5,10 @@ import {
   DiagnosisGraphCandidateStatus,
   DiagnosisGraphCandidateType,
   DiagnosisGraphFactStatus,
+  DiagnosisRegistryStatus,
 } from '@prisma/client';
+import { buildDiagnosisTeachingRuleMaterialHash } from '../admin/diagnosis-teaching-rule-material';
+import { buildDiagnosisEditorialBriefMaterialHash } from '../education/diagnosis-editorial-brief-material';
 import { WorkspaceProjectionService } from './workspace-projection.service';
 
 function buildService(registry: unknown) {
@@ -267,18 +270,108 @@ describe('WorkspaceProjectionService', () => {
 });
 
 function buildRegistry(overrides: Record<string, unknown> = {}) {
+  const editorialBrief = buildEditorialBrief();
   return {
     id: 'registry-1',
     displayLabel: 'Appendicitis',
     canonicalName: 'appendicitis',
+    canonicalNormalized: 'appendicitis',
+    status: DiagnosisRegistryStatus.ACTIVE,
+    active: true,
+    isPlayable: true,
+    isGeneratable: true,
     specialty: 'General Surgery',
+    category: 'GI',
+    bodySystem: 'Gastrointestinal',
     difficultyBand: 'BASIC',
+    isDescriptive: false,
+    isCompositional: false,
     aliases: [{ term: 'Acute appendicitis' }],
     education: buildEducation(),
+    editorialBrief,
+    teachingRules: [buildTeachingRule()],
     cases: [buildCase()],
     graphCandidates: [buildCandidate()],
     graphFacts: [buildFact()],
     ...overrides,
+  };
+}
+
+function buildEditorialBrief(overrides: Record<string, unknown> = {}) {
+  const material = {
+    summary: 'Appendicitis teaching scaffold.',
+    learningGoals: ['Distinguish appendicitis from gastroenteritis.'],
+    requiredTeachingRuleIds: [],
+    requiredMimicIds: [],
+    requiredPitfalls: [],
+    keyInvestigations: [],
+    managementAnchors: [],
+    difficultyGuidance: [],
+    caseGenerationGuidance: [],
+    educationGuidance: [],
+    graphGuidance: [],
+    ...overrides,
+  };
+  return {
+    id: 'brief-1',
+    diagnosisRegistryId: 'registry-1',
+    status: 'APPROVED',
+    version: 1,
+    ...material,
+    reviewDecisions: [
+      {
+        decision: 'APPROVE',
+        briefVersion: 1,
+        materialHashAtDecision: buildDiagnosisEditorialBriefMaterialHash(
+          material,
+        ),
+      },
+    ],
+  };
+}
+
+function buildTeachingRule(overrides: Record<string, unknown> = {}) {
+  const material = {
+    title: 'Appendicitis pattern',
+    category: 'differential_concept',
+    importance: 'critical',
+    rationale: 'Localizing right lower quadrant signs drive discrimination.',
+    acceptableManifestations: ['migratory right lower quadrant pain'],
+    requiredDifferentials: [],
+    expectedEvidence: {},
+    difficultyHints: {},
+    sourceConcepts: [],
+    avoidTooEarly: false,
+    appliesToEducation: true,
+    appliesToCaseGeneration: true,
+    appliesToGraph: false,
+    source: 'EDITOR_CREATED',
+    ...overrides,
+  };
+  const materialHash = buildDiagnosisTeachingRuleMaterialHash(material);
+  return {
+    id: 'rule-1',
+    stableKey: 'appendicitis_pattern',
+    status: 'APPROVED',
+    category: material.category,
+    importance: material.importance,
+    requiredDifferentials: material.requiredDifferentials,
+    sourceConcepts: material.sourceConcepts,
+    currentRevisionId: 'rule-1-revision-1',
+    currentRevision: {
+      id: 'rule-1-revision-1',
+      teachingRuleId: 'rule-1',
+      ...material,
+      materialHash,
+      reviewDecisions: [
+        {
+          decision: 'APPROVE',
+          materialHashAtDecision: materialHash,
+        },
+      ],
+    },
+    appliesToEducation: true,
+    appliesToCaseGeneration: true,
   };
 }
 

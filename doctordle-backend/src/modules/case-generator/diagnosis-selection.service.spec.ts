@@ -25,7 +25,21 @@ describe('DiagnosisSelectionService', () => {
         ]),
       },
     };
-    const service = new DiagnosisSelectionService(prisma as never);
+    const lifecyclePolicy = {
+      getGeneratableRegistryWhere: () => ({
+        active: true,
+        status: DiagnosisRegistryStatus.ACTIVE,
+        isPlayable: true,
+        isGeneratable: true,
+      }),
+      getCaseGenerationEligibleRegistryIds: jest
+        .fn()
+        .mockResolvedValue(new Set(['registry-1'])),
+    };
+    const service = new DiagnosisSelectionService(
+      prisma as never,
+      lifecyclePolicy as never,
+    );
 
     const result = await service.selectDiagnoses({
       count: 3,
@@ -91,6 +105,9 @@ describe('DiagnosisSelectionService', () => {
         },
       },
     });
+    expect(
+      lifecyclePolicy.getCaseGenerationEligibleRegistryIds,
+    ).toHaveBeenCalledWith(['registry-1']);
     expect(result).toEqual([
       {
         diagnosisRegistryId: 'registry-1',
@@ -160,7 +177,21 @@ describe('DiagnosisSelectionService', () => {
         ]),
       },
     };
-    const service = new DiagnosisSelectionService(prisma as never);
+    const lifecyclePolicy = {
+      getGeneratableRegistryWhere: () => ({
+        active: true,
+        status: DiagnosisRegistryStatus.ACTIVE,
+        isPlayable: true,
+        isGeneratable: true,
+      }),
+      getCaseGenerationEligibleRegistryIds: jest
+        .fn()
+        .mockResolvedValue(new Set(['recent-used', 'old-used', 'unused'])),
+    };
+    const service = new DiagnosisSelectionService(
+      prisma as never,
+      lifecyclePolicy as never,
+    );
 
     const result = await service.selectDiagnosisCandidates({
       count: 3,

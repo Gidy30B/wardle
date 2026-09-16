@@ -202,15 +202,55 @@ export function getReviewActionPayload(
   sourceId: string,
   source?: { raw?: unknown },
 ): WorkspaceActionPayload {
-  if (actionId.startsWith('teachingRule.')) return { ruleId: sourceId };
-  if (actionId === 'editorialBrief.reviewApprove') {
-    return { action: 'approve', note: 'Workspace Editorial Brief approval.' };
+  if (actionId.startsWith('teachingRule.')) {
+    const raw = recordPayload(source);
+    const projectedRaw = recordPayload({ raw: raw.raw });
+    return {
+      ruleId: sourceId,
+      expectedRevisionId:
+        stringValue(raw.expectedRevisionId) ??
+        stringValue(raw.currentRevisionId) ??
+        stringValue(projectedRaw.currentRevisionId),
+      expectedVersion:
+        numberValue(raw.expectedVersion) ??
+        numberValue(raw.version) ??
+        numberValue(projectedRaw.version),
+      note:
+        actionId === 'teachingRule.requestChanges'
+          ? 'Workspace Teaching Rule changes requested.'
+          : actionId === 'teachingRule.reject'
+            ? 'Workspace Teaching Rule rejected.'
+            : undefined,
+    };
   }
-  if (actionId === 'editorialBrief.reviewReject') {
-    return { action: 'deprecate', note: 'Workspace Editorial Brief rejection.' };
-  }
-  if (actionId === 'editorialBrief.requestChanges') {
-    return { action: 'needs_review', note: 'Workspace Editorial Brief changes requested.' };
+  if (actionId.startsWith('editorialBrief.')) {
+    const raw = recordPayload(source);
+    const projectedRaw = recordPayload({ raw: raw.raw });
+    const expectedVersion =
+      numberValue(raw.expectedVersion) ??
+      numberValue(raw.version) ??
+      numberValue(projectedRaw.version);
+    if (actionId === 'editorialBrief.reviewApprove') {
+      return {
+        action: 'approve',
+        expectedVersion,
+        note: 'Workspace Editorial Brief approval.',
+      };
+    }
+    if (actionId === 'editorialBrief.reviewReject') {
+      return {
+        action: 'reject',
+        expectedVersion,
+        note: 'Workspace Editorial Brief rejection.',
+      };
+    }
+    if (actionId === 'editorialBrief.requestChanges') {
+      return {
+        action: 'request_changes',
+        expectedVersion,
+        note: 'Workspace Editorial Brief changes requested.',
+      };
+    }
   }
   if (actionId === 'editorialBrief.generate') return {};
   if (actionId.startsWith('editorialBriefCandidate.')) {

@@ -910,16 +910,36 @@ export default function DiagnosisEducationPanel({
   async function handleReviewTeachingRule(
     ruleId: string,
     action: DiagnosisTeachingRuleReviewAction,
+    note?: string,
   ) {
     if (pendingAction !== null) {
       return false;
     }
+    const rule = teachingRules?.rules.find((item) => item.id === ruleId);
+    if (!rule?.currentRevisionId || typeof rule.version !== "number") {
+      setTeachingRulesError("Current revision unavailable");
+      return false;
+    }
+    const defaultRationale =
+      action === "approve" || action === "activate"
+        ? null
+        : action === "reject"
+          ? "Rejected during Teaching Rule review."
+          : "Changes requested during Teaching Rule review.";
+    const rationale = note?.trim() || defaultRationale;
 
     return runAction({
       id: `teaching-rule-${action}`,
       pending: "Updating teaching rule status...",
       success: "Teaching rule status updated.",
-      action: () => reviewDiagnosisTeachingRule(client, ruleId, action),
+      action: () =>
+        reviewDiagnosisTeachingRule(client, ruleId, {
+          action,
+          expectedVersion: rule.version,
+          expectedRevisionId: rule.currentRevisionId as string,
+          idempotencyKey: `teaching-rule-review:${ruleId}:${rule.currentRevisionId}:${action}`,
+          rationale,
+        }),
     });
   }
 
@@ -1262,8 +1282,8 @@ export default function DiagnosisEducationPanel({
               onUpdateRule={(ruleId, payload) =>
                 handleUpdateTeachingRule(ruleId, payload)
               }
-              onReviewRule={(ruleId, action) =>
-                void handleReviewTeachingRule(ruleId, action)
+              onReviewRule={(ruleId, action, note) =>
+                void handleReviewTeachingRule(ruleId, action, note)
               }
               validationRuns={draftValidationRuns.filter(
                 (run) => run.artifactType === "TEACHING_RULE",

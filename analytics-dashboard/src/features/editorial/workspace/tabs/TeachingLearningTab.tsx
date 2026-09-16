@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type {
   DiagnosisEditorialWorkspace,
+  DiagnosisTeachingRule,
   DiagnosisTeachingRuleReviewAction,
   DiagnosisTeachingRuleWritePayload,
   DiagnosisTeachingRulesResponse,
@@ -30,6 +32,12 @@ import {
   buildEditorialWorkspaceViewModel,
   type TeachingRuleCardViewModel,
 } from '../viewModels/editorialWorkspaceViewModel';
+import {
+  getTeachingRuleEditDisabledReason,
+  toTeachingRuleEditForm,
+  toTeachingRuleEditPayload,
+  type TeachingRuleEditForm,
+} from './teachingRuleRevisionEditor';
 
 export function TeachingLearningTab({
   workspace,
@@ -38,6 +46,8 @@ export function TeachingLearningTab({
   pendingAction,
   selectedRow,
   canReviewRules,
+  canEditRules,
+  editDisabledReason,
   reviewDisabledReason,
   onGenerateCandidates,
   onSeedLegacy,
@@ -52,6 +62,8 @@ export function TeachingLearningTab({
   pendingAction: string | null;
   selectedRow: WorkspaceCoverageMatrixRow | null;
   canReviewRules: boolean;
+  canEditRules: boolean;
+  editDisabledReason: string;
   reviewDisabledReason: string;
   onGenerateCandidates: () => void;
   onSeedLegacy: () => void;
@@ -63,9 +75,13 @@ export function TeachingLearningTab({
   onReviewRule: (
     ruleId: string,
     action: DiagnosisTeachingRuleReviewAction,
+    note?: string,
   ) => void;
   onRowSelect: (row: WorkspaceCoverageMatrixRow) => void;
 }) {
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<TeachingRuleEditForm | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const focusRule = workspace.teachingRules.items.find(
     (rule) => rule.status !== 'ACTIVE',
   );
@@ -81,6 +97,31 @@ export function TeachingLearningTab({
   );
   const visibleRules = workspace.teachingRules.items.slice(0, 12);
   const viewModel = buildEditorialWorkspaceViewModel(workspace);
+
+  function beginEditRule(rule: DiagnosisTeachingRule) {
+    setEditingRuleId(rule.id);
+    setEditForm(toTeachingRuleEditForm(rule));
+    setEditError(null);
+  }
+
+  function cancelEditRule() {
+    setEditingRuleId(null);
+    setEditForm(null);
+    setEditError(null);
+  }
+
+  async function saveEditRule(rule: DiagnosisTeachingRule) {
+    if (!editForm) return;
+    const payload = toTeachingRuleEditPayload(rule, editForm);
+    if (!payload) {
+      setEditError('Title is required.');
+      return;
+    }
+    const success = await onUpdateRule(rule.id, payload);
+    if (success) {
+      cancelEditRule();
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -184,8 +225,11 @@ export function TeachingLearningTab({
           ]}
           coverageByRule={coverageByRule}
           canReviewRules={canReviewRules}
+          canEditRules={canEditRules}
+          editDisabledReason={editDisabledReason}
           reviewDisabledReason={reviewDisabledReason}
           pendingAction={pendingAction}
+          onEditRule={beginEditRule}
           onReviewRule={onReviewRule}
           onRowSelect={onRowSelect}
         />
@@ -193,14 +237,20 @@ export function TeachingLearningTab({
         {visibleRules.map((rule, index) => {
           const coverage = coverageByRule.get(rule.id);
           const composite = coverage ? coverageCompositeStatus(coverage) : null;
-          const primaryAction =
-            rule.status === 'ACTIVE'
-              ? null
-              : rule.status === 'CANDIDATE'
-                ? 'approve'
-                : 'activate';
+          const primaryAction = primaryTeachingRuleAction(rule);
           const primaryLabel =
             primaryAction === 'approve' ? 'Review distinction' : 'Activate';
+          const revisionReady = hasCurrentRevision(rule);
+          const ruleEditDisabledReason = getTeachingRuleEditDisabledReason(rule);
+          const editReady = ruleEditDisabledReason === null;
+          const reviewDisabledTitle = !canReviewRules
+            ? reviewDisabledReason
+            : !revisionReady
+              ? 'Current revision unavailable'
+              : undefined;
+          const editDisabledTitle = !canEditRules
+            ? editDisabledReason
+            : ruleEditDisabledReason ?? undefined;
 
           return (
             <DistinctionStream
@@ -214,11 +264,20 @@ export function TeachingLearningTab({
                     label={formatLabel(rule.status)}
                     tone={rule.status === 'ACTIVE' ? 'success' : 'warning'}
                   />
+                  <button
+                    type="button"
+                    disabled={!canEditRules || pendingAction !== null || !editReady}
+                    title={editDisabledTitle}
+                    onClick={() => beginEditRule(rule)}
+                    className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Edit
+                  </button>
                   {primaryAction ? (
                     <button
                       type="button"
-                      disabled={!canReviewRules || pendingAction !== null}
-                      title={!canReviewRules ? reviewDisabledReason : undefined}
+                      disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                      title={reviewDisabledTitle}
                       onClick={() => onReviewRule(rule.id, primaryAction)}
                       className="editorial-action editorial-action-primary disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -247,8 +306,24 @@ export function TeachingLearningTab({
                     label: rule.appliesToGraph ? 'Graph' : 'No graph target',
                     tone: rule.appliesToGraph ? 'success' : 'neutral',
                   },
+                  {
+                    label: rule.currentRevisionNumber
+                      ? `Revision ${rule.currentRevisionNumber}`
+                      : 'Legacy material',
+                    tone: rule.currentRevisionNumber ? 'info' : 'warning',
+                  },
                 ]}
               />
+              {editingRuleId === rule.id && editForm ? (
+                <TeachingRuleInlineEditor
+                  form={editForm}
+                  error={editError}
+                  disabled={pendingAction !== null}
+                  onChange={setEditForm}
+                  onCancel={cancelEditRule}
+                  onSave={() => void saveEditRule(rule)}
+                />
+              ) : null}
               <StreamDisclosure
                 title="Support and coverage"
                 summary={composite?.label ?? 'Coverage context'}
@@ -267,6 +342,15 @@ export function TeachingLearningTab({
                         rule.rationale ??
                         'No expected evidence has been attached.',
                       tone: rule.expectedEvidence ? 'success' : 'warning',
+                    },
+                    {
+                      label: 'Revision authority',
+                      detail: rule.currentReviewDecision
+                        ? `${formatLabel(rule.currentReviewDecision.decision)} at ${rule.currentReviewDecision.occurredAt}`
+                        : rule.currentRevisionId
+                          ? `Awaiting review for ${rule.currentRevisionId}`
+                          : 'Capture current material before review.',
+                      tone: rule.currentReviewDecision ? 'success' : 'warning',
                     },
                     {
                       label: 'Generation impact',
@@ -361,11 +445,20 @@ export function TeachingLearningTab({
                     Open coverage
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  disabled={!canEditRules || pendingAction !== null || !editReady}
+                  title={editDisabledTitle}
+                  onClick={() => beginEditRule(rule)}
+                  className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Edit
+                </button>
                 <SecondaryActionDisclosure>
                   <button
                     type="button"
-                    disabled={!canReviewRules || pendingAction !== null}
-                    title={!canReviewRules ? reviewDisabledReason : undefined}
+                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                    title={reviewDisabledTitle}
                     onClick={() => onReviewRule(rule.id, 'needs_review')}
                     className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -373,8 +466,8 @@ export function TeachingLearningTab({
                   </button>
                   <button
                     type="button"
-                    disabled={!canReviewRules || pendingAction !== null}
-                    title={!canReviewRules ? reviewDisabledReason : undefined}
+                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                    title={reviewDisabledTitle}
                     onClick={() => onReviewRule(rule.id, 'reject')}
                     className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -382,12 +475,12 @@ export function TeachingLearningTab({
                   </button>
                   <button
                     type="button"
-                    disabled={!canReviewRules || pendingAction !== null}
-                    title={!canReviewRules ? reviewDisabledReason : undefined}
-                    onClick={() => onReviewRule(rule.id, 'deprecate')}
+                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                    title={reviewDisabledTitle}
+                    onClick={() => onReviewRule(rule.id, 'request_changes')}
                     className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Deprecate
+                    Request changes
                   </button>
                 </SecondaryActionDisclosure>
               </EmbeddedActionBar>
@@ -451,23 +544,122 @@ export function TeachingLearningTab({
   );
 }
 
+function TeachingRuleInlineEditor({
+  form,
+  error,
+  disabled,
+  onChange,
+  onCancel,
+  onSave,
+}: {
+  form: TeachingRuleEditForm;
+  error: string | null;
+  disabled: boolean;
+  onChange: (form: TeachingRuleEditForm) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  function patch(update: Partial<TeachingRuleEditForm>) {
+    onChange({ ...form, ...update });
+  }
+
+  return (
+    <div className="rounded-lg border border-[var(--color-teal)]/35 bg-slate-950/60 p-3">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Title
+          <input
+            type="text"
+            value={form.title}
+            disabled={disabled}
+            onChange={(event) => patch({ title: event.target.value })}
+            className="mt-1 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-2 text-sm normal-case text-slate-100 outline-none transition focus:border-[var(--color-teal)] disabled:cursor-not-allowed disabled:opacity-60"
+          />
+        </label>
+        <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Rationale
+          <textarea
+            value={form.rationale}
+            disabled={disabled}
+            rows={3}
+            onChange={(event) => patch({ rationale: event.target.value })}
+            className="mt-1 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-2 text-sm normal-case text-slate-100 outline-none transition focus:border-[var(--color-teal)] disabled:cursor-not-allowed disabled:opacity-60"
+          />
+        </label>
+        <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Acceptable manifestations
+          <textarea
+            value={form.acceptableManifestationsText}
+            disabled={disabled}
+            rows={4}
+            onChange={(event) =>
+              patch({ acceptableManifestationsText: event.target.value })
+            }
+            className="mt-1 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-2 text-sm normal-case text-slate-100 outline-none transition focus:border-[var(--color-teal)] disabled:cursor-not-allowed disabled:opacity-60"
+            placeholder="One manifestation per line"
+          />
+        </label>
+        <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Required differentials
+          <textarea
+            value={form.requiredDifferentialsText}
+            disabled={disabled}
+            rows={4}
+            onChange={(event) =>
+              patch({ requiredDifferentialsText: event.target.value })
+            }
+            className="mt-1 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-2 text-sm normal-case text-slate-100 outline-none transition focus:border-[var(--color-teal)] disabled:cursor-not-allowed disabled:opacity-60"
+            placeholder="One differential per line"
+          />
+        </label>
+      </div>
+      {error ? <p className="mt-2 text-xs text-[var(--color-red)]">{error}</p> : null}
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onCancel}
+          className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onSave}
+          className="editorial-action editorial-action-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          Save revision
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WeakRuleQueue({
   rules,
   coverageByRule,
   canReviewRules,
+  canEditRules,
+  editDisabledReason,
   reviewDisabledReason,
   pendingAction,
+  onEditRule,
   onReviewRule,
   onRowSelect,
 }: {
   rules: TeachingRuleCardViewModel[];
   coverageByRule: Map<string, WorkspaceCoverageMatrixRow>;
   canReviewRules: boolean;
+  canEditRules: boolean;
+  editDisabledReason: string;
   reviewDisabledReason: string;
   pendingAction: string | null;
+  onEditRule: (rule: DiagnosisTeachingRule) => void;
   onReviewRule: (
     ruleId: string,
     action: DiagnosisTeachingRuleReviewAction,
+    note?: string,
   ) => void;
   onRowSelect: (row: WorkspaceCoverageMatrixRow) => void;
 }) {
@@ -495,6 +687,19 @@ function WeakRuleQueue({
       <div className="mt-3 grid gap-2">
         {rules.slice(0, 5).map((rule) => {
           const coverage = coverageByRule.get(rule.id);
+          const primaryAction = primaryTeachingRuleAction(rule.raw);
+          const revisionReady = hasCurrentRevision(rule.raw);
+          const ruleEditDisabledReason = getTeachingRuleEditDisabledReason(
+            rule.raw,
+          );
+          const editDisabledTitle = !canEditRules
+            ? editDisabledReason
+            : ruleEditDisabledReason ?? undefined;
+          const reviewDisabledTitle = !canReviewRules
+            ? reviewDisabledReason
+            : !revisionReady
+              ? 'Current revision unavailable'
+              : undefined;
           return (
             <EditorialRow
               key={rule.id}
@@ -521,16 +726,26 @@ function WeakRuleQueue({
                       Coverage
                     </button>
                   ) : null}
-                  {rule.raw.status !== 'ACTIVE' ? (
+                  <button
+                    type="button"
+                    disabled={
+                      !canEditRules ||
+                      pendingAction !== null ||
+                      ruleEditDisabledReason !== null
+                    }
+                    title={editDisabledTitle}
+                    onClick={() => onEditRule(rule.raw)}
+                    className="editorial-action px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Edit
+                  </button>
+                  {primaryAction ? (
                     <button
                       type="button"
-                      disabled={!canReviewRules || pendingAction !== null}
-                      title={!canReviewRules ? reviewDisabledReason : undefined}
+                      disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                      title={reviewDisabledTitle}
                       onClick={() =>
-                        onReviewRule(
-                          rule.id,
-                          rule.raw.status === 'CANDIDATE' ? 'approve' : 'activate',
-                        )
+                        onReviewRule(rule.id, primaryAction)
                       }
                       className="editorial-action editorial-action-primary px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -564,6 +779,22 @@ function WeakRuleQueue({
       </div>
     </div>
   );
+}
+
+function primaryTeachingRuleAction(
+  rule: DiagnosisTeachingRule,
+): DiagnosisTeachingRuleReviewAction | null {
+  if (rule.status === 'CANDIDATE' || rule.status === 'NEEDS_REVIEW') {
+    return 'approve';
+  }
+  if (rule.status === 'APPROVED') {
+    return 'activate';
+  }
+  return null;
+}
+
+function hasCurrentRevision(rule: DiagnosisTeachingRule) {
+  return Boolean(rule.currentRevisionId && typeof rule.version === 'number');
 }
 
 function summarizeJson(value: unknown) {

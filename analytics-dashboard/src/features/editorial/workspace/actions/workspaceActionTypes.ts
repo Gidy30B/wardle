@@ -148,6 +148,9 @@ type BaseActionPayload = {
 export type TeachingRuleActionPayload = BaseActionPayload & {
   ruleId?: string;
   action?: DiagnosisTeachingRuleReviewAction;
+  expectedVersion?: number;
+  expectedRevisionId?: string;
+  idempotencyKey?: string;
   note?: string;
 };
 
@@ -192,6 +195,8 @@ export type EducationActionPayload = BaseActionPayload & {
 
 export type EditorialBriefActionPayload = BaseActionPayload & {
   action?: DiagnosisEditorialBriefReviewAction;
+  expectedVersion?: number;
+  idempotencyKey?: string;
   note?: string;
 };
 

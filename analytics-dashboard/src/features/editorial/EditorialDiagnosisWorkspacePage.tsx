@@ -817,17 +817,37 @@ export default function EditorialDiagnosisWorkspacePage() {
   function handleReviewTeachingRule(
     ruleId: string,
     action: DiagnosisTeachingRuleReviewAction,
+    note?: string,
   ) {
     if (!canRunSeniorActions) {
       showError(seniorDisabledReason);
       return;
     }
+    const rule = rulesResponse?.rules.find((item) => item.id === ruleId);
+    if (!rule?.currentRevisionId || typeof rule.version !== "number") {
+      showError("Current revision unavailable");
+      return;
+    }
+    const defaultRationale =
+      action === "approve" || action === "activate"
+        ? null
+        : action === "reject"
+          ? "Rejected during Teaching Rule review."
+          : "Changes requested during Teaching Rule review.";
+    const rationale = note?.trim() || defaultRationale;
 
     void runWorkspaceAction({
       id: `teaching-rule-${action}`,
       pending: "Updating teaching rule status...",
       success: "Teaching rule status updated.",
-      action: () => reviewDiagnosisTeachingRule(client, ruleId, action),
+      action: () =>
+        reviewDiagnosisTeachingRule(client, ruleId, {
+          action,
+          expectedVersion: rule.version,
+          expectedRevisionId: rule.currentRevisionId as string,
+          idempotencyKey: `teaching-rule-review:${ruleId}:${rule.currentRevisionId}:${action}`,
+          rationale,
+        }),
     });
   }
 
@@ -1342,6 +1362,7 @@ export default function EditorialDiagnosisWorkspacePage() {
         pendingAction={pendingAction}
         onDismissActionFeedback={clear}
         onRunAction={handleWorkflowAction}
+        onUpdateTeachingRule={handleUpdateTeachingRule}
         onSearchDiagnosisRegistry={handleSearchDiagnosisRegistry}
         onWorkflowChange={setActiveWorkflow}
         onWorkflowTargetChange={setActiveWorkflowTarget}
@@ -1397,6 +1418,8 @@ export default function EditorialDiagnosisWorkspacePage() {
                 onUpdateRule={handleUpdateTeachingRule}
                 onReviewRule={handleReviewTeachingRule}
                 canReviewRules={canRunSeniorActions}
+                canEditRules={access.canAccessEditorial}
+                editDisabledReason="Requires editorial access"
                 reviewDisabledReason={seniorDisabledReason}
                 onRowSelect={openCoverageRow}
               />

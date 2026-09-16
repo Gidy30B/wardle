@@ -38,6 +38,7 @@ import type {
   DiagnosisEditorialBriefResponse,
   DiagnosisEditorialBriefReviewAction,
   DiagnosisEditorialBriefWritePayload,
+  ReviewDiagnosisEditorialBriefPayload,
   DiagnosisTeachingRule,
   DiagnosisTeachingRelationship,
   DiagnosisTeachingRelationshipGenerateResult,
@@ -52,7 +53,7 @@ import type {
   EvidenceGraphGenerateResult,
   EvidenceGraphReviewAction,
   DiagnosisTeachingRuleGenerateResult,
-  DiagnosisTeachingRuleReviewAction,
+  DiagnosisTeachingRuleReviewPayload,
   DiagnosisTeachingRulesResponse,
   DiagnosisTeachingRuleSeedResult,
   DiagnosisTeachingRuleWritePayload,
@@ -947,11 +948,17 @@ export function updateDiagnosisEditorialBrief(
 export function reviewDiagnosisEditorialBrief(
   client: ApiClient,
   diagnosisRegistryId: string,
-  action: DiagnosisEditorialBriefReviewAction,
+  payloadOrAction:
+    | DiagnosisEditorialBriefReviewAction
+    | ReviewDiagnosisEditorialBriefPayload,
 ) {
+  const payload =
+    typeof payloadOrAction === 'string'
+      ? { action: payloadOrAction }
+      : payloadOrAction;
   return client.post<DiagnosisEditorialBrief>(
     `/admin/diagnosis-workspace/${diagnosisRegistryId}/editorial-brief/review`,
-    { action },
+    payload,
   );
 }
 
@@ -1273,11 +1280,11 @@ export function captureCurrentDiagnosisTeachingRuleRevision(
 export function reviewDiagnosisTeachingRule(
   client: ApiClient,
   ruleId: string,
-  action: DiagnosisTeachingRuleReviewAction,
+  payload: DiagnosisTeachingRuleReviewPayload,
 ) {
   return client.post<DiagnosisTeachingRule>(
     `/admin/teaching-rules/${ruleId}/review`,
-    { action },
+    payload,
   );
 }
 

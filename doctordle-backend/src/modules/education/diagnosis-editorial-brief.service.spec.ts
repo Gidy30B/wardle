@@ -18,6 +18,15 @@ describe('DiagnosisEditorialBriefService', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      diagnosisEditorialBriefReviewDecision: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) =>
+            Promise.resolve(briefReviewDecision(data)),
+          ),
+      },
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
     const lifecyclePolicy = {
       assertBootstrapReady: jest.fn().mockResolvedValue(undefined),
@@ -260,22 +269,23 @@ describe('DiagnosisEditorialBriefService', () => {
 
   it('approved active brief is returned for generation context', async () => {
     const { prisma, service } = buildService();
-    prisma.diagnosisEditorialBrief.findFirst.mockResolvedValue(
-      briefRow({
+    const row = briefRow({
         status: 'APPROVED',
         learningGoals: ['Use discriminator reasoning.'],
         requiredTeachingRuleIds: ['rule-1'],
-      }),
+      });
+    prisma.diagnosisEditorialBrief.findFirst.mockResolvedValue(
+      briefWithExactApproval(row),
     );
 
     const context = await service.getApprovedBriefContext('registry-1');
 
-    expect(prisma.diagnosisEditorialBrief.findFirst).toHaveBeenCalledWith({
+    expect(prisma.diagnosisEditorialBrief.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         diagnosisRegistryId: 'registry-1',
         status: { in: ['APPROVED', 'ACTIVE'] },
       },
-    });
+    }));
     expect(context?.learningGoals).toEqual(['Use discriminator reasoning.']);
     expect(context?.requiredTeachingRuleIds).toEqual(['rule-1']);
   });
@@ -295,13 +305,103 @@ describe('DiagnosisEditorialBriefService', () => {
 
     const context = await service.getApprovedBriefContext('registry-1');
 
-    expect(prisma.diagnosisEditorialBrief.findFirst).toHaveBeenCalledWith({
+    expect(prisma.diagnosisEditorialBrief.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         diagnosisRegistryId: 'registry-1',
         status: { in: ['APPROVED', 'ACTIVE'] },
       },
-    });
+    }));
     expect(context).toBeNull();
+  });
+
+  it('excludes status-approved briefs without exact material approval', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisEditorialBrief.findFirst.mockResolvedValue(
+      briefRow({ status: 'APPROVED' }),
+    );
+
+    await expect(
+      service.getApprovedBriefContext('registry-1'),
+    ).resolves.toBeNull();
+  });
+
+  it('material edit invalidates old exact approval', async () => {
+    const { prisma, service } = buildService();
+    const approved = briefWithExactApproval(
+      briefRow({
+        status: 'APPROVED',
+        version: 1,
+        summary: 'Original material.',
+      }),
+    );
+    prisma.diagnosisRegistry.findUnique.mockResolvedValue({
+      id: 'registry-1',
+      canonicalName: 'DKA',
+      displayLabel: 'DKA',
+    });
+    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(approved);
+    prisma.diagnosisEditorialBrief.update.mockResolvedValue(
+      briefRow({
+        ...approved,
+        summary: 'Changed material.',
+        status: 'NEEDS_REVIEW',
+        version: 2,
+      }),
+    );
+
+    const result = await service.updateBrief('registry-1', {
+      summary: 'Changed material.',
+    });
+
+    expect(prisma.diagnosisEditorialBrief.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          summary: 'Changed material.',
+          status: 'NEEDS_REVIEW',
+          version: { increment: 1 },
+        }),
+      }),
+    );
+    expect(result.status).toBe('NEEDS_REVIEW');
+  });
+
+  it('records exact-material approval decisions', async () => {
+    const { prisma, service } = buildService();
+    const brief = briefRow({ status: 'NEEDS_REVIEW', version: 3 });
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+    prisma.diagnosisRegistry.findUnique.mockResolvedValue({
+      id: 'registry-1',
+      canonicalName: 'DKA',
+      displayLabel: 'DKA',
+    });
+    prisma.diagnosisEditorialBrief.findUnique.mockResolvedValue(brief);
+    prisma.diagnosisEditorialBrief.update.mockResolvedValue(
+      briefRow({ ...brief, status: 'APPROVED' }),
+    );
+
+    await service.reviewBrief(
+      'registry-1',
+      {
+        action: 'approve',
+        expectedVersion: 3,
+        idempotencyKey: 'brief-approve-v3',
+      },
+      'senior-1',
+    );
+
+    expect(
+      prisma.diagnosisEditorialBriefReviewDecision.create,
+    ).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        editorialBriefId: 'brief-1',
+        diagnosisRegistryId: 'registry-1',
+        briefVersion: 3,
+        materialHashAtDecision: materialHash,
+        decision: 'APPROVE',
+        actorUserId: 'senior-1',
+        idempotencyKey: 'brief-approve-v3',
+      }),
+    });
   });
 
   it('create validates required fields', async () => {
@@ -500,5 +600,36 @@ function briefRow(overrides: Record<string, unknown> = {}) {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
+  };
+}
+
+function briefReviewDecision(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'decision-1',
+    editorialBriefId: 'brief-1',
+    diagnosisRegistryId: 'registry-1',
+    briefVersion: 1,
+    materialHashAtDecision: 'hash',
+    decision: 'APPROVE',
+    actorUserId: 'senior-1',
+    rationale: null,
+    idempotencyKey: 'brief-approve-1',
+    occurredAt: new Date('2026-01-01T00:00:00.000Z'),
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function briefWithExactApproval(row: ReturnType<typeof briefRow>) {
+  return {
+    ...row,
+    reviewDecisions: [
+      briefReviewDecision({
+        editorialBriefId: row.id,
+        diagnosisRegistryId: row.diagnosisRegistryId,
+        briefVersion: row.version,
+        materialHashAtDecision: buildDiagnosisEditorialBriefMaterialHash(row),
+      }),
+    ],
   };
 }

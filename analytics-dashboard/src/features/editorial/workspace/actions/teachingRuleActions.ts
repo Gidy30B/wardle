@@ -20,19 +20,19 @@ export const runTeachingRuleAction: WorkspaceActionExecutor = (
       return reviewDiagnosisTeachingRule(
         context.client,
         requireRuleId(actionPayload),
-        'approve',
+        buildDiagnosisTeachingRuleReviewPayload(actionPayload, 'approve'),
       );
     case 'teachingRule.reject':
       return reviewDiagnosisTeachingRule(
         context.client,
         requireRuleId(actionPayload),
-        'reject',
+        buildDiagnosisTeachingRuleReviewPayload(actionPayload, 'reject'),
       );
     case 'teachingRule.requestChanges':
       return reviewDiagnosisTeachingRule(
         context.client,
         requireRuleId(actionPayload),
-        'needs_review',
+        buildDiagnosisTeachingRuleReviewPayload(actionPayload, 'request_changes'),
       );
     case 'teachingRule.generateCandidates':
       return generateDiagnosisTeachingRuleCandidates(
@@ -54,4 +54,31 @@ function requireRuleId(payload: TeachingRuleActionPayload): string {
     throw new Error('Teaching rule action requires ruleId.');
   }
   return payload.ruleId;
+}
+
+export function buildDiagnosisTeachingRuleReviewPayload(
+  payload: TeachingRuleActionPayload,
+  action: 'approve' | 'reject' | 'request_changes',
+) {
+  const ruleId = requireRuleId(payload);
+  if (!payload.expectedRevisionId || !payload.expectedVersion) {
+    throw new Error(
+      'Teaching rule review requires expectedRevisionId and expectedVersion.',
+    );
+  }
+  return {
+    action,
+    expectedVersion: payload.expectedVersion,
+    expectedRevisionId: payload.expectedRevisionId,
+    idempotencyKey:
+      payload.idempotencyKey ??
+      `teaching-rule-review:${ruleId}:${payload.expectedRevisionId}:${action}`,
+    rationale:
+      payload.note ??
+      (action === 'approve'
+        ? null
+        : action === 'reject'
+          ? 'Rejected during Teaching Rule review.'
+          : 'Changes requested during Teaching Rule review.'),
+  };
 }

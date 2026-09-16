@@ -8,6 +8,7 @@ import { ReasoningWorkflow } from './workflows/ReasoningWorkflow.tsx';
 import { ReviewQueueWorkflow } from './workflows/ReviewQueueWorkflow.tsx';
 import { TeachingWorkflow } from './workflows/TeachingWorkflow.tsx';
 import type { DiagnosisRegistrySearchItem } from '../../../api/admin.types.ts';
+import type { DiagnosisTeachingRuleWritePayload } from '../../../api/admin.types.ts';
 import type { EditorialWorkflowViewModel } from './viewModels/editorialWorkflowViewModel.ts';
 import type {
   WorkspaceActionAccess,
@@ -26,6 +27,10 @@ export type WorkspaceWorkflowComponentProps = {
   activeBoardId?: WorkspaceBoardId | null;
   activePacketTarget?: WorkspacePacketTarget | null;
   onRunAction: WorkspaceActionRequestHandler;
+  onUpdateTeachingRule?: (
+    ruleId: string,
+    payload: DiagnosisTeachingRuleWritePayload,
+  ) => Promise<boolean>;
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;

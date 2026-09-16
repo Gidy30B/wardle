@@ -10,17 +10,23 @@ import type {
   WorkspaceActionAccess,
   WorkspaceActionRequestHandler,
 } from '../actions/workspaceActionTypes.ts';
+import type { DiagnosisTeachingRuleWritePayload } from '../../../../api/admin.types.ts';
 
 export function TeachingRulesBoard({
   board,
   actionAccess,
   pendingAction,
   onRunAction,
+  onUpdateRule,
 }: {
   board: TeachingRulesBoardViewModel;
   actionAccess: WorkspaceActionAccess;
   pendingAction: string | null;
   onRunAction: WorkspaceActionRequestHandler;
+  onUpdateRule?: (
+    ruleId: string,
+    payload: DiagnosisTeachingRuleWritePayload,
+  ) => Promise<boolean>;
 }) {
   return (
     <div className="space-y-4">
@@ -38,6 +44,7 @@ export function TeachingRulesBoard({
         actionAccess={actionAccess}
         pendingAction={pendingAction}
         onRunAction={onRunAction}
+        onUpdateRule={onUpdateRule}
       />
       <RuleSection
         title="Candidate rules under review"
@@ -46,6 +53,7 @@ export function TeachingRulesBoard({
         actionAccess={actionAccess}
         pendingAction={pendingAction}
         onRunAction={onRunAction}
+        onUpdateRule={onUpdateRule}
       />
       <RuleSection
         title="Weak or unsupported discrimination"
@@ -53,6 +61,7 @@ export function TeachingRulesBoard({
         actionAccess={actionAccess}
         pendingAction={pendingAction}
         onRunAction={onRunAction}
+        onUpdateRule={onUpdateRule}
       />
 
       {!board.itemCount ? (
@@ -71,6 +80,7 @@ function RuleSection({
   actionAccess,
   pendingAction,
   onRunAction,
+  onUpdateRule,
   reviewEnabled = false,
 }: {
   title: string;
@@ -78,6 +88,10 @@ function RuleSection({
   actionAccess: WorkspaceActionAccess;
   pendingAction: string | null;
   onRunAction: WorkspaceActionRequestHandler;
+  onUpdateRule?: (
+    ruleId: string,
+    payload: DiagnosisTeachingRuleWritePayload,
+  ) => Promise<boolean>;
   reviewEnabled?: boolean;
 }) {
   if (!rules.length) return null;
@@ -92,6 +106,7 @@ function RuleSection({
             actionAccess={actionAccess}
             pendingAction={pendingAction}
             onRunAction={onRunAction}
+            onUpdateRule={onUpdateRule}
             reviewEnabled={reviewEnabled}
           />
         ))}

@@ -497,6 +497,15 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
     assert.equal(viewModel.teaching.teachingRules.activeRules.length, 1);
     assert.equal(
+      viewModel.teaching.teachingRules.activeRules[0]?.currentRevisionId,
+      'rule-revision-1',
+    );
+    assert.equal(viewModel.teaching.teachingRules.activeRules[0]?.version, 1);
+    assert.equal(
+      viewModel.teaching.teachingRules.activeRules[0]?.raw.currentRevisionId,
+      'rule-revision-1',
+    );
+    assert.equal(
       viewModel.teaching.teachingRules.activeRules[0]
         ?.supportsDiagnosticDiscrimination,
       true,
@@ -631,6 +640,112 @@ describe('buildEditorialWorkflowViewModel', () => {
     assert.equal(viewModel.teaching.editorialBrief.tone, 'success');
     assert.equal(viewModel.teaching.teachingRules.generationAction?.enabled, true);
     assert.equal(viewModel.teaching.teachingRules.generationBlockedReason, null);
+  });
+
+  it('exposes governed Brief review when APPROVED material lacks exact approval', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: false,
+          summary: 'Osteogenesis Imperfecta scaffold brief.',
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: false,
+            brief: {
+              present: true,
+              authoritative: false,
+              id: 'brief-oi',
+              version: 3,
+              materialHash: 'brief-hash-v3',
+              approvalBasis: 'STATUS_ONLY',
+              blockers: [
+                {
+                  code: 'EDITORIAL_BRIEF_EXACT_APPROVAL_MISSING',
+                  artifactType: 'DiagnosisEditorialBrief',
+                  artifactId: 'brief-oi',
+                  reason: 'Exact current Editorial Brief approval is missing.',
+                },
+              ],
+            },
+          },
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            blockers: ['Exact current Editorial Brief approval is missing.'],
+            summary: 'Current Editorial Brief needs exact governed approval.',
+            nextAction: 'Review Editorial Brief',
+          },
+        }),
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.needsReview, true);
+    assert.deepEqual(viewModel.teaching.editorialBrief.reviewActions, [
+      'editorialBrief.reviewApprove',
+      'editorialBrief.requestChanges',
+      'editorialBrief.reviewReject',
+    ]);
+    const item = viewModel.reviewQueue.items.find(
+      (entry) => entry.kind === 'editorial_brief',
+    );
+    assert.ok(item);
+    assert.equal(item.reviewStatus, 'APPROVED');
+    assert.deepEqual(item.raw, {
+      diagnosisRegistryId: 'dx-1',
+      expectedVersion: 3,
+      version: 3,
+      authoritative: false,
+      authorityBlockers: [
+        {
+          code: 'EDITORIAL_BRIEF_EXACT_APPROVAL_MISSING',
+          artifactType: 'DiagnosisEditorialBrief',
+          artifactId: 'brief-oi',
+          reason: 'Exact current Editorial Brief approval is missing.',
+        },
+      ],
+    });
+  });
+
+  it('does not request another Brief review for already authoritative material', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: true,
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-oi',
+              version: 3,
+              materialHash: 'brief-hash-v3',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+          },
+          scaffold: {
+            ready: true,
+            stage: 'SCAFFOLD_READY',
+            summary: 'Scaffold is ready.',
+            nextAction: null,
+          },
+        }),
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.needsReview, false);
+    assert.deepEqual(viewModel.teaching.editorialBrief.reviewActions, []);
+    assert.equal(
+      viewModel.reviewQueue.items.some((item) => item.kind === 'editorial_brief'),
+      false,
+    );
   });
 
   it('surfaces SCAFFOLD_READY from backend readiness without inventing readiness', () => {
@@ -1910,9 +2025,10 @@ function editorialBriefCandidateProposal(overrides: {
 }
 
 type ScaffoldReadinessFixture =
-  Partial<Omit<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>, 'metadata' | 'bootstrap' | 'scaffold' | 'educationGeneration' | 'caseGeneration'>> & {
+  Partial<Omit<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>, 'metadata' | 'bootstrap' | 'authority' | 'scaffold' | 'educationGeneration' | 'caseGeneration'>> & {
     metadata?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['metadata']>;
     bootstrap?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['bootstrap']>;
+    authority?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['authority']>;
     scaffold?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['scaffold']>;
     educationGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['educationGeneration']>;
     caseGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['caseGeneration']>;
@@ -1946,6 +2062,33 @@ function scaffoldReadiness(
       ready: true,
       summary: 'Bootstrap ready.',
       ...overrides.bootstrap,
+    },
+    authority: {
+      ready: false,
+      metadata: {
+        ready: true,
+        blockers: [],
+      },
+      brief: {
+        present: false,
+        authoritative: false,
+        id: null,
+        version: null,
+        materialHash: null,
+        approvalBasis: 'MISSING',
+        blockers: [],
+      },
+      teachingRules: {
+        requiredObligations: [],
+        satisfiedObligations: [],
+        unsatisfiedObligations: [],
+        authoritativeRuleIds: [],
+        advisoryWarnings: [],
+        blockers: [],
+      },
+      blockers: [],
+      warnings: [],
+      ...overrides.authority,
     },
     scaffold: {
       ...evaluation,

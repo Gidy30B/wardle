@@ -763,14 +763,14 @@ function BriefActionPanel({
       <WorkspaceReviewActionButtons
         actionIds={board.reviewActions}
         access={actionAccess}
-        payload={reviewPayload(board.reviewActions[0])}
+        payload={reviewPayload(board.reviewActions[0], board)}
         pendingAction={pendingAction}
         subjectId={subjectId}
         subjectLabel="Editorial Brief"
         onRunAction={(actionId, _payload, actionSubjectId) =>
           onRunAction(
             actionId,
-            reviewPayload(actionId),
+            reviewPayload(actionId, board),
             actionSubjectId,
           )
         }
@@ -825,15 +825,26 @@ function BriefList({
 
 function reviewPayload(
   actionId: WorkspaceActionId | undefined,
+  board: EditorialBriefBoardViewModel,
 ): EditorialBriefActionPayload {
+  const expectedVersion = board.version ?? undefined;
   if (actionId === 'editorialBrief.reviewApprove') {
-    return { action: 'approve', note: 'Workspace Editorial Brief approval.' };
+    return {
+      action: 'approve',
+      expectedVersion,
+      note: 'Workspace Editorial Brief approval.',
+    };
   }
   if (actionId === 'editorialBrief.reviewReject') {
-    return { action: 'deprecate', note: 'Workspace Editorial Brief rejection.' };
+    return {
+      action: 'reject',
+      expectedVersion,
+      note: 'Workspace Editorial Brief rejection.',
+    };
   }
   return {
-    action: 'needs_review',
+    action: 'request_changes',
+    expectedVersion,
     note: 'Workspace Editorial Brief changes requested.',
   };
 }

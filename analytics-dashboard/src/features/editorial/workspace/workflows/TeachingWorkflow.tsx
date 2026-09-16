@@ -13,6 +13,7 @@ export function TeachingWorkflow({
   activeBoardId,
   activePacketTarget,
   onRunAction,
+  onUpdateTeachingRule,
   onSearchDiagnosisRegistry,
   onNavigate,
 }: WorkspaceWorkflowComponentProps) {
@@ -60,6 +61,7 @@ export function TeachingWorkflow({
           actionAccess={actionAccess}
           pendingAction={pendingAction}
           onRunAction={onRunAction}
+          onUpdateRule={onUpdateTeachingRule}
         />
       ) : (
         <CurriculumCoverageBoard board={workflow.curriculumCoverage} />

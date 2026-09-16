@@ -192,6 +192,8 @@ export type CurriculumCoverageBoardViewModel = WorkflowBoardSummary & {
 
 export type TeachingRuleCardViewModel = {
   id: string;
+  currentRevisionId: string | null;
+  version: number;
   title: string;
   category: string;
   importance: string;
@@ -202,6 +204,7 @@ export type TeachingRuleCardViewModel = {
   appliesToGraph: boolean;
   supportsDiagnosticDiscrimination: boolean;
   warnings: string[];
+  raw: DiagnosisTeachingRule;
   tone: WorkflowTone;
 };
 
@@ -895,7 +898,12 @@ function buildEditorialBriefBoard(
     candidates[0] ??
     null;
   const exists = Boolean(brief.version);
-  const needsReview = ['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '');
+  const briefAuthority = workspace.scaffoldReadiness?.authority?.brief;
+  const lacksExactApproval = isBriefAuthorityPresent(briefAuthority)
+    && briefAuthority?.authoritative === false;
+  const needsReview =
+    ['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '') ||
+    lacksExactApproval;
   const blockers = scaffold?.blockers ?? [];
   const warnings = scaffold?.warnings ?? [];
   const missing = scaffold?.missing ?? [];
@@ -1006,6 +1014,18 @@ function buildEditorialBriefBoard(
         ]
       : [],
   };
+}
+
+function isBriefAuthorityPresent(
+  authority:
+    | NonNullable<
+        NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['authority']
+      >['brief']
+    | undefined,
+) {
+  if (!authority) return false;
+  const alternate = authority as { exists?: boolean };
+  return authority.present === true || alternate.exists === true;
 }
 
 function buildEditorialBriefCandidatePackets(
@@ -1513,6 +1533,8 @@ function mapTeachingRuleCard(
 
   return {
     id: rule.id,
+    currentRevisionId: rule.currentRevisionId,
+    version: rule.version,
     title: rule.title,
     category: rule.category,
     importance: rule.importance,
@@ -1523,6 +1545,7 @@ function mapTeachingRuleCard(
     appliesToGraph: rule.appliesToGraph,
     supportsDiagnosticDiscrimination,
     warnings,
+    raw: rule,
     tone:
       rule.status === 'DEPRECATED'
         ? 'danger'
@@ -2085,7 +2108,13 @@ function mapEditorialBriefQueueItems(
     return [];
   }
 
-  if (!['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '')) {
+  const briefAuthority = workspace.scaffoldReadiness?.authority?.brief;
+  const lacksExactApproval = isBriefAuthorityPresent(briefAuthority)
+    && briefAuthority?.authoritative === false;
+  const reviewableStatus = ['DRAFT', 'NEEDS_REVIEW'].includes(
+    brief.status ?? '',
+  );
+  if (!reviewableStatus && !lacksExactApproval) {
     return [];
   }
 
@@ -2104,7 +2133,10 @@ function mapEditorialBriefQueueItems(
       reviewStatus: brief.status,
       raw: {
         diagnosisRegistryId: workspace.diagnosis.id,
+        expectedVersion: brief.version,
         version: brief.version,
+        authoritative: briefAuthority?.authoritative ?? null,
+        authorityBlockers: briefAuthority?.blockers ?? [],
       },
       groupId: 'drafts',
       editorialReason:

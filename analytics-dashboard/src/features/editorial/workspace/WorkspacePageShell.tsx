@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type {
   DiagnosisEditorialWorkspace,
   DiagnosisRegistrySearchItem,
+  DiagnosisTeachingRuleWritePayload,
 } from '../../../api/admin.types.ts';
 import ActionFeedback, {
   type ActionFeedbackState,
@@ -41,6 +42,7 @@ export function WorkspacePageShell({
   pendingAction,
   onDismissActionFeedback,
   onRunAction,
+  onUpdateTeachingRule,
   onSearchDiagnosisRegistry,
   onWorkflowChange,
   onWorkflowTargetChange,
@@ -52,6 +54,10 @@ export function WorkspacePageShell({
   pendingAction: string | null;
   onDismissActionFeedback: () => void;
   onRunAction: WorkspaceActionRequestHandler;
+  onUpdateTeachingRule?: (
+    ruleId: string,
+    payload: DiagnosisTeachingRuleWritePayload,
+  ) => Promise<boolean>;
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
@@ -139,6 +145,7 @@ export function WorkspacePageShell({
             activeBoardId={navigation.activeBoardId}
             activePacketTarget={navigation.activePacketTarget}
             onRunAction={onRunAction}
+            onUpdateTeachingRule={onUpdateTeachingRule}
             onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
             onNavigate={onWorkflowTargetChange}
           />

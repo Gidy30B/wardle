@@ -2624,16 +2624,74 @@ export type DiagnosisScaffoldReadinessEvaluation = {
   stage: DiagnosisScaffoldReadinessStage;
   ready: boolean;
   blockers: string[];
+  blockerDetails?: DiagnosisScaffoldAuthorityBlocker[];
   warnings: string[];
   missing: string[];
   nextAction: string | null;
   summary: string;
 };
 
+export type DiagnosisScaffoldAuthorityBlocker = {
+  code: string;
+  artifactType:
+    | "DiagnosisRegistry"
+    | "DiagnosisEditorialBrief"
+    | "DiagnosisTeachingRule";
+  artifactId: string | null;
+  reason: string;
+};
+
+export type DiagnosisScaffoldBriefAuthority = {
+  present: boolean;
+  authoritative: boolean;
+  id: string | null;
+  version: number | null;
+  materialHash: string | null;
+  approvalBasis:
+    | "EXACT_MATERIAL_APPROVE_DECISION"
+    | "MISSING"
+    | "STATUS_ONLY"
+    | "NOT_APPROVED_STATUS"
+    | "STALE_APPROVAL"
+    | "REVIEW_REQUIRED";
+  blockers: DiagnosisScaffoldAuthorityBlocker[];
+};
+
+export type DiagnosisScaffoldTeachingRuleObligation = {
+  key: string;
+  source: "editorial_brief.requiredMimicIds";
+  artifactType: "DiagnosisRegistry";
+  artifactId: string;
+  index: number;
+  reason: string;
+};
+
+export type DiagnosisScaffoldTeachingRuleAuthority = {
+  requiredObligations: DiagnosisScaffoldTeachingRuleObligation[];
+  satisfiedObligations: DiagnosisScaffoldTeachingRuleObligation[];
+  unsatisfiedObligations: DiagnosisScaffoldTeachingRuleObligation[];
+  authoritativeRuleIds: string[];
+  advisoryWarnings: string[];
+  blockers: DiagnosisScaffoldAuthorityBlocker[];
+};
+
+export type DiagnosisScaffoldAuthorityContract = {
+  ready: boolean;
+  metadata: {
+    ready: boolean;
+    blockers: DiagnosisScaffoldAuthorityBlocker[];
+  };
+  brief: DiagnosisScaffoldBriefAuthority;
+  teachingRules: DiagnosisScaffoldTeachingRuleAuthority;
+  blockers: DiagnosisScaffoldAuthorityBlocker[];
+  warnings: string[];
+};
+
 export type DiagnosisScaffoldReadinessReport = {
   diagnosisRegistryId: string;
   metadata: DiagnosisScaffoldReadinessEvaluation;
   bootstrap: DiagnosisScaffoldReadinessEvaluation;
+  authority: DiagnosisScaffoldAuthorityContract;
   scaffold: DiagnosisScaffoldReadinessEvaluation;
   educationGeneration: DiagnosisScaffoldReadinessEvaluation;
   caseGeneration: DiagnosisScaffoldReadinessEvaluation;
@@ -3517,8 +3575,22 @@ export type DiagnosisTeachingRuleReviewAction =
   | "approve"
   | "activate"
   | "reject"
-  | "deprecate"
+  | "request_changes"
   | "needs_review";
+
+export type DiagnosisTeachingRuleRevisionReviewDecisionType =
+  | "APPROVE"
+  | "REJECT"
+  | "REQUEST_CHANGES";
+
+export type DiagnosisTeachingRuleReviewPayload = {
+  action: DiagnosisTeachingRuleReviewAction;
+  expectedVersion: number;
+  expectedRevisionId: string;
+  idempotencyKey: string;
+  rationale?: string | null;
+  comment?: string | null;
+};
 
 export type DiagnosisTeachingRule = {
   id: string;
@@ -3527,6 +3599,16 @@ export type DiagnosisTeachingRule = {
   currentRevisionNumber: number | null;
   materialHash: string | null;
   legacyUnrevisioned: boolean;
+  currentReviewDecision?: {
+    id: string;
+    decision: DiagnosisTeachingRuleRevisionReviewDecisionType;
+    reviewedRevisionId: string;
+    revisionNumber: number;
+    materialHash: string;
+    actorUserId: string | null;
+    occurredAt: string;
+    rationale: string | null;
+  } | null;
   revisionHistory?: Array<{
     id: string;
     revisionNumber: number;
@@ -3535,6 +3617,14 @@ export type DiagnosisTeachingRule = {
     captureReason: string;
     createdByUserId: string | null;
     createdAt: string;
+    reviewDecision?: {
+      id: string;
+      decision: DiagnosisTeachingRuleRevisionReviewDecisionType;
+      materialHash: string;
+      actorUserId: string | null;
+      occurredAt: string;
+      rationale: string | null;
+    } | null;
   }>;
   stableKey: string;
   title: string;
@@ -3613,7 +3703,17 @@ export type DiagnosisEditorialBriefReviewAction =
   | "activate"
   | "deprecate"
   | "needs_review"
+  | "reject"
+  | "request_changes"
   | "draft";
+
+export type ReviewDiagnosisEditorialBriefPayload = {
+  action: DiagnosisEditorialBriefReviewAction;
+  expectedVersion?: number;
+  idempotencyKey?: string;
+  rationale?: string | null;
+  comment?: string | null;
+};
 
 export type DiagnosisEditorialBrief = {
   id: string;

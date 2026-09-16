@@ -16,6 +16,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
+import { buildDiagnosisTeachingRuleMaterialHash } from '../admin/diagnosis-teaching-rule-material';
+import { buildDiagnosisEditorialBriefMaterialHash } from '../education/diagnosis-editorial-brief-material';
 
 export type DiagnosisRegistryLifecycleAction =
   | 'activate'
@@ -52,12 +54,56 @@ type RegistryLifecycleRow = {
   editorialBrief: {
     id: string;
     status: string;
+    version: number;
+    summary: string;
+    learningGoals: Prisma.JsonValue;
+    requiredTeachingRuleIds: Prisma.JsonValue;
+    requiredMimicIds: Prisma.JsonValue | null;
+    requiredPitfalls: Prisma.JsonValue | null;
+    keyInvestigations: Prisma.JsonValue | null;
+    managementAnchors: Prisma.JsonValue | null;
+    difficultyGuidance: Prisma.JsonValue | null;
+    caseGenerationGuidance: Prisma.JsonValue | null;
+    educationGuidance: Prisma.JsonValue | null;
+    graphGuidance: Prisma.JsonValue | null;
+    reviewDecisions: Array<{
+      decision: string;
+      briefVersion: number;
+      materialHashAtDecision: string;
+    }>;
   } | null;
   teachingRules: Array<{
     id: string;
+    stableKey?: string | null;
     status: string;
     category?: string | null;
     importance?: string | null;
+    requiredDifferentials?: Prisma.JsonValue | null;
+    sourceConcepts?: Prisma.JsonValue | null;
+    currentRevisionId?: string | null;
+    currentRevision?: {
+      id: string;
+      teachingRuleId: string;
+      title: string;
+      category: string;
+      importance: string;
+      rationale: string | null;
+      acceptableManifestations: Prisma.JsonValue | null;
+      requiredDifferentials: Prisma.JsonValue | null;
+      expectedEvidence: Prisma.JsonValue | null;
+      difficultyHints: Prisma.JsonValue | null;
+      sourceConcepts: Prisma.JsonValue | null;
+      avoidTooEarly: boolean;
+      appliesToEducation: boolean;
+      appliesToCaseGeneration: boolean;
+      appliesToGraph: boolean;
+      source: string;
+      materialHash: string;
+      reviewDecisions: Array<{
+        decision: string;
+        materialHashAtDecision: string;
+      }>;
+    } | null;
     appliesToEducation?: boolean;
     appliesToCaseGeneration: boolean;
   }>;
@@ -141,16 +187,74 @@ export type ScaffoldReadinessEvaluation = {
   stage: ScaffoldReadinessStage;
   ready: boolean;
   blockers: string[];
+  blockerDetails?: ScaffoldAuthorityBlocker[];
   warnings: string[];
   missing: string[];
   nextAction: string | null;
   summary: string;
 };
 
+export type ScaffoldAuthorityBlocker = {
+  code: string;
+  artifactType:
+    | 'DiagnosisRegistry'
+    | 'DiagnosisEditorialBrief'
+    | 'DiagnosisTeachingRule';
+  artifactId: string | null;
+  reason: string;
+};
+
+export type ScaffoldBriefAuthority = {
+  present: boolean;
+  authoritative: boolean;
+  id: string | null;
+  version: number | null;
+  materialHash: string | null;
+  approvalBasis:
+    | 'EXACT_MATERIAL_APPROVE_DECISION'
+    | 'MISSING'
+    | 'STATUS_ONLY'
+    | 'NOT_APPROVED_STATUS'
+    | 'STALE_APPROVAL'
+    | 'REVIEW_REQUIRED';
+  blockers: ScaffoldAuthorityBlocker[];
+};
+
+export type ScaffoldTeachingRuleObligation = {
+  key: string;
+  source: 'editorial_brief.requiredMimicIds';
+  artifactType: 'DiagnosisRegistry';
+  artifactId: string;
+  index: number;
+  reason: string;
+};
+
+export type ScaffoldTeachingRuleAuthority = {
+  requiredObligations: ScaffoldTeachingRuleObligation[];
+  satisfiedObligations: ScaffoldTeachingRuleObligation[];
+  unsatisfiedObligations: ScaffoldTeachingRuleObligation[];
+  authoritativeRuleIds: string[];
+  advisoryWarnings: string[];
+  blockers: ScaffoldAuthorityBlocker[];
+};
+
+export type ScaffoldAuthorityContract = {
+  ready: boolean;
+  metadata: {
+    ready: boolean;
+    blockers: ScaffoldAuthorityBlocker[];
+  };
+  brief: ScaffoldBriefAuthority;
+  teachingRules: ScaffoldTeachingRuleAuthority;
+  blockers: ScaffoldAuthorityBlocker[];
+  warnings: string[];
+};
+
 export type ScaffoldReadinessReport = {
   diagnosisRegistryId: string;
   metadata: ScaffoldReadinessEvaluation;
   bootstrap: ScaffoldReadinessEvaluation;
+  authority: ScaffoldAuthorityContract;
   scaffold: ScaffoldReadinessEvaluation;
   educationGeneration: ScaffoldReadinessEvaluation;
   caseGeneration: ScaffoldReadinessEvaluation;
@@ -226,9 +330,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
 
   async assertTeachingRuleGenerationReady(diagnosisRegistryId: string) {
     const readiness = await this.getScaffoldReadiness(diagnosisRegistryId);
-    const missingApprovedBrief = readiness.scaffold.missing.some((item) =>
-      item.includes('Editorial Brief'),
-    );
+    const missingApprovedBrief = !readiness.authority.brief.authoritative;
     const blockers = [
       ...readiness.metadata.blockers,
       ...(missingApprovedBrief ? ['Approved Editorial Brief is required'] : []),
@@ -683,14 +785,64 @@ export class DiagnosisRegistryLifecyclePolicyService {
           select: {
             id: true,
             status: true,
+            version: true,
+            summary: true,
+            learningGoals: true,
+            requiredTeachingRuleIds: true,
+            requiredMimicIds: true,
+            requiredPitfalls: true,
+            keyInvestigations: true,
+            managementAnchors: true,
+            difficultyGuidance: true,
+            caseGenerationGuidance: true,
+            educationGuidance: true,
+            graphGuidance: true,
+            reviewDecisions: {
+              select: {
+                decision: true,
+                briefVersion: true,
+                materialHashAtDecision: true,
+              },
+            },
           },
         },
         teachingRules: {
           select: {
             id: true,
+            stableKey: true,
             status: true,
             category: true,
             importance: true,
+            requiredDifferentials: true,
+            sourceConcepts: true,
+            currentRevisionId: true,
+            currentRevision: {
+              select: {
+                id: true,
+                teachingRuleId: true,
+                title: true,
+                category: true,
+                importance: true,
+                rationale: true,
+                acceptableManifestations: true,
+                requiredDifferentials: true,
+                expectedEvidence: true,
+                difficultyHints: true,
+                sourceConcepts: true,
+                avoidTooEarly: true,
+                appliesToEducation: true,
+                appliesToCaseGeneration: true,
+                appliesToGraph: true,
+                source: true,
+                materialHash: true,
+                reviewDecisions: {
+                  select: {
+                    decision: true,
+                    materialHashAtDecision: true,
+                  },
+                },
+              },
+            },
             appliesToEducation: true,
             appliesToCaseGeneration: true,
           },
@@ -770,14 +922,64 @@ export class DiagnosisRegistryLifecyclePolicyService {
           select: {
             id: true,
             status: true,
+            version: true,
+            summary: true,
+            learningGoals: true,
+            requiredTeachingRuleIds: true,
+            requiredMimicIds: true,
+            requiredPitfalls: true,
+            keyInvestigations: true,
+            managementAnchors: true,
+            difficultyGuidance: true,
+            caseGenerationGuidance: true,
+            educationGuidance: true,
+            graphGuidance: true,
+            reviewDecisions: {
+              select: {
+                decision: true,
+                briefVersion: true,
+                materialHashAtDecision: true,
+              },
+            },
           },
         },
         teachingRules: {
           select: {
             id: true,
+            stableKey: true,
             status: true,
             category: true,
             importance: true,
+            requiredDifferentials: true,
+            sourceConcepts: true,
+            currentRevisionId: true,
+            currentRevision: {
+              select: {
+                id: true,
+                teachingRuleId: true,
+                title: true,
+                category: true,
+                importance: true,
+                rationale: true,
+                acceptableManifestations: true,
+                requiredDifferentials: true,
+                expectedEvidence: true,
+                difficultyHints: true,
+                sourceConcepts: true,
+                avoidTooEarly: true,
+                appliesToEducation: true,
+                appliesToCaseGeneration: true,
+                appliesToGraph: true,
+                source: true,
+                materialHash: true,
+                reviewDecisions: {
+                  select: {
+                    decision: true,
+                    materialHashAtDecision: true,
+                  },
+                },
+              },
+            },
             appliesToEducation: true,
             appliesToCaseGeneration: true,
           },
@@ -1033,14 +1235,15 @@ export class DiagnosisRegistryLifecyclePolicyService {
 
   private hasApprovedTeachingRules(registry: RegistryLifecycleRow): boolean {
     return (registry.teachingRules ?? []).some((rule) =>
-      APPROVED_RULE_STATUSES.has(rule.status),
+      this.isGovernedApprovedTeachingRule(rule),
     );
   }
 
   private hasCaseGenerationRules(registry: RegistryLifecycleRow): boolean {
     return (registry.teachingRules ?? []).some(
       (rule) =>
-        rule.appliesToCaseGeneration && APPROVED_RULE_STATUSES.has(rule.status),
+        rule.appliesToCaseGeneration &&
+        this.isGovernedApprovedTeachingRule(rule),
     );
   }
 
@@ -1062,7 +1265,8 @@ export class DiagnosisRegistryLifecyclePolicyService {
   ): ScaffoldReadinessReport {
     const metadata = this.metadataReadiness(registry);
     const bootstrap = this.bootstrapReadiness(registry, metadata);
-    const scaffold = this.scaffoldReadiness(registry, metadata);
+    const authority = this.buildScaffoldAuthority(registry, metadata);
+    const scaffold = this.scaffoldReadiness(registry, metadata, authority);
     const educationGeneration = this.downstreamGenerationReadiness({
       stage: 'EDUCATION_GENERATION_READY',
       registry,
@@ -1082,6 +1286,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
       diagnosisRegistryId: registry.id,
       metadata,
       bootstrap,
+      authority,
       scaffold,
       educationGeneration,
       caseGeneration,
@@ -1156,81 +1361,286 @@ export class DiagnosisRegistryLifecyclePolicyService {
     });
   }
 
+  private buildScaffoldAuthority(
+    registry: RegistryLifecycleRow,
+    metadata: ScaffoldReadinessEvaluation,
+  ): ScaffoldAuthorityContract {
+    const metadataAuthorityBlockers = metadata.blockers.map(
+      (reason, index) => ({
+        code: this.metadataBlockerCode(metadata.missing[index] ?? reason),
+        artifactType: 'DiagnosisRegistry' as const,
+        artifactId: registry.id,
+        reason,
+      }),
+    );
+    const brief = this.buildBriefAuthority(registry);
+    const teachingRules = this.buildTeachingRuleAuthority(registry, brief);
+    const blockers = this.uniqueBlockers([
+      ...metadataAuthorityBlockers,
+      ...brief.blockers,
+      ...teachingRules.blockers,
+    ]);
+
+    return {
+      ready: blockers.length === 0,
+      metadata: {
+        ready: metadata.ready,
+        blockers: metadataAuthorityBlockers,
+      },
+      brief,
+      teachingRules,
+      blockers,
+      warnings: [],
+    };
+  }
+
+  private buildBriefAuthority(
+    registry: RegistryLifecycleRow,
+  ): ScaffoldBriefAuthority {
+    const brief = registry.editorialBrief;
+    if (!brief) {
+      return {
+        present: false,
+        authoritative: false,
+        id: null,
+        version: null,
+        materialHash: null,
+        approvalBasis: 'MISSING',
+        blockers: [
+          {
+            code: 'EDITORIAL_BRIEF_MISSING',
+            artifactType: 'DiagnosisEditorialBrief',
+            artifactId: null,
+            reason: 'Editorial Brief is missing',
+          },
+        ],
+      };
+    }
+
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+    const reviewDecisions = brief.reviewDecisions ?? [];
+    const exactApproval = reviewDecisions.some(
+      (decision) =>
+        decision.decision === 'APPROVE' &&
+        decision.briefVersion === brief.version &&
+        decision.materialHashAtDecision === materialHash,
+    );
+    if (exactApproval) {
+      return {
+        present: true,
+        authoritative: true,
+        id: brief.id,
+        version: brief.version,
+        materialHash,
+        approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+        blockers: [],
+      };
+    }
+
+    const hasAnyApproval = reviewDecisions.some(
+      (decision) => decision.decision === 'APPROVE',
+    );
+    const statusOnlyApproval = APPROVED_BRIEF_STATUSES.has(brief.status);
+    const approvalBasis = hasAnyApproval
+      ? 'STALE_APPROVAL'
+      : statusOnlyApproval
+        ? 'STATUS_ONLY'
+        : REVIEWABLE_BRIEF_STATUSES.has(brief.status)
+          ? 'REVIEW_REQUIRED'
+          : 'NOT_APPROVED_STATUS';
+
+    return {
+      present: true,
+      authoritative: false,
+      id: brief.id,
+      version: brief.version,
+      materialHash,
+      approvalBasis,
+      blockers: [
+        {
+          code:
+            approvalBasis === 'STALE_APPROVAL'
+              ? 'EDITORIAL_BRIEF_APPROVAL_STALE'
+              : 'EDITORIAL_BRIEF_EXACT_APPROVAL_MISSING',
+          artifactType: 'DiagnosisEditorialBrief',
+          artifactId: brief.id,
+          reason:
+            approvalBasis === 'STALE_APPROVAL'
+              ? 'Editorial Brief approval does not match the current material'
+              : 'Editorial Brief requires exact-material approval',
+        },
+      ],
+    };
+  }
+
+  private buildTeachingRuleAuthority(
+    registry: RegistryLifecycleRow,
+    brief: ScaffoldBriefAuthority,
+  ): ScaffoldTeachingRuleAuthority {
+    const authoritativeRules = this.approvedScaffoldRules(registry);
+    const requiredObligations =
+      brief.authoritative && registry.editorialBrief
+        ? this.requiredMimicObligations(registry)
+        : [];
+    const satisfiedObligations = requiredObligations.filter((obligation) =>
+      authoritativeRules.some((rule) =>
+        this.ruleCoversRequiredMimic(rule, obligation.artifactId),
+      ),
+    );
+    const satisfiedKeys = new Set(
+      satisfiedObligations.map((obligation) => obligation.key),
+    );
+    const unsatisfiedObligations = requiredObligations.filter(
+      (obligation) => !satisfiedKeys.has(obligation.key),
+    );
+    const blockers: ScaffoldAuthorityBlocker[] = [];
+
+    if (brief.authoritative && !authoritativeRules.length) {
+      blockers.push({
+        code: 'TEACHING_RULE_EXACT_APPROVAL_MISSING',
+        artifactType: 'DiagnosisTeachingRule',
+        artifactId: null,
+        reason: 'Approved Teaching Rules are insufficient',
+      });
+    }
+
+    for (const obligation of unsatisfiedObligations) {
+      blockers.push({
+        code: 'REQUIRED_MIMIC_TEACHING_RULE_MISSING',
+        artifactType: 'DiagnosisRegistry',
+        artifactId: obligation.artifactId,
+        reason: obligation.reason,
+      });
+    }
+
+    return {
+      requiredObligations,
+      satisfiedObligations,
+      unsatisfiedObligations,
+      authoritativeRuleIds: authoritativeRules.map((rule) => rule.id),
+      advisoryWarnings: this.teachingRuleAdvisoryWarnings(authoritativeRules),
+      blockers,
+    };
+  }
+
+  private requiredMimicObligations(
+    registry: RegistryLifecycleRow,
+  ): ScaffoldTeachingRuleObligation[] {
+    return this.stringArray(registry.editorialBrief?.requiredMimicIds).map(
+      (mimicId, index) => ({
+        key: `editorial_brief.requiredMimicIds.${index}:${mimicId}`,
+        source: 'editorial_brief.requiredMimicIds',
+        artifactType: 'DiagnosisRegistry',
+        artifactId: mimicId,
+        index,
+        reason: `Required mimic ${mimicId} must be covered by an authoritative differential Teaching Rule`,
+      }),
+    );
+  }
+
+  private ruleCoversRequiredMimic(
+    rule: RegistryLifecycleRow['teachingRules'][number],
+    requiredMimicId: string,
+  ): boolean {
+    if (rule.currentRevision?.category !== 'differential_concept') {
+      return false;
+    }
+    return this.objectArray(rule.currentRevision.requiredDifferentials).some(
+      (differential) =>
+        differential.registryId === requiredMimicId ||
+        differential.diagnosisRegistryId === requiredMimicId ||
+        differential.requiredMimicRegistryId === requiredMimicId,
+    );
+  }
+
+  private teachingRuleAdvisoryWarnings(
+    rules: RegistryLifecycleRow['teachingRules'],
+  ): string[] {
+    const categories = new Set(
+      rules.map((rule) => rule.currentRevision?.category).filter(Boolean),
+    );
+    const warnings: string[] = [];
+    if (
+      rules.length > 0 &&
+      !(
+        categories.has('finding_concept') ||
+        categories.has('exam_mechanism') ||
+        categories.has('differential_concept')
+      )
+    ) {
+      warnings.push(
+        'Teaching Rules do not yet include diagnostic reasoning concepts',
+      );
+    }
+    if (
+      rules.length > 0 &&
+      !(
+        categories.has('investigation_concept') ||
+        categories.has('management_concept') ||
+        categories.has('pitfall_concept')
+      )
+    ) {
+      warnings.push(
+        'Teaching Rules do not yet include investigation, management, or pitfall anchors',
+      );
+    }
+    if (
+      rules.length > 0 &&
+      !rules.some(
+        (rule) =>
+          rule.currentRevision?.importance === 'critical' ||
+          rule.currentRevision?.importance === 'high',
+      )
+    ) {
+      warnings.push('No high-importance Teaching Rule is present yet');
+    }
+    return warnings;
+  }
+
   private scaffoldReadiness(
     registry: RegistryLifecycleRow,
     metadata: ScaffoldReadinessEvaluation,
+    authority: ScaffoldAuthorityContract,
   ): ScaffoldReadinessEvaluation {
-    const blockers = [...metadata.blockers];
-    const warnings = [...metadata.warnings];
-    const missing = [...metadata.missing];
-    const approvedBrief = this.hasApprovedBrief(registry);
+    const blockers = authority.blockers.map((blocker) => blocker.reason);
+    const warnings = this.unique([
+      ...metadata.warnings,
+      ...authority.warnings,
+      ...authority.teachingRules.advisoryWarnings,
+    ]);
+    const missing = [
+      ...metadata.missing,
+      ...authority.blockers.map((blocker) => blocker.code),
+    ];
+    const approvedBrief = authority.brief.authoritative;
     const reviewableBrief = Boolean(
       registry.editorialBrief &&
       REVIEWABLE_BRIEF_STATUSES.has(registry.editorialBrief.status),
     );
-    const rules = this.approvedScaffoldRules(registry);
-    const educationRules = rules.filter((rule) => rule.appliesToEducation);
-    const caseRules = rules.filter((rule) => rule.appliesToCaseGeneration);
-    const categories = new Set(
-      rules.map((rule) => rule.category).filter(Boolean),
-    );
-    const hasClinicalPattern =
-      categories.has('finding_concept') ||
-      categories.has('exam_mechanism') ||
-      categories.has('differential_concept');
-    const hasOperationalAnchor =
-      categories.has('investigation_concept') ||
-      categories.has('management_concept') ||
-      categories.has('pitfall_concept');
 
-    if (!registry.editorialBrief) {
-      blockers.push('Editorial Brief is missing');
-      missing.push('Editorial Brief');
-    } else if (!approvedBrief) {
-      blockers.push('Editorial Brief must be approved or active');
-      missing.push('approved Editorial Brief');
-    }
     if (reviewableBrief && !approvedBrief) {
       warnings.push('Editorial Brief is awaiting review');
     }
-    if (educationRules.length < 3 || caseRules.length < 2) {
-      blockers.push('Approved Teaching Rules are insufficient');
-      missing.push('approved Teaching Rules');
-    }
-    if (!hasClinicalPattern) {
-      blockers.push(
-        'Teaching Rules must include diagnostic reasoning concepts',
-      );
-      missing.push('diagnostic reasoning Teaching Rules');
-    }
-    if (!hasOperationalAnchor) {
-      blockers.push(
-        'Teaching Rules must include investigation, management, or pitfall anchors',
-      );
-      missing.push('operational Teaching Rule anchors');
-    }
     if (
-      !rules.some(
-        (rule) => rule.importance === 'critical' || rule.importance === 'high',
-      )
+      !authority.teachingRules.authoritativeRuleIds.length &&
+      approvedBrief
     ) {
-      blockers.push('At least one high-importance Teaching Rule is required');
-      missing.push('high-importance Teaching Rule');
-    }
-    if (!rules.length && approvedBrief) {
       warnings.push('Teaching Rules are still being assembled');
     }
 
     const nextAction = this.nextScaffoldAction({
       registry,
       approvedBrief,
-      rules,
+      rules: (registry.teachingRules ?? []).filter((rule) =>
+        authority.teachingRules.authoritativeRuleIds.includes(rule.id),
+      ),
       blockers,
     });
     return this.scaffoldEvaluation({
       stage: blockers.length ? 'SCAFFOLD_IN_REVIEW' : 'SCAFFOLD_READY',
       ready: blockers.length === 0,
       blockers,
+      blockerDetails: authority.blockers,
       warnings,
       missing,
       nextAction,
@@ -1286,8 +1696,38 @@ export class DiagnosisRegistryLifecyclePolicyService {
   private approvedScaffoldRules(registry: RegistryLifecycleRow) {
     return (registry.teachingRules ?? []).filter(
       (rule) =>
-        APPROVED_RULE_STATUSES.has(rule.status) &&
+        this.isGovernedApprovedTeachingRule(rule) &&
         (!rule.category || SCAFFOLD_RULE_CATEGORIES.has(rule.category)),
+    );
+  }
+
+  private isGovernedApprovedTeachingRule(
+    rule: RegistryLifecycleRow['teachingRules'][number],
+  ): boolean {
+    if (
+      !APPROVED_RULE_STATUSES.has(rule.status) ||
+      rule.status === 'DEPRECATED' ||
+      rule.status === 'REJECTED' ||
+      rule.status === 'NEEDS_REVIEW' ||
+      !rule.currentRevisionId ||
+      !rule.currentRevision ||
+      rule.currentRevision.id !== rule.currentRevisionId ||
+      rule.currentRevision.teachingRuleId !== rule.id
+    ) {
+      return false;
+    }
+
+    const computedHash = buildDiagnosisTeachingRuleMaterialHash(
+      rule.currentRevision,
+    );
+    if (computedHash !== rule.currentRevision.materialHash) {
+      return false;
+    }
+
+    return rule.currentRevision.reviewDecisions.some(
+      (decision) =>
+        decision.decision === 'APPROVE' &&
+        decision.materialHashAtDecision === rule.currentRevision?.materialHash,
     );
   }
 
@@ -1316,6 +1756,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
     stage: ScaffoldReadinessStage;
     ready: boolean;
     blockers: string[];
+    blockerDetails?: ScaffoldAuthorityBlocker[];
     warnings: string[];
     missing: string[];
     nextAction: string | null;
@@ -1325,6 +1766,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
       stage: input.stage,
       ready: input.ready,
       blockers: this.unique(input.blockers),
+      blockerDetails: input.blockerDetails,
       warnings: this.unique(input.warnings),
       missing: this.unique(input.missing),
       nextAction: input.nextAction,
@@ -1417,6 +1859,54 @@ export class DiagnosisRegistryLifecyclePolicyService {
 
   private unique(values: string[]): string[] {
     return Array.from(new Set(values.filter((value) => value.trim())));
+  }
+
+  private uniqueBlockers(
+    blockers: ScaffoldAuthorityBlocker[],
+  ): ScaffoldAuthorityBlocker[] {
+    const seen = new Set<string>();
+    return blockers.filter((blocker) => {
+      const key = `${blocker.code}:${blocker.artifactType}:${blocker.artifactId ?? ''}:${blocker.reason}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  }
+
+  private metadataBlockerCode(value: string): string {
+    switch (value) {
+      case 'canonicalName':
+        return 'METADATA_CANONICAL_NAME_MISSING';
+      case 'displayLabel':
+        return 'METADATA_DISPLAY_LABEL_MISSING';
+      case 'canonicalNormalized':
+        return 'METADATA_CANONICAL_NORMALIZED_MISSING';
+      case 'active diagnosis':
+        return 'METADATA_ACTIVE_DIAGNOSIS_REQUIRED';
+      case 'specialty':
+        return 'METADATA_SPECIALTY_MISSING';
+      case 'category or bodySystem':
+        return 'METADATA_CATEGORY_OR_BODY_SYSTEM_MISSING';
+      default:
+        return 'METADATA_INCOMPLETE';
+    }
+  }
+
+  private stringArray(value: unknown): string[] {
+    return Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string')
+      : [];
+  }
+
+  private objectArray(value: unknown): Array<Record<string, unknown>> {
+    return Array.isArray(value)
+      ? value.filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === 'object' && item !== null && !Array.isArray(item),
+        )
+      : [];
   }
 
   private toLifecycleStateSnapshot(

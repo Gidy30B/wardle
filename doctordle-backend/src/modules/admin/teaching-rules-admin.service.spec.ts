@@ -1,11 +1,34 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { GeneratedTeachingRuleCandidates } from './diagnosis-teaching-rule-generation.service';
+import { buildDiagnosisTeachingRuleMaterialHash } from './diagnosis-teaching-rule-material';
 import { TeachingRulesAdminService } from './teaching-rules-admin.service';
 
 const diagnosisRegistryId = '11111111-1111-4111-8111-111111111111';
 const ruleId = '22222222-2222-4222-8222-222222222222';
 const revisionId = '33333333-3333-4333-8333-333333333333';
+const structuredDifferential = {
+  diagnosis: 'Nutritional Vitamin D Deficiency Rickets',
+  whyConfused: 'Both can cause fragility fractures.',
+  keySeparator: 'Low vitamin D with metaphyseal radiographic change.',
+  diagnosisRegistryId: '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+};
+const defaultMaterialHash = buildDiagnosisTeachingRuleMaterialHash({
+  title: 'Potassium before insulin',
+  category: 'management_concept',
+  importance: 'critical',
+  rationale: 'Insulin can worsen hypokalemia.',
+  acceptableManifestations: ['check potassium before insulin'],
+  requiredDifferentials: [],
+  expectedEvidence: {},
+  difficultyHints: {},
+  sourceConcepts: [],
+  avoidTooEarly: false,
+  appliesToEducation: true,
+  appliesToCaseGeneration: true,
+  appliesToGraph: false,
+  source: 'EDITOR_CREATED',
+});
 
 describe('TeachingRulesAdminService', () => {
   function buildRevision(overrides: Record<string, unknown> = {}) {
@@ -28,11 +51,27 @@ describe('TeachingRulesAdminService', () => {
       appliesToCaseGeneration: true,
       appliesToGraph: false,
       source: 'EDITOR_CREATED',
-      materialHash:
-        '1111111111111111111111111111111111111111111111111111111111111111',
+      materialHash: defaultMaterialHash,
       provenance: {},
       captureReason: 'INITIAL_CREATE',
       createdByUserId: null,
+      createdAt: new Date('2026-06-01T00:00:00.000Z'),
+      ...overrides,
+    };
+  }
+
+  function buildReviewDecision(overrides: Record<string, unknown> = {}) {
+    return {
+      id: '44444444-4444-4444-8444-444444444444',
+      teachingRuleId: ruleId,
+      teachingRuleRevisionId: revisionId,
+      revisionNumber: 1,
+      materialHashAtDecision: defaultMaterialHash,
+      decision: 'APPROVE',
+      actorUserId: 'senior-1',
+      rationale: null,
+      idempotencyKey: 'approve-r1',
+      occurredAt: new Date('2026-06-01T00:00:00.000Z'),
       createdAt: new Date('2026-06-01T00:00:00.000Z'),
       ...overrides,
     };
@@ -65,14 +104,16 @@ describe('TeachingRulesAdminService', () => {
       updatedAt: new Date('2026-06-01T00:00:00.000Z'),
       currentRevision,
       revisions: [currentRevision],
+      reviewDecisions: [],
       ...overrides,
     };
   }
 
   function buildService(
     generation: GeneratedTeachingRuleCandidates = generatedRules(),
+    initialRule = buildRule(),
   ) {
-    let lastRule = buildRule();
+    let lastRule = initialRule;
     const prisma = {
       diagnosisRegistry: {
         findUnique: jest.fn().mockResolvedValue({
@@ -88,8 +129,8 @@ describe('TeachingRulesAdminService', () => {
         }),
       },
       diagnosisTeachingRule: {
-        findMany: jest.fn().mockResolvedValue([buildRule()]),
-        findUnique: jest.fn().mockResolvedValue(buildRule()),
+        findMany: jest.fn().mockResolvedValue([initialRule]),
+        findUnique: jest.fn().mockResolvedValue(initialRule),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest
           .fn()
@@ -113,13 +154,21 @@ describe('TeachingRulesAdminService', () => {
           });
           return Promise.resolve(lastRule);
         }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue(buildRule()),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(initialRule),
       },
       diagnosisTeachingRuleRevision: {
         upsert: jest
           .fn()
           .mockImplementation(({ create }) =>
             Promise.resolve(buildRevision(create)),
+          ),
+      },
+      diagnosisTeachingRuleRevisionReviewDecision: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) =>
+            Promise.resolve(buildReviewDecision(data)),
           ),
       },
       $transaction: jest.fn((callback) => callback(prisma)),
@@ -250,6 +299,7 @@ describe('TeachingRulesAdminService', () => {
         data: expect.objectContaining({
           title: 'Potassium safety before insulin',
           importance: 'high',
+          status: 'NEEDS_REVIEW',
         }),
       }),
     );
@@ -274,6 +324,131 @@ describe('TeachingRulesAdminService', () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    ['rationale', { rationale: 'Use labs and x-ray pattern to separate rickets.' }],
+    ['title', { title: 'Separate OI from vitamin D deficiency rickets' }],
+  ])(
+    'material edit of %s preserves omitted structured required differentials',
+    async (_field, update) => {
+      const ruleWithStructuredDifferential = buildRule({
+        requiredDifferentials: [structuredDifferential],
+        currentRevision: buildRevision({
+          requiredDifferentials: [structuredDifferential],
+        }),
+      });
+      const { prisma, service } = buildService(
+        generatedRules(),
+        ruleWithStructuredDifferential,
+      );
+
+      await service.updateRule(ruleId, {
+        ...update,
+        expectedVersion: 1,
+        expectedCurrentRevisionId: revisionId,
+      });
+
+      expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: ruleId },
+          data: expect.not.objectContaining({
+            requiredDifferentials: expect.anything(),
+          }),
+        }),
+      );
+      expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            revisionNumber: 2,
+            baseRevisionId: revisionId,
+            requiredDifferentials: [structuredDifferential],
+          }),
+          update: {},
+        }),
+      );
+    },
+  );
+
+  it('material edit can explicitly replace structured required differentials', async () => {
+    const ruleWithStructuredDifferential = buildRule({
+      requiredDifferentials: [structuredDifferential],
+      currentRevision: buildRevision({
+        requiredDifferentials: [structuredDifferential],
+      }),
+    });
+    const replacement = [
+      {
+        diagnosisRegistryId: '99999999-9999-4999-8999-999999999999',
+        diagnosis: 'Hypophosphatasia',
+      },
+    ];
+    const { prisma, service } = buildService(
+      generatedRules(),
+      ruleWithStructuredDifferential,
+    );
+
+    await service.updateRule(ruleId, {
+      requiredDifferentials: replacement,
+      expectedVersion: 1,
+      expectedCurrentRevisionId: revisionId,
+    });
+
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: ruleId },
+        data: expect.objectContaining({
+          requiredDifferentials: replacement,
+        }),
+      }),
+    );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          requiredDifferentials: replacement,
+        }),
+      }),
+    );
+  });
+
+  it('material edit can explicitly clear structured required differentials without carrying prior approval', async () => {
+    const ruleWithApproval = buildRule({
+      status: 'APPROVED',
+      requiredDifferentials: [structuredDifferential],
+      currentRevision: buildRevision({
+        requiredDifferentials: [structuredDifferential],
+      }),
+      reviewDecisions: [buildReviewDecision()],
+    });
+    const { prisma, service } = buildService(generatedRules(), ruleWithApproval);
+
+    await service.updateRule(ruleId, {
+      requiredDifferentials: [],
+      expectedVersion: 1,
+      expectedCurrentRevisionId: revisionId,
+    });
+
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: ruleId },
+        data: expect.objectContaining({
+          requiredDifferentials: [],
+          status: 'NEEDS_REVIEW',
+        }),
+      }),
+    );
+    expect(prisma.diagnosisTeachingRuleRevision.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          revisionNumber: 2,
+          baseRevisionId: revisionId,
+          requiredDifferentials: [],
+        }),
+      }),
+    );
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).not.toHaveBeenCalled();
   });
 
   it('rejects stale material edits by expected version', async () => {
@@ -340,20 +515,195 @@ describe('TeachingRulesAdminService', () => {
     expect(prisma.diagnosisTeachingRuleRevision.upsert).not.toHaveBeenCalled();
   });
 
+  it('generic update cannot manufacture approval authority', async () => {
+    const { service } = buildService();
+
+    await expect(
+      service.updateRule(ruleId, { status: 'APPROVED' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.updateRule(ruleId, { status: 'ACTIVE' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it.each([
-    ['approve', 'APPROVED'],
-    ['reject', 'REJECTED'],
-    ['deprecate', 'DEPRECATED'],
-  ])('reviews a rule with %s', async (action, status) => {
+    ['approve', 'APPROVE', 'APPROVED', null],
+    ['reject', 'REJECT', 'REJECTED', 'unsafe claim'],
+    ['needs_review', 'REQUEST_CHANGES', 'NEEDS_REVIEW', 'needs repair'],
+  ])('reviews a rule with %s', async (action, decision, status, rationale) => {
     const { prisma, service } = buildService();
 
-    await service.reviewRule(ruleId, action);
+    await service.reviewRule(
+      ruleId,
+      {
+        action,
+        expectedVersion: 1,
+        expectedRevisionId: revisionId,
+        idempotencyKey: `${action}-r1`,
+        rationale,
+      },
+      'senior-1',
+    );
 
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        teachingRuleId: ruleId,
+        teachingRuleRevisionId: revisionId,
+        revisionNumber: 1,
+        materialHashAtDecision: defaultMaterialHash,
+        decision,
+        actorUserId: 'senior-1',
+        idempotencyKey: `${action}-r1`,
+      }),
+    });
     expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith({
       where: { id: ruleId },
       data: { status },
       include: expect.any(Object),
     });
+  });
+
+  it('requires expected version for governed review', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'approve',
+        expectedRevisionId: revisionId,
+        idempotencyKey: 'approve-r1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('requires expected revision for governed review', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'approve',
+        expectedVersion: 1,
+        idempotencyKey: 'approve-r1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale review version and revision', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'approve',
+        expectedVersion: 2,
+        expectedRevisionId: revisionId,
+        idempotencyKey: 'approve-r1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'approve',
+        expectedVersion: 1,
+        expectedRevisionId: '55555555-5555-4555-8555-555555555555',
+        idempotencyKey: 'approve-r2',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('does not activate without exact current revision approval', async () => {
+    const { prisma, service } = buildService();
+
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'activate',
+        expectedVersion: 1,
+        expectedRevisionId: revisionId,
+        idempotencyKey: 'activate-r1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.diagnosisTeachingRule.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'ACTIVE' } }),
+    );
+  });
+
+  it('allows activation only after exact current revision approval', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisTeachingRule.findUnique.mockResolvedValueOnce(
+      buildRule({
+        status: 'APPROVED',
+        reviewDecisions: [buildReviewDecision()],
+      }),
+    );
+
+    await service.reviewRule(
+      ruleId,
+      {
+        action: 'activate',
+        expectedVersion: 1,
+        expectedRevisionId: revisionId,
+        idempotencyKey: 'activate-r1',
+      },
+      'senior-1',
+    );
+
+    expect(prisma.diagnosisTeachingRule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: 'ACTIVE' },
+      }),
+    );
+  });
+
+  it('idempotent same approval reuses the existing decision', async () => {
+    const { prisma, service } = buildService();
+    prisma.diagnosisTeachingRuleRevisionReviewDecision.findUnique.mockResolvedValueOnce(
+      buildReviewDecision(),
+    );
+    prisma.diagnosisTeachingRule.findUnique.mockResolvedValueOnce(
+      buildRule({
+        status: 'APPROVED',
+        reviewDecisions: [buildReviewDecision()],
+      }),
+    );
+
+    await service.reviewRule(ruleId, {
+      action: 'approve',
+      expectedVersion: 1,
+      expectedRevisionId: revisionId,
+      idempotencyKey: 'approve-r1',
+    });
+
+    expect(
+      prisma.diagnosisTeachingRuleRevisionReviewDecision.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects conflicting idempotency reuse', async () => {
+    const { service, prisma } = buildService();
+    prisma.diagnosisTeachingRuleRevisionReviewDecision.findUnique.mockResolvedValueOnce(
+      buildReviewDecision({ decision: 'REJECT' }),
+    );
+
+    await expect(
+      service.reviewRule(ruleId, {
+        action: 'approve',
+        expectedVersion: 1,
+        expectedRevisionId: revisionId,
+        idempotencyKey: 'approve-r1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('rejects duplicate stableKey', async () => {

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,11 +8,13 @@ import {
   Prisma,
   ValidationOutcome,
   type DiagnosisEditorialBrief,
+  type DiagnosisEditorialBriefReviewDecision,
 } from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
 import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
 import { DiagnosisEditorialBriefCandidateService } from './diagnosis-editorial-brief-candidate.service';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
+import { buildDiagnosisEditorialBriefMaterialHash } from './diagnosis-editorial-brief-material';
 import type { EditorialBriefDraftValidationResult } from './editorial-brief-draft-quality-validator.service';
 
 const VALID_STATUSES = [
@@ -23,11 +26,15 @@ const VALID_STATUSES = [
 ] as const;
 
 const REVIEW_ACTION_TO_STATUS = {
-  approve: 'APPROVED',
   activate: 'ACTIVE',
   deprecate: 'DEPRECATED',
-  needs_review: 'NEEDS_REVIEW',
   draft: 'DRAFT',
+} as const;
+const REVIEW_ACTION_TO_DECISION = {
+  approve: 'APPROVE',
+  reject: 'REJECT',
+  needs_review: 'REQUEST_CHANGES',
+  request_changes: 'REQUEST_CHANGES',
 } as const;
 
 type EditorialBriefWritePayload = {
@@ -43,6 +50,18 @@ type EditorialBriefWritePayload = {
   educationGuidance?: unknown;
   graphGuidance?: unknown;
   status?: unknown;
+};
+
+type EditorialBriefReviewPayload = {
+  action?: unknown;
+  expectedVersion?: unknown;
+  idempotencyKey?: unknown;
+  rationale?: unknown;
+  comment?: unknown;
+};
+
+type EditorialBriefWithReviewDecisions = DiagnosisEditorialBrief & {
+  reviewDecisions?: DiagnosisEditorialBriefReviewDecision[];
 };
 
 export type EditorialBriefContext = {
@@ -98,9 +117,12 @@ export class DiagnosisEditorialBriefService {
         diagnosisRegistryId,
         status: { in: ['APPROVED', 'ACTIVE'] },
       },
+      include: {
+        reviewDecisions: { orderBy: { occurredAt: 'desc' } },
+      },
     });
 
-    return brief ? this.toContext(brief) : null;
+    return brief && this.hasExactApproval(brief) ? this.toContext(brief) : null;
   }
 
   async createBrief(
@@ -143,30 +165,126 @@ export class DiagnosisEditorialBriefService {
       where: { diagnosisRegistryId },
       data: {
         ...data,
+        status: 'NEEDS_REVIEW',
         version: { increment: 1 },
       },
     });
     return this.toDto(brief);
   }
 
-  async reviewBrief(diagnosisRegistryId: string, action: unknown) {
+  async reviewBrief(
+    diagnosisRegistryId: string,
+    payloadOrAction: EditorialBriefReviewPayload | unknown,
+    actorUserId?: string,
+  ) {
     await this.requireDiagnosis(diagnosisRegistryId);
-    await this.requireBrief(diagnosisRegistryId);
-    if (typeof action !== 'string' || !(action in REVIEW_ACTION_TO_STATUS)) {
+    const payload =
+      typeof payloadOrAction === 'object' && payloadOrAction !== null
+        ? (payloadOrAction as EditorialBriefReviewPayload)
+        : { action: payloadOrAction };
+    const action = payload.action;
+
+    if (action === 'activate') {
+      return this.activateBrief(diagnosisRegistryId, payload);
+    }
+    if (action === 'deprecate' || action === 'draft') {
+      const brief = await this.prisma.diagnosisEditorialBrief.update({
+        where: { diagnosisRegistryId },
+        data: {
+          status: REVIEW_ACTION_TO_STATUS[action],
+          version: { increment: 1 },
+        },
+      });
+      return this.toDto(brief);
+    }
+    if (
+      typeof action !== 'string' ||
+      !(action in REVIEW_ACTION_TO_DECISION)
+    ) {
       throw new BadRequestException('Invalid editorial brief review action');
     }
 
-    const brief = await this.prisma.diagnosisEditorialBrief.update({
-      where: { diagnosisRegistryId },
-      data: {
-        status:
-          REVIEW_ACTION_TO_STATUS[
-            action as keyof typeof REVIEW_ACTION_TO_STATUS
-          ],
-        version: { increment: 1 },
-      },
-    });
-    return this.toDto(brief);
+    const decision =
+      REVIEW_ACTION_TO_DECISION[
+        action as keyof typeof REVIEW_ACTION_TO_DECISION
+      ];
+    const idempotencyKey = this.requiredString(
+      payload.idempotencyKey,
+      'idempotencyKey',
+    );
+    const rationale =
+      this.optionalString(payload.rationale) ??
+      this.optionalString(payload.comment);
+    if (decision !== 'APPROVE' && !rationale) {
+      throw new BadRequestException(
+        'rationale is required when requesting changes or rejecting an Editorial Brief',
+      );
+    }
+
+    const existing =
+      await this.prisma.diagnosisEditorialBriefReviewDecision.findUnique({
+        where: { idempotencyKey },
+      });
+    if (existing) {
+      return this.handleReviewIdempotency({
+        existing,
+        diagnosisRegistryId,
+        payload,
+        decision,
+        rationale,
+      });
+    }
+
+    const brief = await this.requireBrief(diagnosisRegistryId);
+    const expectedVersion = this.optionalInteger(payload.expectedVersion);
+    if (expectedVersion !== brief.version) {
+      throw new ConflictException({
+        code: 'STALE_EDITORIAL_BRIEF_VERSION',
+        message: `Stale Editorial Brief review: expected version ${expectedVersion ?? 'missing'}, current version ${brief.version}`,
+      });
+    }
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+
+    try {
+      const reviewed = await this.prisma.$transaction(async (tx) => {
+        await tx.diagnosisEditorialBriefReviewDecision.create({
+          data: {
+            editorialBriefId: brief.id,
+            diagnosisRegistryId: brief.diagnosisRegistryId,
+            briefVersion: brief.version,
+            materialHashAtDecision: materialHash,
+            decision,
+            actorUserId: actorUserId ?? null,
+            rationale: rationale ?? null,
+            idempotencyKey,
+          },
+        });
+        return tx.diagnosisEditorialBrief.update({
+          where: { diagnosisRegistryId },
+          data: {
+            status:
+              decision === 'APPROVE'
+                ? 'APPROVED'
+                : decision === 'REJECT'
+                  ? 'DEPRECATED'
+                  : 'NEEDS_REVIEW',
+          },
+        });
+      });
+      return this.toDto(reviewed);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({
+          code: 'EDITORIAL_BRIEF_REVIEW_IDEMPOTENCY_CONFLICT',
+          message:
+            'The supplied idempotencyKey was already used for an Editorial Brief review command.',
+        });
+      }
+      throw error;
+    }
   }
 
   async generateBrief(diagnosisRegistryId: string) {
@@ -276,6 +394,79 @@ export class DiagnosisEditorialBriefService {
     return brief;
   }
 
+  private async requireBriefWithReviewDecisions(diagnosisRegistryId: string) {
+    const brief = await this.prisma.diagnosisEditorialBrief.findUnique({
+      where: { diagnosisRegistryId },
+      include: {
+        reviewDecisions: { orderBy: { occurredAt: 'desc' } },
+      },
+    });
+    if (!brief) {
+      throw new NotFoundException('Editorial brief not found');
+    }
+    return brief;
+  }
+
+  private async activateBrief(
+    diagnosisRegistryId: string,
+    payload: EditorialBriefReviewPayload,
+  ) {
+    const brief = await this.requireBriefWithReviewDecisions(
+      diagnosisRegistryId,
+    );
+    const expectedVersion = this.optionalInteger(payload.expectedVersion);
+    if (expectedVersion !== brief.version) {
+      throw new ConflictException({
+        code: 'STALE_EDITORIAL_BRIEF_VERSION',
+        message: `Stale Editorial Brief activation: expected version ${expectedVersion ?? 'missing'}, current version ${brief.version}`,
+      });
+    }
+    if (!this.hasExactApproval(brief)) {
+      throw new ConflictException({
+        code: 'EDITORIAL_BRIEF_ACTIVATION_REQUIRES_EXACT_APPROVAL',
+        message:
+          'An Editorial Brief can only be activated after its exact current material has governed approval.',
+      });
+    }
+    const updated = await this.prisma.diagnosisEditorialBrief.update({
+      where: { diagnosisRegistryId },
+      data: { status: 'ACTIVE' },
+    });
+    return this.toDto(updated);
+  }
+
+  private async handleReviewIdempotency(input: {
+    existing: DiagnosisEditorialBriefReviewDecision;
+    diagnosisRegistryId: string;
+    payload: EditorialBriefReviewPayload;
+    decision: DiagnosisEditorialBriefReviewDecision['decision'];
+    rationale?: string | null;
+  }) {
+    const expectedVersion = this.optionalInteger(input.payload.expectedVersion);
+    const sameCommand =
+      input.existing.diagnosisRegistryId === input.diagnosisRegistryId &&
+      input.existing.briefVersion === expectedVersion &&
+      input.existing.decision === input.decision &&
+      (input.existing.rationale ?? null) === (input.rationale ?? null);
+    if (!sameCommand) {
+      throw new ConflictException({
+        code: 'EDITORIAL_BRIEF_REVIEW_IDEMPOTENCY_CONFLICT',
+        message:
+          'The supplied idempotencyKey was already used for a different Editorial Brief review command.',
+      });
+    }
+
+    const brief = await this.requireBrief(input.diagnosisRegistryId);
+    if (brief.version !== expectedVersion) {
+      throw new ConflictException({
+        code: 'STALE_EDITORIAL_BRIEF_REVIEW_IDEMPOTENCY_STATE',
+        message:
+          'The idempotent Editorial Brief review command no longer matches the current Brief state.',
+      });
+    }
+    return this.toDto(brief);
+  }
+
   private toCreateInput(
     diagnosisRegistryId: string,
     payload: EditorialBriefWritePayload,
@@ -299,7 +490,7 @@ export class DiagnosisEditorialBriefService {
       educationGuidance: this.optionalJsonArray(payload.educationGuidance),
       graphGuidance: this.optionalJsonArray(payload.graphGuidance),
       status: payload.status
-        ? this.enumValue(payload.status, VALID_STATUSES, 'status')
+        ? this.nonApprovalStatus(payload.status, 'status')
         : 'DRAFT',
     };
   }
@@ -358,9 +549,21 @@ export class DiagnosisEditorialBriefService {
       data.graphGuidance = this.optionalJsonArray(payload.graphGuidance);
     }
     if (payload.status !== undefined) {
-      data.status = this.enumValue(payload.status, VALID_STATUSES, 'status');
+      data.status = this.nonApprovalStatus(payload.status, 'status');
     }
     return data;
+  }
+
+  private hasExactApproval(brief: EditorialBriefWithReviewDecisions): boolean {
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+    return Boolean(
+      brief.reviewDecisions?.some(
+        (decision) =>
+          decision.decision === 'APPROVE' &&
+          decision.briefVersion === brief.version &&
+          decision.materialHashAtDecision === materialHash,
+      ),
+    );
   }
 
   private toDto(brief: DiagnosisEditorialBrief) {
@@ -438,6 +641,32 @@ export class DiagnosisEditorialBriefService {
       throw new BadRequestException(`Invalid ${field}`);
     }
     return value;
+  }
+
+  private nonApprovalStatus(value: unknown, field: string): string {
+    const status = this.enumValue(value, VALID_STATUSES, field);
+    if (status === 'APPROVED' || status === 'ACTIVE') {
+      throw new BadRequestException(
+        'APPROVED and ACTIVE Editorial Brief status changes must use governed review or activation paths',
+      );
+    }
+    return status;
+  }
+
+  private optionalString(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Expected string');
+    }
+    return value.trim() || null;
+  }
+
+  private optionalInteger(value: unknown): number | null {
+    if (value === undefined || value === null) return null;
+    if (!Number.isInteger(value)) {
+      throw new BadRequestException('Expected integer');
+    }
+    return value as number;
   }
 
   private jsonStrings(value: unknown): string[] {

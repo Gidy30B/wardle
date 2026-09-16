@@ -495,12 +495,24 @@ describe('AdminController generateCases', () => {
 
     await controller.reviewTeachingRule(
       '33333333-3333-4333-8333-333333333333',
-      { action: 'approve' },
+      { user: { id: 'senior-1' } } as never,
+      {
+        action: 'approve',
+        expectedVersion: 1,
+        expectedRevisionId: 'revision-1',
+        idempotencyKey: 'approve-r1',
+      },
     );
 
     expect(teachingRulesAdminService.reviewRule).toHaveBeenCalledWith(
       '33333333-3333-4333-8333-333333333333',
-      'approve',
+      {
+        action: 'approve',
+        expectedVersion: 1,
+        expectedRevisionId: 'revision-1',
+        idempotencyKey: 'approve-r1',
+      },
+      'senior-1',
     );
   });
 
@@ -634,12 +646,22 @@ describe('AdminController generateCases', () => {
 
     await controller.reviewDiagnosisEditorialBrief(
       '11111111-1111-4111-8111-111111111111',
-      { action: 'activate' },
+      { user: { id: 'admin-1' } } as never,
+      {
+        action: 'approve',
+        expectedVersion: 1,
+        idempotencyKey: 'brief-approve-1',
+      },
     );
 
     expect(diagnosisEditorialBriefService.reviewBrief).toHaveBeenCalledWith(
       '11111111-1111-4111-8111-111111111111',
-      'activate',
+      {
+        action: 'approve',
+        expectedVersion: 1,
+        idempotencyKey: 'brief-approve-1',
+      },
+      'admin-1',
     );
   });
 
@@ -892,16 +914,16 @@ describe('AdminController generateCases', () => {
     ).rejects.toThrow('Requires senior editor');
   });
 
-  it('allows senior editors to approve editorial briefs through draft update', async () => {
+  it('requires governed review for editorial brief approval', async () => {
     const { controller, diagnosisEditorialBriefService } = buildController();
 
-    await controller.updateDiagnosisEditorialBrief(
+    await expect(controller.updateDiagnosisEditorialBrief(
       '11111111-1111-4111-8111-111111111111',
       { user: { role: 'senior_editor' } } as never,
       { status: 'APPROVED', summary: 'Approved brief' },
-    );
+    )).rejects.toThrow('Editorial Brief status changes must use governed review');
 
-    expect(diagnosisEditorialBriefService.updateBrief).toHaveBeenCalled();
+    expect(diagnosisEditorialBriefService.updateBrief).not.toHaveBeenCalled();
   });
 
   it('rejects retired legacy case generation mode', async () => {

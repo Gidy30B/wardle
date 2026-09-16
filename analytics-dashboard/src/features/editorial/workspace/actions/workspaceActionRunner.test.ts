@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ApiClient } from '../../../../api/client.ts';
+import { buildDiagnosisEditorialBriefReviewPayload } from './editorialBriefActions.ts';
+import { buildDiagnosisTeachingRuleReviewPayload } from './teachingRuleActions.ts';
 import { runWorkspaceAction } from './workspaceActionRunner.ts';
 import type {
   WorkspaceActionExecutorMap,
@@ -135,6 +137,7 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     return { saved: true };
   };
   const executors: WorkspaceActionExecutorMap = {
+    editorialBrief: recordCall,
     teachingRule: recordCall,
     evidence: recordCall,
     reasoningPath: recordCall,
@@ -149,6 +152,12 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     },
   });
   const actions = [
+    ['editorialBrief.reviewApprove', { expectedVersion: 3 }],
+    [
+      'editorialBrief.requestChanges',
+      { expectedVersion: 3, note: 'Needs changes.' },
+    ],
+    ['editorialBrief.reviewReject', { expectedVersion: 3, note: 'Reject.' }],
     ['teachingRule.reject', { ruleId: 'rule-1' }],
     ['teachingRule.requestChanges', { ruleId: 'rule-1' }],
     ['evidence.rejectRelationship', { relationshipId: 'evidence-1' }],
@@ -247,6 +256,110 @@ test('runner returns structured failure when an executor fails', async () => {
   assert.match(errorMessages[0], /Unable to request teaching rule changes/);
 });
 
+test('Editorial Brief review payload binds current version and idempotency', () => {
+  assert.deepEqual(
+    buildDiagnosisEditorialBriefReviewPayload(
+      'dx-1',
+      { expectedVersion: 3 },
+      'approve',
+    ),
+    {
+      action: 'approve',
+      expectedVersion: 3,
+      idempotencyKey: 'editorial-brief-review:dx-1:v3:approve',
+      rationale: null,
+    },
+  );
+  assert.deepEqual(
+    buildDiagnosisEditorialBriefReviewPayload(
+      'dx-1',
+      { expectedVersion: 3, note: 'More precise mimic coverage needed.' },
+      'request_changes',
+    ),
+    {
+      action: 'request_changes',
+      expectedVersion: 3,
+      idempotencyKey: 'editorial-brief-review:dx-1:v3:request_changes',
+      rationale: 'More precise mimic coverage needed.',
+    },
+  );
+  assert.deepEqual(
+    buildDiagnosisEditorialBriefReviewPayload(
+      'dx-1',
+      { expectedVersion: 3, note: 'Reject current material.' },
+      'reject',
+    ),
+    {
+      action: 'reject',
+      expectedVersion: 3,
+      idempotencyKey: 'editorial-brief-review:dx-1:v3:reject',
+      rationale: 'Reject current material.',
+    },
+  );
+});
+
+test('Editorial Brief review payload refuses status-only mutation shape', () => {
+  assert.throws(
+    () =>
+      buildDiagnosisEditorialBriefReviewPayload(
+        'dx-1',
+        { action: 'approve' },
+        'approve',
+      ),
+    /expectedVersion/,
+  );
+});
+
+test('teaching rule review payload binds the exact current revision', () => {
+  const payload = {
+    ruleId: 'rule-1',
+    expectedRevisionId: 'revision-2',
+    expectedVersion: 2,
+  };
+
+  for (const action of ['approve', 'reject', 'request_changes'] as const) {
+    const reviewPayload = buildDiagnosisTeachingRuleReviewPayload(
+      payload,
+      action,
+    );
+
+    assert.equal(reviewPayload.expectedRevisionId, 'revision-2');
+    assert.equal(reviewPayload.expectedVersion, 2);
+    assert.equal(
+      reviewPayload.idempotencyKey,
+      `teaching-rule-review:rule-1:revision-2:${action}`,
+    );
+  }
+});
+
+test('teaching rule request changes passes reviewer rationale', () => {
+  const reviewPayload = buildDiagnosisTeachingRuleReviewPayload(
+    {
+      ruleId: 'rule-1',
+      expectedRevisionId: 'revision-2',
+      expectedVersion: 2,
+      note: 'Clarify the investigation role before approval.',
+    },
+    'request_changes',
+  );
+
+  assert.equal(
+    reviewPayload.rationale,
+    'Clarify the investigation role before approval.',
+  );
+});
+
+test('teaching rule review payload refuses missing current revision metadata', () => {
+  assert.throws(
+    () =>
+      buildDiagnosisTeachingRuleReviewPayload(
+        { ruleId: 'rule-1', expectedVersion: 2 },
+        'approve',
+      ),
+    /expectedRevisionId and expectedVersion/,
+  );
+});
+
 test('runner refreshes and normalizes stale Education governance conflicts', async () => {
   let refreshCount = 0;
   const errorMessages: string[] = [];
@@ -279,6 +392,37 @@ test('runner refreshes and normalizes stale Education governance conflicts', asy
   assert.equal(refreshCount, 1);
   assert.match(result.error ?? '', /Education changed since this review was opened/);
   assert.match(errorMessages[0], /Nothing was applied/);
+});
+
+test('runner refreshes and normalizes stale Teaching Rule revision conflicts', async () => {
+  let refreshCount = 0;
+  const errorMessages: string[] = [];
+  const executors: WorkspaceActionExecutorMap = {
+    teachingRule: async () => {
+      throw new Error('STALE_TEACHING_RULE_REVIEW');
+    },
+  };
+
+  const result = await runWorkspaceAction(
+    'teachingRule.approve',
+    {
+      ruleId: 'rule-1',
+      expectedRevisionId: 'revision-1',
+      expectedVersion: 1,
+    },
+    makeContext({
+      refreshWorkspace: async () => {
+        refreshCount += 1;
+      },
+      showError: (message) => errorMessages.push(message),
+    }),
+    executors,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(refreshCount, 1);
+  assert.match(result.error ?? '', /This rule changed since you opened it/);
+  assert.match(errorMessages[0], /review the latest revision/);
 });
 
 test('runner refreshes already-applied Education candidate conflicts', async () => {
@@ -330,6 +474,33 @@ test('runner refreshes stale Editorial Brief candidate conflicts', async () => {
   assert.equal(refreshCount, 1);
   assert.match(result.error ?? '', /governed Editorial Brief changed/i);
   assert.match(errorMessages[0], /Nothing was applied/);
+});
+
+test('runner refreshes stale governed Editorial Brief review conflicts', async () => {
+  let refreshCount = 0;
+  const errorMessages: string[] = [];
+  const executors: WorkspaceActionExecutorMap = {
+    editorialBrief: async () => {
+      throw new Error('STALE_EDITORIAL_BRIEF_VERSION');
+    },
+  };
+
+  const result = await runWorkspaceAction(
+    'editorialBrief.reviewApprove',
+    { expectedVersion: 3 },
+    makeContext({
+      refreshWorkspace: async () => {
+        refreshCount += 1;
+      },
+      showError: (message) => errorMessages.push(message),
+    }),
+    executors,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(refreshCount, 1);
+  assert.match(result.error ?? '', /Editorial Brief changed since you opened it/);
+  assert.match(errorMessages[0], /Nothing was approved/);
 });
 
 test('runner treats notification callbacks as best-effort', async () => {
