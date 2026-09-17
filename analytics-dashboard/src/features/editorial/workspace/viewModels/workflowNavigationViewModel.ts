@@ -74,8 +74,8 @@ export const WORKSPACE_WORKFLOW_NAV_ITEMS: WorkspaceWorkflowNavItem[] = [
   },
   {
     id: 'teaching',
-    label: 'Teaching Objectives',
-    question: 'Teaching objective coverage',
+    label: 'Teaching Plan',
+    question: 'Current governed teaching intent',
     boardIds: ['editorialBrief', 'teachingRules', 'curriculumCoverage'],
   },
   {
@@ -204,7 +204,10 @@ export function resolveBoardId(
   boardParam: string | null | undefined,
   workflowId: WorkspaceWorkflowId,
 ): WorkspaceBoardId | null {
-  if (isWorkspaceBoardId(boardParam) && BOARD_TO_WORKFLOW[boardParam] === workflowId) {
+  if (
+    isWorkspaceBoardId(boardParam) &&
+    BOARD_TO_WORKFLOW[boardParam] === workflowId
+  ) {
     return boardParam;
   }
 

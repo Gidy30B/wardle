@@ -50,6 +50,10 @@ import {
   buildWorkspaceSemanticState,
   type WorkspaceSemanticState,
 } from './workspaceSemanticState.ts';
+import {
+  buildClinicianTeachingPlanViewModel,
+  type ClinicianTeachingPlanViewModel,
+} from './clinicianTeachingPlanViewModel.ts';
 import type {
   WorkspaceBoardId,
   WorkspaceWorkflowId,
@@ -381,6 +385,7 @@ export type EditorialBriefQualityFindingViewModel = {
 };
 
 export type TeachingWorkflowViewModel = WorkflowSectionViewModel & {
+  teachingPlan: ClinicianTeachingPlanViewModel;
   editorialBrief: EditorialBriefBoardViewModel;
   curriculumCoverage: CurriculumCoverageBoardViewModel;
   teachingRules: TeachingRulesBoardViewModel;
@@ -552,6 +557,10 @@ export function buildEditorialWorkflowViewModel(
     diagnosticReasoning,
     semanticState,
   );
+  const clinicianTeachingPlan = buildClinicianTeachingPlanViewModel(
+    workspace,
+    semanticState,
+  );
   const editorialBriefBoard = buildEditorialBriefBoard(workspace);
   const teachingRulesBoard = buildTeachingRulesBoard(
     workspace,
@@ -642,14 +651,14 @@ export function buildEditorialWorkflowViewModel(
 
   const teaching = buildWorkflowSection({
     id: 'teaching',
-    label: 'Teaching Objectives',
-    question: 'Teaching objective coverage',
+    label: 'Teaching Plan',
+    question: 'Current governed teaching intent',
     verdict: buildTeachingVerdict(
       editorialBriefBoard,
       curriculumCoverageBoard,
       teachingRulesBoard,
     ),
-    detail: `Brief ${editorialBriefBoard.status ?? 'missing'}, ${teachingRulesBoard.authoritativeCount} authoritative teaching point(s), ${teachingRulesBoard.needsReviewCount} needing review.`,
+    detail: `${clinicianTeachingPlan.summary.learningPriorities}, ${clinicianTeachingPlan.summary.clinicalTeachingPoints}, curriculum ${clinicianTeachingPlan.summary.curriculum}.`,
     tone:
       editorialBriefBoard.tone === 'danger' ||
       curriculumCoverageBoard.tone === 'danger' ||
@@ -661,7 +670,17 @@ export function buildEditorialWorkflowViewModel(
           ? 'warning'
           : 'success',
     reviewItems: reviewItemsForWorkflow(knowledge.reviewItems, 'teaching'),
-    boards: [editorialBriefBoard, teachingRulesBoard, curriculumCoverageBoard],
+    boards: [
+      {
+        ...editorialBriefBoard,
+        label: 'Teaching Plan',
+        question: 'Current governed teaching intent',
+        verdict: clinicianTeachingPlan.summary.teachingPlan,
+      },
+      teachingRulesBoard,
+      curriculumCoverageBoard,
+    ],
+    teachingPlan: clinicianTeachingPlan,
     editorialBrief: editorialBriefBoard,
     curriculumCoverage: curriculumCoverageBoard,
     teachingRules: teachingRulesBoard,

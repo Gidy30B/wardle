@@ -1,4 +1,5 @@
 import { CurriculumCoverageBoard } from '../boards/CurriculumCoverageBoard.tsx';
+import { ClinicianTeachingPlanBoard } from '../boards/ClinicianTeachingPlanBoard.tsx';
 import { EditorialBriefBoard } from '../boards/EditorialBriefBoard.tsx';
 import { TeachingRulesBoard } from '../boards/TeachingRulesBoard.tsx';
 import { BoardVerdict, toneToBadge } from '../components/BoardVerdict.tsx';
@@ -43,18 +44,18 @@ export function TeachingWorkflow({
       />
 
       {activeBoard === 'editorialBrief' ? (
-        <EditorialBriefBoard
-          board={workflow.editorialBrief}
-          actionAccess={actionAccess}
-          pendingAction={pendingAction}
-          selectedCandidateId={
-            activePacketTarget?.type === 'editorialBriefCandidate'
-              ? activePacketTarget.id
-              : null
-          }
-          onRunAction={onRunAction}
-          onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
-        />
+        activePacketTarget?.type === 'editorialBriefCandidate' ? (
+          <EditorialBriefBoard
+            board={workflow.editorialBrief}
+            actionAccess={actionAccess}
+            pendingAction={pendingAction}
+            selectedCandidateId={activePacketTarget.id}
+            onRunAction={onRunAction}
+            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+          />
+        ) : (
+          <ClinicianTeachingPlanBoard plan={workflow.teachingPlan} />
+        )
       ) : activeBoard === 'teachingRules' ? (
         <TeachingRulesBoard
           board={workflow.teachingRules}
