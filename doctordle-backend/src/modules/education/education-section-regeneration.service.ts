@@ -23,9 +23,7 @@ import {
   type EducationalReasoningGenerationContext,
 } from '../admin/reasoning-path.service';
 import { ReasoningDraftValidationService } from '../admin/reasoning-draft-validation.service';
-import {
-  EducationDraftQualityValidator,
-} from './education-draft-quality-validator.service';
+import { EducationDraftQualityValidator } from './education-draft-quality-validator.service';
 import { EducationEditorialPatternsService } from './education-editorial-patterns.service';
 import { EducationKnowledgeRulesService } from './education-knowledge-rules.service';
 import { EducationSchemaContractService } from './education-schema-contract.service';
@@ -37,6 +35,7 @@ import {
   assertExpectedEducationVersion,
 } from './education-mutation-policy';
 import { DiagnosisEducationCandidateService } from './diagnosis-education-candidate.service';
+import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
 
 const OPENAI_SECTION_MODEL = 'gpt-4o-mini';
 const OPENAI_SECTION_TIMEOUT_MS = 45_000;
@@ -78,7 +77,9 @@ type SectionRegenerationResult = {
 
 @Injectable()
 export class EducationSectionRegenerationService {
-  private readonly logger = new Logger(EducationSectionRegenerationService.name);
+  private readonly logger = new Logger(
+    EducationSectionRegenerationService.name,
+  );
   private readonly openaiClient?: OpenAI;
 
   constructor(
@@ -94,6 +95,9 @@ export class EducationSectionRegenerationService {
     private readonly reasoningDraftValidationService?: ReasoningDraftValidationService,
     private readonly diagnosisEducationCandidateService?: DiagnosisEducationCandidateService,
     private readonly educationSectionCoverageService: EducationSectionCoverageService = new EducationSectionCoverageService(),
+    private readonly lifecyclePolicy: DiagnosisRegistryLifecyclePolicyService = new DiagnosisRegistryLifecyclePolicyService(
+      prisma,
+    ),
   ) {
     const env = getEnv();
     if (env.OPENAI_API_KEY) {
@@ -116,6 +120,9 @@ export class EducationSectionRegenerationService {
         'OPENAI_API_KEY is required for section regeneration',
       );
     }
+    await this.lifecyclePolicy.assertEducationGenerationReady(
+      input.diagnosisRegistryId,
+    );
 
     const registry = await this.prisma.diagnosisRegistry.findUnique({
       where: { id: input.diagnosisRegistryId },
@@ -208,10 +215,13 @@ export class EducationSectionRegenerationService {
     });
 
     const startedAt = Date.now();
-    const completion = await this.openaiClient.chat.completions.create(request, {
-      timeout: OPENAI_SECTION_TIMEOUT_MS,
-      maxRetries: 0,
-    });
+    const completion = await this.openaiClient.chat.completions.create(
+      request,
+      {
+        timeout: OPENAI_SECTION_TIMEOUT_MS,
+        maxRetries: 0,
+      },
+    );
     this.logger.log(
       JSON.stringify({
         event: 'diagnosis_education.section_regeneration.openai_success',
@@ -262,15 +272,16 @@ export class EducationSectionRegenerationService {
         section: input.section,
         reasoningPathId: reasoningContext?.reasoningPathId ?? null,
         hallucinationRisk: reasoningContext?.hallucinationRisk ?? 'high',
-        warnings:
-          reasoningContext?.warnings ?? [
-            'No reasoning path service was available.',
-          ],
+        warnings: reasoningContext?.warnings ?? [
+          'No reasoning path service was available.',
+        ],
       }),
     );
 
     if (!this.diagnosisEducationCandidateService) {
-      throw new BadRequestException('Education candidate service is unavailable');
+      throw new BadRequestException(
+        'Education candidate service is unavailable',
+      );
     }
 
     const candidate =
@@ -309,7 +320,8 @@ export class EducationSectionRegenerationService {
         },
         generationProvider: 'openai',
         generationModel: OPENAI_SECTION_MODEL,
-        generatorVersion: 'EducationSectionRegenerationService.regenerateSection',
+        generatorVersion:
+          'EducationSectionRegenerationService.regenerateSection',
         promptVersion: 'diagnosis_education_section_regeneration.v2',
         createdByUserId: input.userId,
       });
@@ -457,10 +469,9 @@ export class EducationSectionRegenerationService {
             reasoningContext?.sourceTeachingRelationshipIds ?? [],
           sourceEvidenceRelationshipIds:
             reasoningContext?.sourceEvidenceRelationshipIds ?? [],
-          coverageGapsAddressed:
-            reasoningContext?.coverageGapsAddressed ?? [
-              'missing_active_reasoning_path',
-            ],
+          coverageGapsAddressed: reasoningContext?.coverageGapsAddressed ?? [
+            'missing_active_reasoning_path',
+          ],
           discriminatorEvidenceUsed:
             reasoningContext?.discriminatorEvidenceUsed ?? [],
           generationCoverageSnapshot:
@@ -468,10 +479,9 @@ export class EducationSectionRegenerationService {
               readinessScore: null,
               readinessTier: 'unconstrained',
             },
-          warnings:
-            reasoningContext?.warnings ?? [
-              'No active reasoning path constrained this educational section.',
-            ],
+          warnings: reasoningContext?.warnings ?? [
+            'No active reasoning path constrained this educational section.',
+          ],
           reasoningQualityWarnings:
             reasoningContext?.reasoningQualityWarnings ?? [
               'unconstrained_educational_generation',
@@ -544,11 +554,7 @@ export class EducationSectionRegenerationService {
 
     const record = this.asObject(parsed);
     const items = record ? record[section] : null;
-    if (
-      !Array.isArray(items) ||
-      items.length < 1 ||
-      items.length > 8
-    ) {
+    if (!Array.isArray(items) || items.length < 1 || items.length > 8) {
       throw new BadRequestException(
         `AI returned invalid ${section} section shape`,
       );
@@ -692,16 +698,18 @@ export class EducationSectionRegenerationService {
   }
 
   private async refreshDifferentialMappings(educationId: string) {
-    await this.differentialMappingService?.mapEducation(educationId).catch((error) => {
-      this.logger.error(
-        JSON.stringify({
-          event: 'differential_mapping.education_section_refresh.failed',
-          educationId,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-        error instanceof Error ? error.stack : undefined,
-      );
-    });
+    await this.differentialMappingService
+      ?.mapEducation(educationId)
+      .catch((error) => {
+        this.logger.error(
+          JSON.stringify({
+            event: 'differential_mapping.education_section_refresh.failed',
+            educationId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+          error instanceof Error ? error.stack : undefined,
+        );
+      });
   }
 
   private toRevisionSnapshot(

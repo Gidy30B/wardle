@@ -234,6 +234,35 @@ describe('TargetedCaseGenerationService', () => {
     expect(result.audit.reviewStatus).toBe('PENDING_REVIEW');
   });
 
+  it('blocks targeted discriminator case generation before audit writes when scaffold is incomplete', async () => {
+    const { caseGenerator, lifecyclePolicy, prisma, service } = buildService();
+    lifecyclePolicy.assertCaseGenerationReady.mockRejectedValueOnce(
+      new ConflictException('Case generation is blocked'),
+    );
+    const target = {
+      caseId: '33333333-3333-4333-8333-333333333333',
+      diagnosisRegistryId,
+      mimicDiagnosisId,
+      mimicName: 'Gastroenteritis',
+      discriminator: 'Migratory right lower quadrant pain',
+      generationIntent: 'heuristic_only_repair' as const,
+    };
+
+    await expect(
+      service.generateTargetedDiscriminatorCase({
+        diagnosisRegistryId,
+        payload: { target },
+        userId: 'user-1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(lifecyclePolicy.assertCaseGenerationReady).toHaveBeenCalledWith(
+      diagnosisRegistryId,
+    );
+    expect(caseGenerator.generateBatch).not.toHaveBeenCalled();
+    expect(prisma.aiDraftRevisionAudit.create).not.toHaveBeenCalled();
+  });
+
   it('creates reviewable clue revision proposals without mutating cases', async () => {
     const { prisma, service } = buildService();
     const target = {

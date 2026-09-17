@@ -2,6 +2,7 @@ import {
   DiagnosisEducationSource,
   DiagnosisEducationStatus,
 } from '@prisma/client';
+import { ConflictException } from '@nestjs/common';
 import { resetEnvCacheForTests } from '../../core/config/env.validation';
 import { EducationSectionRegenerationService } from './education-section-regeneration.service';
 
@@ -50,7 +51,7 @@ describe('EducationSectionRegenerationService', () => {
         education,
         section: 'investigations',
         proposedSection: expect.arrayContaining([
-            expect.objectContaining({ id: 'ketones-1' }),
+          expect.objectContaining({ id: 'ketones-1' }),
         ]),
         createdByUserId: 'admin-1',
       }),
@@ -72,7 +73,9 @@ describe('EducationSectionRegenerationService', () => {
       userId: 'admin-1',
     });
 
-    expect(candidateService.createSectionCandidate.mock.calls[0][0].proposedSection).toEqual(
+    expect(
+      candidateService.createSectionCandidate.mock.calls[0][0].proposedSection,
+    ).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'rovsing-1' })]),
     );
     expect(tx.diagnosisEducation.updateMany).not.toHaveBeenCalled();
@@ -109,7 +112,9 @@ describe('EducationSectionRegenerationService', () => {
         sectionInstruction: expect.stringContaining('expected finding/result'),
         constraints: expect.arrayContaining([
           expect.stringContaining('changes diagnostic reasoning'),
-          expect.stringContaining('Do not lose concepts listed in repairSpecification.mustNotLose'),
+          expect.stringContaining(
+            'Do not lose concepts listed in repairSpecification.mustNotLose',
+          ),
         ]),
       }),
     );
@@ -200,7 +205,8 @@ describe('EducationSectionRegenerationService', () => {
       userId: 'admin-1',
     });
 
-    const candidateInput = candidateService.createSectionCandidate.mock.calls[0][0];
+    const candidateInput =
+      candidateService.createSectionCandidate.mock.calls[0][0];
     expect(candidateInput.validation.blockers).toEqual(
       expect.arrayContaining([
         'coverage_regression',
@@ -242,6 +248,35 @@ describe('EducationSectionRegenerationService', () => {
 
     expect(create).not.toHaveBeenCalled();
     expect(tx.diagnosisEducation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('blocks section regeneration before downstream work when scaffold is incomplete', async () => {
+    const education = buildEducation();
+    const { service, tx, create, candidateService, lifecyclePolicy, prisma } =
+      buildService(education, {
+        investigations: buildSection('INVESTIGATION', 'ketones'),
+      });
+    lifecyclePolicy.assertEducationGenerationReady.mockRejectedValueOnce(
+      new ConflictException('Education generation is blocked'),
+    );
+
+    await expect(
+      service.regenerateSection({
+        diagnosisRegistryId: 'registry-1',
+        section: 'investigations',
+        expectedVersion: 3,
+        userId: 'admin-1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(lifecyclePolicy.assertEducationGenerationReady).toHaveBeenCalledWith(
+      'registry-1',
+    );
+    expect(prisma.diagnosisRegistry.findUnique).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(candidateService.createSectionCandidate).not.toHaveBeenCalled();
+    expect(tx.diagnosisEducation.updateMany).not.toHaveBeenCalled();
+    expect(tx.diagnosisEducationRevision.create).not.toHaveBeenCalled();
   });
 });
 
@@ -293,6 +328,9 @@ function buildService(
   const candidateService = {
     createSectionCandidate: jest.fn().mockResolvedValue(candidate),
   };
+  const lifecyclePolicy = {
+    assertEducationGenerationReady: jest.fn().mockResolvedValue({}),
+  };
   const generationContextBuilder = {
     build: jest.fn().mockResolvedValue({
       diagnosis: { id: 'registry-1', displayLabel: 'Appendicitis' },
@@ -320,6 +358,8 @@ function buildService(
     undefined,
     undefined,
     candidateService as never,
+    undefined,
+    lifecyclePolicy as never,
   );
   const create = jest.fn().mockResolvedValue({
     choices: [{ message: { content: JSON.stringify(response) } }],
@@ -330,7 +370,15 @@ function buildService(
     }
   ).openaiClient = { chat: { completions: { create } } };
 
-  return { service, tx, create, candidateService, candidate };
+  return {
+    service,
+    tx,
+    create,
+    candidateService,
+    candidate,
+    lifecyclePolicy,
+    prisma,
+  };
 }
 
 function requestUserPayload(create: jest.Mock) {
@@ -390,8 +438,7 @@ function buildSection(type: string, prefix: string) {
       'Use this item to guide consultation, testing, or reassessment.',
     escalationImplication:
       'Delay can worsen risk when the discriminator is ignored.',
-    trapAvoided:
-      'Avoid anchoring on the shared early presentation.',
+    trapAvoided: 'Avoid anchoring on the shared early presentation.',
   }));
 }
 
@@ -463,7 +510,8 @@ function managementPearl(id: string, title: string, content: string) {
     content,
     whyItMatters:
       'This changes operational planning because specific management anchors shape follow-up.',
-    discriminator: 'Specific management anchor rather than generic supportive care.',
+    discriminator:
+      'Specific management anchor rather than generic supportive care.',
     managementImplication:
       'Use this anchor to guide monitoring, escalation, therapy, or family planning.',
     escalationImplication:

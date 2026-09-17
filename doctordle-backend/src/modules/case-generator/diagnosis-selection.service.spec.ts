@@ -126,6 +126,84 @@ describe('DiagnosisSelectionService', () => {
     ]);
   });
 
+  it('filters out status-eligible diagnoses that fail canonical scaffold readiness', async () => {
+    const prisma = {
+      diagnosisRegistry: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'canonical-ready',
+            legacyDiagnosisId: 'diagnosis-ready',
+            displayLabel: 'Appendicitis',
+            canonicalName: 'appendicitis',
+            aliases: [],
+            specialty: 'General Surgery',
+            category: 'Inflammatory',
+            bodySystem: 'Gastrointestinal',
+            difficultyBand: 'BASIC',
+            searchPriority: 10,
+            _count: { cases: 0 },
+            cases: [],
+          },
+          {
+            id: 'status-only',
+            legacyDiagnosisId: 'diagnosis-status-only',
+            displayLabel: 'Status Only',
+            canonicalName: 'status_only',
+            aliases: [],
+            specialty: 'General Surgery',
+            category: 'Inflammatory',
+            bodySystem: 'Gastrointestinal',
+            difficultyBand: 'BASIC',
+            searchPriority: 9,
+            _count: { cases: 0 },
+            cases: [],
+          },
+        ]),
+      },
+    };
+    const lifecyclePolicy = {
+      getGeneratableRegistryWhere: () => ({
+        active: true,
+        status: DiagnosisRegistryStatus.ACTIVE,
+        isPlayable: true,
+        isGeneratable: true,
+      }),
+      getCaseGenerationEligibleRegistryIds: jest
+        .fn()
+        .mockResolvedValue(new Set(['canonical-ready'])),
+    };
+    const service = new DiagnosisSelectionService(
+      prisma as never,
+      lifecyclePolicy as never,
+    );
+
+    const result = await service.selectDiagnosisCandidates({
+      count: 2,
+      specialty: 'General Surgery',
+    });
+
+    expect(prisma.diagnosisRegistry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          active: true,
+          status: DiagnosisRegistryStatus.ACTIVE,
+          isPlayable: true,
+          isGeneratable: true,
+        }),
+      }),
+    );
+    expect(
+      lifecyclePolicy.getCaseGenerationEligibleRegistryIds,
+    ).toHaveBeenCalledWith(['canonical-ready', 'status-only']);
+    expect(
+      result.candidates.map((candidate) => candidate.diagnosisRegistryId),
+    ).toEqual(['canonical-ready']);
+    expect(result.candidateCount).toBe(1);
+    expect(result.existingCaseCountByDiagnosis).toEqual({
+      'canonical-ready': 0,
+    });
+  });
+
   it('prefers unused diagnoses, then least-used, then not-recently generated diagnoses', async () => {
     const oldDate = new Date('2020-01-01T00:00:00.000Z');
     const recentDate = new Date();
@@ -198,8 +276,9 @@ describe('DiagnosisSelectionService', () => {
       specialty: 'Neurology',
     });
 
-    expect(result.candidates.map((candidate) => candidate.diagnosisRegistryId))
-      .toEqual(['unused', 'old-used', 'recent-used']);
+    expect(
+      result.candidates.map((candidate) => candidate.diagnosisRegistryId),
+    ).toEqual(['unused', 'old-used', 'recent-used']);
     expect(result).toEqual(
       expect.objectContaining({
         candidateCount: 3,
