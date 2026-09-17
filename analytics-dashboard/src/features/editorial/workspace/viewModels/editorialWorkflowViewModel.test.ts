@@ -119,7 +119,10 @@ describe('buildEditorialWorkflowViewModel', () => {
     const viewModel = buildEditorialWorkflowViewModel(contentWorkspace());
 
     assert.equal(viewModel.content.education.sections.length, 1);
-    assert.equal(viewModel.content.scoringSystems.scoringSystems[0]?.name, 'Wells');
+    assert.equal(
+      viewModel.content.scoringSystems.scoringSystems[0]?.name,
+      'Wells',
+    );
     assert.equal(viewModel.content.mnemonics.mnemonics[0]?.mnemonic, 'WELLS');
     assert.equal(viewModel.content.recallPrompts.recallPrompts.length, 2);
     assert.equal(viewModel.content.boards.length, 4);
@@ -160,8 +163,14 @@ describe('buildEditorialWorkflowViewModel', () => {
       }),
     );
 
-    assert.match(withUnsupportedClaim.content.verdict, /unsupported education claim/i);
-    assert.match(withMissingReasoning.content.verdict, /diagnostic reasoning coverage gap/i);
+    assert.match(
+      withUnsupportedClaim.content.verdict,
+      /unsupported education claim/i,
+    );
+    assert.match(
+      withMissingReasoning.content.verdict,
+      /diagnostic reasoning coverage gap/i,
+    );
   });
 
   it('feeds Content review items into the Review Queue', () => {
@@ -259,8 +268,7 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
     const duplicatedClaimItems = viewModel.reviewQueue.items.filter(
       (item) =>
-        item.kind === 'unsupported_claim' &&
-        item.sourceId === 'claim-1',
+        item.kind === 'unsupported_claim' && item.sourceId === 'claim-1',
     );
 
     assert.equal(duplicatedClaimItems.length, 1);
@@ -403,7 +411,10 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
 
     assert.equal(diagnosticReasoning?.status, 'blocked');
-    assert.equal(viewModel.publish.blocked.includes(diagnosticReasoning!), true);
+    assert.equal(
+      viewModel.publish.blocked.includes(diagnosticReasoning!),
+      true,
+    );
   });
 
   it('includes already-passing publish checks and handles empty workspace safely', () => {
@@ -542,10 +553,14 @@ describe('buildEditorialWorkflowViewModel', () => {
       viewModel.teaching.editorialBrief.generationAction?.actionId,
       'editorialBrief.generate',
     );
-    assert.equal(viewModel.teaching.editorialBrief.generationAction?.enabled, true);
-    assert.deepEqual(viewModel.teaching.editorialBrief.scaffoldReadiness.missing, [
-      'Editorial Brief missing',
-    ]);
+    assert.equal(
+      viewModel.teaching.editorialBrief.generationAction?.enabled,
+      true,
+    );
+    assert.deepEqual(
+      viewModel.teaching.editorialBrief.scaffoldReadiness.missing,
+      ['Editorial Brief missing'],
+    );
   });
 
   it('queues NEEDS_REVIEW Editorial Brief and blocks Teaching Rule generation with exact reason', () => {
@@ -554,7 +569,8 @@ describe('buildEditorialWorkflowViewModel', () => {
         editorialBrief: editorialBrief({
           status: 'NEEDS_REVIEW',
           version: 2,
-          summary: 'Teach abrupt thunderclap onset and migraine mimic separation.',
+          summary:
+            'Teach abrupt thunderclap onset and migraine mimic separation.',
           learningGoals: ['Separate SAH from migraine.'],
           requiredMimicIds: ['migraine'],
           requiredPitfalls: ['Do not anchor on benign headache.'],
@@ -565,7 +581,8 @@ describe('buildEditorialWorkflowViewModel', () => {
             ready: false,
             stage: 'SCAFFOLD_IN_REVIEW',
             blockers: ['Editorial Brief not approved'],
-            summary: 'Editorial Brief must be approved before Teaching Rule generation.',
+            summary:
+              'Editorial Brief must be approved before Teaching Rule generation.',
             nextAction: 'Review Editorial Brief',
           },
         }),
@@ -613,14 +630,17 @@ describe('buildEditorialWorkflowViewModel', () => {
           version: 3,
           activeForGeneration: true,
           summary: 'Use thunderclap onset and meningismus as anchors.',
-          educationGuidance: ['Explain why normal early CT may not end workup.'],
+          educationGuidance: [
+            'Explain why normal early CT may not end workup.',
+          ],
         }),
         scaffoldReadiness: scaffoldReadiness({
           scaffold: {
             ready: false,
             stage: 'SCAFFOLD_IN_REVIEW',
             missing: ['Insufficient approved Teaching Rules'],
-            summary: 'Editorial Brief active; approved Teaching Rules are insufficient.',
+            summary:
+              'Editorial Brief active; approved Teaching Rules are insufficient.',
             nextAction: 'Generate Teaching Rule Candidates',
           },
         }),
@@ -638,8 +658,14 @@ describe('buildEditorialWorkflowViewModel', () => {
 
     assert.equal(viewModel.teaching.editorialBrief.activeForGeneration, true);
     assert.equal(viewModel.teaching.editorialBrief.tone, 'success');
-    assert.equal(viewModel.teaching.teachingRules.generationAction?.enabled, true);
-    assert.equal(viewModel.teaching.teachingRules.generationBlockedReason, null);
+    assert.equal(
+      viewModel.teaching.teachingRules.generationAction?.enabled,
+      true,
+    );
+    assert.equal(
+      viewModel.teaching.teachingRules.generationBlockedReason,
+      null,
+    );
   });
 
   it('exposes governed Brief review when APPROVED material lacks exact approval', () => {
@@ -743,7 +769,9 @@ describe('buildEditorialWorkflowViewModel', () => {
     assert.equal(viewModel.teaching.editorialBrief.needsReview, false);
     assert.deepEqual(viewModel.teaching.editorialBrief.reviewActions, []);
     assert.equal(
-      viewModel.reviewQueue.items.some((item) => item.kind === 'editorial_brief'),
+      viewModel.reviewQueue.items.some(
+        (item) => item.kind === 'editorial_brief',
+      ),
       false,
     );
   });
@@ -778,7 +806,10 @@ describe('buildEditorialWorkflowViewModel', () => {
       }),
     );
 
-    assert.equal(viewModel.teaching.editorialBrief.scaffoldReadiness.ready, true);
+    assert.equal(
+      viewModel.teaching.editorialBrief.scaffoldReadiness.ready,
+      true,
+    );
     assert.equal(
       viewModel.teaching.editorialBrief.scaffoldReadiness.status,
       'SCAFFOLD_READY',
@@ -789,7 +820,11 @@ describe('buildEditorialWorkflowViewModel', () => {
     const viewModel = buildEditorialWorkflowViewModel(baseWorkspace());
 
     assert.equal(viewModel.teaching.curriculumCoverage.goals.length, 0);
-    assert.match(viewModel.teaching.curriculumCoverage.verdict, /No curriculum/);
+    assert.match(
+      viewModel.teaching.curriculumCoverage.verdict,
+      /not been realized yet/,
+    );
+    assert.equal(viewModel.teaching.teachingRules.authoritativeCount, 0);
     assert.equal(viewModel.teaching.teachingRules.activeRules.length, 0);
   });
 
@@ -866,10 +901,7 @@ describe('buildEditorialWorkflowViewModel', () => {
       }),
     );
 
-    assert.equal(
-      viewModel.reasoning.diagnosticReasoning.comparisons.length,
-      1,
-    );
+    assert.equal(viewModel.reasoning.diagnosticReasoning.comparisons.length, 1);
     assert.equal(viewModel.reasoning.differentials.linkedMimics.length, 1);
     assert.equal(viewModel.reasoning.reasoningPaths.activePaths.length, 1);
     assert.equal(viewModel.reasoning.reasoningPaths.candidatePaths.length, 1);
@@ -965,7 +997,9 @@ describe('buildEditorialWorkflowViewModel', () => {
       ),
     );
     assert.ok(
-      viewModel.reviewQueue.groups.some((group) => group.id === 'caseReasoning'),
+      viewModel.reviewQueue.groups.some(
+        (group) => group.id === 'caseReasoning',
+      ),
     );
   });
 
@@ -998,8 +1032,7 @@ describe('buildEditorialWorkflowViewModel', () => {
     assert.ok(
       viewModel.reviewQueue.items.some(
         (item) =>
-          item.kind === 'clinical_case_draft' &&
-          item.sourceId === 'draft-1',
+          item.kind === 'clinical_case_draft' && item.sourceId === 'draft-1',
       ),
     );
     assert.ok(
@@ -1147,7 +1180,10 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
 
     assert.equal(viewModel.content.education.candidatePackets.length, 1);
-    assert.equal(viewModel.content.education.revisionPacket?.id, 'education-revision-2');
+    assert.equal(
+      viewModel.content.education.revisionPacket?.id,
+      'education-revision-2',
+    );
     assert.equal(
       viewModel.publish.educationPublicationPacket?.actionIds[0],
       'educationPublication.authorizeRevision',
@@ -1362,7 +1398,8 @@ describe('buildEditorialWorkflowViewModel', () => {
                   message:
                     'Alkaline phosphatase is described with opposing directional language.',
                   affectedPaths: ['highValueFindings.1'],
-                  remediation: 'Review the conflicting statements before acceptance.',
+                  remediation:
+                    'Review the conflicting statements before acceptance.',
                 },
               ],
               blockerCount: 0,
@@ -1394,10 +1431,16 @@ describe('buildEditorialWorkflowViewModel', () => {
     assert.equal(candidate?.proposal.highValueFindings.length, 1);
     assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Finding/);
     assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Role:/);
-    assert.match(candidate?.proposal.highValueFindings[0] ?? '', /Why it matters:/);
+    assert.match(
+      candidate?.proposal.highValueFindings[0] ?? '',
+      /Why it matters:/,
+    );
     assert.match(candidate?.proposal.investigations[0] ?? '', /vitamin D/i);
     assert.match(candidate?.proposal.investigations[0] ?? '', /Question:/);
-    assert.match(candidate?.proposal.investigations[0] ?? '', /Priority: INITIAL/);
+    assert.match(
+      candidate?.proposal.investigations[0] ?? '',
+      /Priority: INITIAL/,
+    );
     assert.equal(candidate?.proposal.managementAnchors.length, 1);
     assert.match(candidate?.proposal.managementAnchors[0] ?? '', /Reason:/);
     assert.match(candidate?.proposal.managementAnchors[0] ?? '', /Scope:/);
@@ -1581,7 +1624,9 @@ describe('buildEditorialWorkflowViewModel', () => {
     const pending = buildEditorialWorkflowViewModel(
       baseWorkspace({
         editorialBrief: editorialBrief({ status: null, version: null }),
-        editorialBriefCandidates: candidateInventory([editorialBriefCandidate()]),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate(),
+        ]),
       }),
     ).teaching.editorialBrief;
     const accepted = buildEditorialWorkflowViewModel(
@@ -1815,14 +1860,18 @@ function candidateInventory(
   return {
     summary: {
       total: items.length,
-      pendingReview: items.filter((item) => item.reviewStatus === 'PENDING_REVIEW')
-        .length,
-      needsChanges: items.filter((item) => item.reviewStatus === 'NEEDS_CHANGES')
-        .length,
+      pendingReview: items.filter(
+        (item) => item.reviewStatus === 'PENDING_REVIEW',
+      ).length,
+      needsChanges: items.filter(
+        (item) => item.reviewStatus === 'NEEDS_CHANGES',
+      ).length,
       accepted: items.filter((item) => item.reviewStatus === 'ACCEPTED').length,
-      awaitingApplication: items.filter((item) => item.applicationAllowed).length,
+      awaitingApplication: items.filter((item) => item.applicationAllowed)
+        .length,
       staleAccepted: items.filter((item) => item.stale).length,
-      applied: items.filter((item) => item.applicationStatus === 'SUCCESS').length,
+      applied: items.filter((item) => item.applicationStatus === 'SUCCESS')
+        .length,
       rejected: items.filter((item) => item.reviewStatus === 'REJECTED').length,
       superseded: items.filter((item) => item.reviewStatus === 'SUPERSEDED')
         .length,
@@ -1845,7 +1894,9 @@ function candidateInventory(
       pendingReview: items.filter(
         (item) => item.reviewStatus === 'PENDING_REVIEW',
       ),
-      needsChanges: items.filter((item) => item.reviewStatus === 'NEEDS_CHANGES'),
+      needsChanges: items.filter(
+        (item) => item.reviewStatus === 'NEEDS_CHANGES',
+      ),
       acceptedAwaitingApplication: items.filter(
         (item) =>
           item.reviewStatus === 'ACCEPTED' &&
@@ -1952,24 +2003,27 @@ function validationFindingText(finding: unknown): string {
   return String(finding);
 }
 
-function editorialBriefCandidateProposal(overrides: {
-  targetDiagnosis?: string;
-  educationalScope?: string;
-  coreClinicalPattern?: string;
-  learningGoals?: string[];
-  importantMimics?: JsonValue[];
-  highValueFindings?: JsonValue[];
-  keyInvestigations?: JsonValue[];
-  managementAnchors?: JsonValue[];
-  pitfalls?: JsonValue[];
-} = {}): JsonValue {
+function editorialBriefCandidateProposal(
+  overrides: {
+    targetDiagnosis?: string;
+    educationalScope?: string;
+    coreClinicalPattern?: string;
+    learningGoals?: string[];
+    importantMimics?: JsonValue[];
+    highValueFindings?: JsonValue[];
+    keyInvestigations?: JsonValue[];
+    managementAnchors?: JsonValue[];
+    pitfalls?: JsonValue[];
+  } = {},
+): JsonValue {
   return {
     generatedDraft: {
       targetDiagnosis: overrides.targetDiagnosis ?? 'Osteomalacia',
       educationalScope:
         overrides.educationalScope ?? 'Recognize a specific disease pattern.',
-      learningGoals:
-        overrides.learningGoals ?? ['Distinguish diagnosis from mimics.'],
+      learningGoals: overrides.learningGoals ?? [
+        'Distinguish diagnosis from mimics.',
+      ],
       coreClinicalPattern:
         overrides.coreClinicalPattern ?? 'Specific clinical pattern.',
       importantMimics: overrides.importantMimics ?? [],
@@ -2024,15 +2078,40 @@ function editorialBriefCandidateProposal(overrides: {
   };
 }
 
-type ScaffoldReadinessFixture =
-  Partial<Omit<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>, 'metadata' | 'bootstrap' | 'authority' | 'scaffold' | 'educationGeneration' | 'caseGeneration'>> & {
-    metadata?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['metadata']>;
-    bootstrap?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['bootstrap']>;
-    authority?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['authority']>;
-    scaffold?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['scaffold']>;
-    educationGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['educationGeneration']>;
-    caseGeneration?: Partial<NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['caseGeneration']>;
-  };
+type ScaffoldReadinessFixture = Partial<
+  Omit<
+    NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>,
+    | 'metadata'
+    | 'bootstrap'
+    | 'authority'
+    | 'scaffold'
+    | 'educationGeneration'
+    | 'caseGeneration'
+  >
+> & {
+  metadata?: Partial<
+    NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['metadata']
+  >;
+  bootstrap?: Partial<
+    NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['bootstrap']
+  >;
+  authority?: Partial<
+    NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['authority']
+  >;
+  scaffold?: Partial<
+    NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['scaffold']
+  >;
+  educationGeneration?: Partial<
+    NonNullable<
+      DiagnosisEditorialWorkspace['scaffoldReadiness']
+    >['educationGeneration']
+  >;
+  caseGeneration?: Partial<
+    NonNullable<
+      DiagnosisEditorialWorkspace['scaffoldReadiness']
+    >['caseGeneration']
+  >;
+};
 
 function scaffoldReadiness(
   overrides: ScaffoldReadinessFixture = {},

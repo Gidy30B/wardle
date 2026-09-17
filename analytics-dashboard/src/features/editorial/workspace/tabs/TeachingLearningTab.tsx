@@ -67,7 +67,9 @@ export function TeachingLearningTab({
   reviewDisabledReason: string;
   onGenerateCandidates: () => void;
   onSeedLegacy: () => void;
-  onCreateRule: (payload: DiagnosisTeachingRuleWritePayload) => Promise<boolean>;
+  onCreateRule: (
+    payload: DiagnosisTeachingRuleWritePayload,
+  ) => Promise<boolean>;
   onUpdateRule: (
     ruleId: string,
     payload: DiagnosisTeachingRuleWritePayload,
@@ -97,6 +99,7 @@ export function TeachingLearningTab({
   );
   const visibleRules = workspace.teachingRules.items.slice(0, 12);
   const viewModel = buildEditorialWorkspaceViewModel(workspace);
+  const semanticState = viewModel.semanticState;
 
   function beginEditRule(rule: DiagnosisTeachingRule) {
     setEditingRuleId(rule.id);
@@ -141,11 +144,15 @@ export function TeachingLearningTab({
           subtitle="Active rules, weak discriminators, evidence support, and generation coverage in the compact operator shape from the mockup."
           status={
             <WorkflowStateInline
-              label={`${workspace.teachingRules.summary.needsReview} needs review`}
+              label={`${semanticState.clinicalTeachingPoints.needsReviewCount} needs review`}
               tone={
-                workspace.teachingRules.summary.needsReview
-                  ? 'warning'
-                  : 'success'
+                semanticState.clinicalTeachingPoints.state === 'READY'
+                  ? 'success'
+                  : semanticState.clinicalTeachingPoints.state === 'BLOCKED'
+                    ? 'danger'
+                    : semanticState.clinicalTeachingPoints.needsReviewCount
+                      ? 'warning'
+                      : 'neutral'
               }
             />
           }
@@ -153,29 +160,41 @@ export function TeachingLearningTab({
           <OperatorMetricGrid
             items={[
               {
-                label: 'Active rules',
-                value: viewModel.teachingRulesBoard.totals.active,
-                tone: viewModel.teachingRulesBoard.totals.active
+                label: 'Authoritative teaching points',
+                value: viewModel.teachingRulesBoard.totals.authoritative,
+                tone: viewModel.teachingRulesBoard.totals.authoritative
                   ? 'success'
                   : 'warning',
-                detail: 'Rules driving current teaching output',
+                detail: 'Governed exact-current teaching authority',
               },
               {
-                label: 'Weak or draft',
-                value: viewModel.teachingRulesBoard.totals.weak,
-                tone: viewModel.teachingRulesBoard.totals.weak ? 'warning' : 'success',
-                detail: 'Needs evidence, review, or discriminator tightening',
+                label: 'Needs review',
+                value:
+                  viewModel.teachingRulesBoard.totals.needsReview +
+                  viewModel.teachingRulesBoard.totals.candidate,
+                tone:
+                  viewModel.teachingRulesBoard.totals.needsReview +
+                  viewModel.teachingRulesBoard.totals.candidate
+                    ? 'warning'
+                    : viewModel.teachingRulesBoard.totals.authoritative
+                      ? 'success'
+                      : 'neutral',
+                detail: 'Candidate or review-needed teaching points',
               },
               {
                 label: 'Case-linked',
                 value: viewModel.teachingRulesBoard.totals.caseLinked,
-                tone: viewModel.teachingRulesBoard.totals.caseLinked ? 'success' : 'warning',
+                tone: viewModel.teachingRulesBoard.totals.caseLinked
+                  ? 'success'
+                  : 'warning',
                 detail: 'Can influence playable case generation',
               },
               {
                 label: 'Graph-linked',
                 value: viewModel.teachingRulesBoard.totals.graphLinked,
-                tone: viewModel.teachingRulesBoard.totals.graphLinked ? 'success' : 'warning',
+                tone: viewModel.teachingRulesBoard.totals.graphLinked
+                  ? 'success'
+                  : 'warning',
                 detail: 'Can support relationship graph edges',
               },
             ]}
@@ -196,348 +215,395 @@ export function TeachingLearningTab({
             </button>
           }
         >
-        <CoverageStateStrip
-          items={[
-            {
-              label: 'Active',
-              value: workspace.teachingRules.summary.active,
-              tone: workspace.teachingRules.summary.active ? 'success' : 'warning',
-            },
-            {
-              label: 'Needs review',
-              value: workspace.teachingRules.summary.needsReview,
-              tone: workspace.teachingRules.summary.needsReview
-                ? 'warning'
-                : 'success',
-            },
-            {
-              label: 'Total',
-              value: workspace.teachingRules.items.length,
-              tone: workspace.teachingRules.items.length ? 'info' : 'warning',
-            },
-          ]}
-        />
+          <CoverageStateStrip
+            items={[
+              {
+                label: 'Authoritative',
+                value: viewModel.teachingRulesBoard.totals.authoritative,
+                tone: viewModel.teachingRulesBoard.totals.authoritative
+                  ? 'success'
+                  : 'warning',
+              },
+              {
+                label: 'Needs review',
+                value: workspace.teachingRules.summary.needsReview,
+                tone: workspace.teachingRules.summary.needsReview
+                  ? 'warning'
+                  : 'success',
+              },
+              {
+                label: 'Total',
+                value: workspace.teachingRules.items.length,
+                tone: workspace.teachingRules.items.length ? 'info' : 'warning',
+              },
+            ]}
+          />
 
-        <WeakRuleQueue
-          rules={[
-            ...viewModel.teachingRulesBoard.candidateRules,
-            ...viewModel.teachingRulesBoard.weakRules,
-          ]}
-          coverageByRule={coverageByRule}
-          canReviewRules={canReviewRules}
-          canEditRules={canEditRules}
-          editDisabledReason={editDisabledReason}
-          reviewDisabledReason={reviewDisabledReason}
-          pendingAction={pendingAction}
-          onEditRule={beginEditRule}
-          onReviewRule={onReviewRule}
-          onRowSelect={onRowSelect}
-        />
+          <WeakRuleQueue
+            rules={[
+              ...viewModel.teachingRulesBoard.candidateRules,
+              ...viewModel.teachingRulesBoard.weakRules,
+            ]}
+            coverageByRule={coverageByRule}
+            canReviewRules={canReviewRules}
+            canEditRules={canEditRules}
+            editDisabledReason={editDisabledReason}
+            reviewDisabledReason={reviewDisabledReason}
+            pendingAction={pendingAction}
+            onEditRule={beginEditRule}
+            onReviewRule={onReviewRule}
+            onRowSelect={onRowSelect}
+          />
 
-        {visibleRules.map((rule, index) => {
-          const coverage = coverageByRule.get(rule.id);
-          const composite = coverage ? coverageCompositeStatus(coverage) : null;
-          const primaryAction = primaryTeachingRuleAction(rule);
-          const primaryLabel =
-            primaryAction === 'approve' ? 'Review distinction' : 'Activate';
-          const revisionReady = hasCurrentRevision(rule);
-          const ruleEditDisabledReason = getTeachingRuleEditDisabledReason(rule);
-          const editReady = ruleEditDisabledReason === null;
-          const reviewDisabledTitle = !canReviewRules
-            ? reviewDisabledReason
-            : !revisionReady
-              ? 'Current revision unavailable'
-              : undefined;
-          const editDisabledTitle = !canEditRules
-            ? editDisabledReason
-            : ruleEditDisabledReason ?? undefined;
+          {visibleRules.map((rule, index) => {
+            const coverage = coverageByRule.get(rule.id);
+            const composite = coverage
+              ? coverageCompositeStatus(coverage)
+              : null;
+            const primaryAction = primaryTeachingRuleAction(rule);
+            const primaryLabel =
+              primaryAction === 'approve' ? 'Review distinction' : 'Activate';
+            const revisionReady = hasCurrentRevision(rule);
+            const ruleEditDisabledReason =
+              getTeachingRuleEditDisabledReason(rule);
+            const editReady = ruleEditDisabledReason === null;
+            const reviewDisabledTitle = !canReviewRules
+              ? reviewDisabledReason
+              : !revisionReady
+                ? 'Current revision unavailable'
+                : undefined;
+            const editDisabledTitle = !canEditRules
+              ? editDisabledReason
+              : (ruleEditDisabledReason ?? undefined);
 
-          return (
-            <DistinctionStream
-              key={rule.id}
-              title={rule.title}
-              learnerConfusion={summarizeJson(rule.requiredDifferentials)}
-              discriminator={rule.rationale}
-              action={
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <WorkflowStateInline
-                    label={formatLabel(rule.status)}
-                    tone={rule.status === 'ACTIVE' ? 'success' : 'warning'}
+            return (
+              <DistinctionStream
+                key={rule.id}
+                title={rule.title}
+                learnerConfusion={summarizeJson(rule.requiredDifferentials)}
+                discriminator={rule.rationale}
+                action={
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <WorkflowStateInline
+                      label={formatLabel(rule.status)}
+                      tone={rule.status === 'ACTIVE' ? 'success' : 'warning'}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        !canEditRules || pendingAction !== null || !editReady
+                      }
+                      title={editDisabledTitle}
+                      onClick={() => beginEditRule(rule)}
+                      className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Edit
+                    </button>
+                    {primaryAction ? (
+                      <button
+                        type="button"
+                        disabled={
+                          !canReviewRules ||
+                          pendingAction !== null ||
+                          !revisionReady
+                        }
+                        title={reviewDisabledTitle}
+                        onClick={() => onReviewRule(rule.id, primaryAction)}
+                        className="editorial-action editorial-action-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {primaryLabel}
+                      </button>
+                    ) : null}
+                  </div>
+                }
+              >
+                <EditorialChipRow
+                  items={[
+                    {
+                      label: formatLabel(rule.importance),
+                      tone: rule.importance === 'critical' ? 'danger' : 'info',
+                    },
+                    {
+                      label: rule.expectedEvidence
+                        ? 'Evidence linked'
+                        : 'Evidence missing',
+                      tone: rule.expectedEvidence ? 'success' : 'warning',
+                    },
+                    {
+                      label: rule.appliesToEducation
+                        ? 'Education'
+                        : 'No education target',
+                      tone: rule.appliesToEducation ? 'success' : 'neutral',
+                    },
+                    {
+                      label: rule.appliesToCaseGeneration
+                        ? 'Cases'
+                        : 'No case target',
+                      tone: rule.appliesToCaseGeneration
+                        ? 'success'
+                        : 'neutral',
+                    },
+                    {
+                      label: rule.appliesToGraph ? 'Graph' : 'No graph target',
+                      tone: rule.appliesToGraph ? 'success' : 'neutral',
+                    },
+                    {
+                      label: rule.currentRevisionNumber
+                        ? `Revision ${rule.currentRevisionNumber}`
+                        : 'Legacy material',
+                      tone: rule.currentRevisionNumber ? 'info' : 'warning',
+                    },
+                  ]}
+                />
+                {editingRuleId === rule.id && editForm ? (
+                  <TeachingRuleInlineEditor
+                    form={editForm}
+                    error={editError}
+                    disabled={pendingAction !== null}
+                    onChange={setEditForm}
+                    onCancel={cancelEditRule}
+                    onSave={() => void saveEditRule(rule)}
                   />
+                ) : null}
+                <StreamDisclosure
+                  title="Support and coverage"
+                  summary={composite?.label ?? 'Coverage context'}
+                >
+                  <ReasoningThread
+                    items={[
+                      {
+                        label: 'Reasoning goal',
+                        detail: formatLabel(rule.category),
+                        tone: 'info',
+                      },
+                      {
+                        label: 'Discriminator',
+                        detail:
+                          summarizeJson(rule.expectedEvidence) ??
+                          rule.rationale ??
+                          'No expected evidence has been attached.',
+                        tone: rule.expectedEvidence ? 'success' : 'warning',
+                      },
+                      {
+                        label: 'Revision authority',
+                        detail: rule.currentReviewDecision
+                          ? `${formatLabel(rule.currentReviewDecision.decision)} at ${rule.currentReviewDecision.occurredAt}`
+                          : rule.currentRevisionId
+                            ? `Awaiting review for ${rule.currentRevisionId}`
+                            : 'Capture current material before review.',
+                        tone: rule.currentReviewDecision
+                          ? 'success'
+                          : 'warning',
+                      },
+                      {
+                        label: 'Generation impact',
+                        detail:
+                          [
+                            rule.appliesToEducation ? 'education' : null,
+                            rule.appliesToCaseGeneration
+                              ? 'case generation'
+                              : null,
+                            rule.appliesToGraph ? 'graph' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(', ') || 'No generation targets enabled.',
+                        tone:
+                          rule.appliesToEducation ||
+                          rule.appliesToCaseGeneration ||
+                          rule.appliesToGraph
+                            ? 'success'
+                            : 'warning',
+                      },
+                    ]}
+                  />
+                  <div className="mt-3 grid gap-2 lg:grid-cols-2">
+                    <EvidenceConfidenceStrip
+                      items={[
+                        {
+                          label: 'Importance',
+                          value: formatLabel(rule.importance),
+                          tone:
+                            rule.importance === 'critical'
+                              ? 'danger'
+                              : rule.importance === 'high'
+                                ? 'warning'
+                                : 'info',
+                        },
+                        {
+                          label: 'Evidence',
+                          value: rule.expectedEvidence ? 'Linked' : 'Missing',
+                          tone: rule.expectedEvidence ? 'success' : 'warning',
+                        },
+                        {
+                          label: 'Pitfalls',
+                          value: rule.reasoningQualityWarnings?.length ?? 0,
+                          tone: rule.reasoningQualityWarnings?.length
+                            ? 'warning'
+                            : 'success',
+                        },
+                      ]}
+                    />
+                    <CoverageStateStrip
+                      items={[
+                        {
+                          label: 'Education',
+                          value: coverage
+                            ? formatLabel(coverage.educationCoverage)
+                            : 'Unknown',
+                          tone:
+                            coverage?.educationCoverage === 'covered'
+                              ? 'success'
+                              : 'warning',
+                        },
+                        {
+                          label: 'Cases',
+                          value: coverage
+                            ? formatLabel(coverage.caseCoverage)
+                            : 'Unknown',
+                          tone:
+                            coverage?.caseCoverage === 'covered'
+                              ? 'success'
+                              : 'warning',
+                        },
+                        {
+                          label: 'Graph',
+                          value: coverage
+                            ? formatLabel(coverage.graphCoverage)
+                            : 'Unknown',
+                          tone:
+                            coverage?.graphCoverage === 'covered'
+                              ? 'success'
+                              : 'warning',
+                        },
+                      ]}
+                    />
+                  </div>
+                </StreamDisclosure>
+                <EmbeddedActionBar
+                  note={
+                    composite
+                      ? `${composite.label}: ${coverage?.recommendedAction}`
+                      : 'Coverage mapping will appear once this distinction is linked to the matrix.'
+                  }
+                >
+                  {coverage ? (
+                    <button
+                      type="button"
+                      onClick={() => onRowSelect(coverage)}
+                      className="editorial-action"
+                    >
+                      Open coverage
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    disabled={!canEditRules || pendingAction !== null || !editReady}
+                    disabled={
+                      !canEditRules || pendingAction !== null || !editReady
+                    }
                     title={editDisabledTitle}
                     onClick={() => beginEditRule(rule)}
                     className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     Edit
                   </button>
-                  {primaryAction ? (
+                  <SecondaryActionDisclosure>
                     <button
                       type="button"
-                      disabled={!canReviewRules || pendingAction !== null || !revisionReady}
+                      disabled={
+                        !canReviewRules ||
+                        pendingAction !== null ||
+                        !revisionReady
+                      }
                       title={reviewDisabledTitle}
-                      onClick={() => onReviewRule(rule.id, primaryAction)}
-                      className="editorial-action editorial-action-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      onClick={() => onReviewRule(rule.id, 'needs_review')}
+                      className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {primaryLabel}
+                      Needs review
                     </button>
-                  ) : null}
-                </div>
-              }
-            >
-              <EditorialChipRow
-                items={[
-                  { label: formatLabel(rule.importance), tone: rule.importance === 'critical' ? 'danger' : 'info' },
-                  {
-                    label: rule.expectedEvidence ? 'Evidence linked' : 'Evidence missing',
-                    tone: rule.expectedEvidence ? 'success' : 'warning',
-                  },
-                  {
-                    label: rule.appliesToEducation ? 'Education' : 'No education target',
-                    tone: rule.appliesToEducation ? 'success' : 'neutral',
-                  },
-                  {
-                    label: rule.appliesToCaseGeneration ? 'Cases' : 'No case target',
-                    tone: rule.appliesToCaseGeneration ? 'success' : 'neutral',
-                  },
-                  {
-                    label: rule.appliesToGraph ? 'Graph' : 'No graph target',
-                    tone: rule.appliesToGraph ? 'success' : 'neutral',
-                  },
-                  {
-                    label: rule.currentRevisionNumber
-                      ? `Revision ${rule.currentRevisionNumber}`
-                      : 'Legacy material',
-                    tone: rule.currentRevisionNumber ? 'info' : 'warning',
-                  },
-                ]}
-              />
-              {editingRuleId === rule.id && editForm ? (
-                <TeachingRuleInlineEditor
-                  form={editForm}
-                  error={editError}
-                  disabled={pendingAction !== null}
-                  onChange={setEditForm}
-                  onCancel={cancelEditRule}
-                  onSave={() => void saveEditRule(rule)}
-                />
-              ) : null}
-              <StreamDisclosure
-                title="Support and coverage"
-                summary={composite?.label ?? 'Coverage context'}
-              >
-                <ReasoningThread
-                  items={[
-                    {
-                      label: 'Reasoning goal',
-                      detail: formatLabel(rule.category),
-                      tone: 'info',
-                    },
-                    {
-                      label: 'Discriminator',
-                      detail:
-                        summarizeJson(rule.expectedEvidence) ??
-                        rule.rationale ??
-                        'No expected evidence has been attached.',
-                      tone: rule.expectedEvidence ? 'success' : 'warning',
-                    },
-                    {
-                      label: 'Revision authority',
-                      detail: rule.currentReviewDecision
-                        ? `${formatLabel(rule.currentReviewDecision.decision)} at ${rule.currentReviewDecision.occurredAt}`
-                        : rule.currentRevisionId
-                          ? `Awaiting review for ${rule.currentRevisionId}`
-                          : 'Capture current material before review.',
-                      tone: rule.currentReviewDecision ? 'success' : 'warning',
-                    },
-                    {
-                      label: 'Generation impact',
-                      detail: [
-                        rule.appliesToEducation ? 'education' : null,
-                        rule.appliesToCaseGeneration ? 'case generation' : null,
-                        rule.appliesToGraph ? 'graph' : null,
-                      ]
-                        .filter(Boolean)
-                        .join(', ') || 'No generation targets enabled.',
-                      tone:
-                        rule.appliesToEducation ||
-                        rule.appliesToCaseGeneration ||
-                        rule.appliesToGraph
-                          ? 'success'
-                          : 'warning',
-                    },
-                  ]}
-                />
-                <div className="mt-3 grid gap-2 lg:grid-cols-2">
-                  <EvidenceConfidenceStrip
-                    items={[
-                      {
-                        label: 'Importance',
-                        value: formatLabel(rule.importance),
-                        tone:
-                          rule.importance === 'critical'
-                            ? 'danger'
-                            : rule.importance === 'high'
-                              ? 'warning'
-                              : 'info',
-                      },
-                      {
-                        label: 'Evidence',
-                        value: rule.expectedEvidence ? 'Linked' : 'Missing',
-                        tone: rule.expectedEvidence ? 'success' : 'warning',
-                      },
-                      {
-                        label: 'Pitfalls',
-                        value: rule.reasoningQualityWarnings?.length ?? 0,
-                        tone: rule.reasoningQualityWarnings?.length
-                          ? 'warning'
-                          : 'success',
-                      },
-                    ]}
-                  />
-                  <CoverageStateStrip
-                    items={[
-                      {
-                        label: 'Education',
-                        value: coverage
-                          ? formatLabel(coverage.educationCoverage)
-                          : 'Unknown',
-                        tone:
-                          coverage?.educationCoverage === 'covered'
-                            ? 'success'
-                            : 'warning',
-                      },
-                      {
-                        label: 'Cases',
-                        value: coverage ? formatLabel(coverage.caseCoverage) : 'Unknown',
-                        tone:
-                          coverage?.caseCoverage === 'covered'
-                            ? 'success'
-                            : 'warning',
-                      },
-                      {
-                        label: 'Graph',
-                        value: coverage ? formatLabel(coverage.graphCoverage) : 'Unknown',
-                        tone:
-                          coverage?.graphCoverage === 'covered'
-                            ? 'success'
-                            : 'warning',
-                      },
-                    ]}
-                  />
-                </div>
-              </StreamDisclosure>
-              <EmbeddedActionBar
-                note={
-                  composite
-                    ? `${composite.label}: ${coverage?.recommendedAction}`
-                    : 'Coverage mapping will appear once this distinction is linked to the matrix.'
-                }
-              >
-                {coverage ? (
-                  <button
-                    type="button"
-                    onClick={() => onRowSelect(coverage)}
-                    className="editorial-action"
-                  >
-                    Open coverage
-                  </button>
+                    <button
+                      type="button"
+                      disabled={
+                        !canReviewRules ||
+                        pendingAction !== null ||
+                        !revisionReady
+                      }
+                      title={reviewDisabledTitle}
+                      onClick={() => onReviewRule(rule.id, 'reject')}
+                      className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        !canReviewRules ||
+                        pendingAction !== null ||
+                        !revisionReady
+                      }
+                      title={reviewDisabledTitle}
+                      onClick={() => onReviewRule(rule.id, 'request_changes')}
+                      className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Request changes
+                    </button>
+                  </SecondaryActionDisclosure>
+                </EmbeddedActionBar>
+                {index < visibleRules.length - 1 ? (
+                  <EditorialFlowDivider label="next distinction" />
                 ) : null}
-                <button
-                  type="button"
-                  disabled={!canEditRules || pendingAction !== null || !editReady}
-                  title={editDisabledTitle}
-                  onClick={() => beginEditRule(rule)}
-                  className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  Edit
-                </button>
-                <SecondaryActionDisclosure>
-                  <button
-                    type="button"
-                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
-                    title={reviewDisabledTitle}
-                    onClick={() => onReviewRule(rule.id, 'needs_review')}
-                    className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    Needs review
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
-                    title={reviewDisabledTitle}
-                    onClick={() => onReviewRule(rule.id, 'reject')}
-                    className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canReviewRules || pendingAction !== null || !revisionReady}
-                    title={reviewDisabledTitle}
-                    onClick={() => onReviewRule(rule.id, 'request_changes')}
-                    className="editorial-action disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    Request changes
-                  </button>
-                </SecondaryActionDisclosure>
-              </EmbeddedActionBar>
-              {index < visibleRules.length - 1 ? (
-                <EditorialFlowDivider label="next distinction" />
-              ) : null}
-            </DistinctionStream>
-          );
-        })}
+              </DistinctionStream>
+            );
+          })}
 
-        <StreamDisclosure
-          title="Rule editor and coverage matrix"
-          summary={`${workspace.coverageMatrix.length} coverage rows, full create/edit tooling preserved`}
-        >
-          <div
-            id="teaching-coverage-matrix"
-            className="scroll-mt-24 space-y-3"
-            tabIndex={-1}
+          <StreamDisclosure
+            title="Rule editor and coverage matrix"
+            summary={`${workspace.coverageMatrix.length} coverage rows, full create/edit tooling preserved`}
           >
-            <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/4 p-3">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="editorial-eyebrow">Advanced rule editor</p>
-                <WorkflowStateInline
-                  label={`${visibleRules.length} shown`}
-                  tone="info"
+            <div
+              id="teaching-coverage-matrix"
+              className="scroll-mt-24 space-y-3"
+              tabIndex={-1}
+            >
+              <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/4 p-3">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="editorial-eyebrow">Advanced rule editor</p>
+                  <WorkflowStateInline
+                    label={`${visibleRules.length} shown`}
+                    tone="info"
+                  />
+                </div>
+                <TeachingRulesCard
+                  rules={rules}
+                  loading={loading}
+                  error={null}
+                  pendingAction={pendingAction}
+                  onGenerateCandidates={onGenerateCandidates}
+                  onSeedLegacy={onSeedLegacy}
+                  onCreateRule={onCreateRule}
+                  onUpdateRule={onUpdateRule}
+                  onReviewRule={onReviewRule}
+                  canReviewRules={canReviewRules}
+                  reviewDisabledReason={reviewDisabledReason}
                 />
               </div>
-              <TeachingRulesCard
-                rules={rules}
-                loading={loading}
-                error={null}
-                pendingAction={pendingAction}
-                onGenerateCandidates={onGenerateCandidates}
-                onSeedLegacy={onSeedLegacy}
-                onCreateRule={onCreateRule}
-                onUpdateRule={onUpdateRule}
-                onReviewRule={onReviewRule}
-                canReviewRules={canReviewRules}
-                reviewDisabledReason={reviewDisabledReason}
-              />
-            </div>
-            <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/4 p-3">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="editorial-eyebrow">Coverage matrix</p>
-                <WorkflowStateInline
-                  label={`${workspace.coverageMatrix.length} rows`}
-                  tone={workspace.coverageMatrix.length ? 'success' : 'warning'}
+              <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/4 p-3">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="editorial-eyebrow">Coverage matrix</p>
+                  <WorkflowStateInline
+                    label={`${workspace.coverageMatrix.length} rows`}
+                    tone={
+                      workspace.coverageMatrix.length ? 'success' : 'warning'
+                    }
+                  />
+                </div>
+                <CoverageMatrixCard
+                  rows={workspace.coverageMatrix}
+                  selectedRow={selectedRow}
+                  onRowSelect={onRowSelect}
                 />
               </div>
-              <CoverageMatrixCard
-                rows={workspace.coverageMatrix}
-                selectedRow={selectedRow}
-                onRowSelect={onRowSelect}
-              />
             </div>
-          </div>
-        </StreamDisclosure>
+          </StreamDisclosure>
         </EditorialStream>
       </div>
     </div>
@@ -613,7 +679,9 @@ function TeachingRuleInlineEditor({
           />
         </label>
       </div>
-      {error ? <p className="mt-2 text-xs text-[var(--color-red)]">{error}</p> : null}
+      {error ? (
+        <p className="mt-2 text-xs text-[var(--color-red)]">{error}</p>
+      ) : null}
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         <button
           type="button"
@@ -694,7 +762,7 @@ function WeakRuleQueue({
           );
           const editDisabledTitle = !canEditRules
             ? editDisabledReason
-            : ruleEditDisabledReason ?? undefined;
+            : (ruleEditDisabledReason ?? undefined);
           const reviewDisabledTitle = !canReviewRules
             ? reviewDisabledReason
             : !revisionReady
@@ -742,11 +810,13 @@ function WeakRuleQueue({
                   {primaryAction ? (
                     <button
                       type="button"
-                      disabled={!canReviewRules || pendingAction !== null || !revisionReady}
-                      title={reviewDisabledTitle}
-                      onClick={() =>
-                        onReviewRule(rule.id, primaryAction)
+                      disabled={
+                        !canReviewRules ||
+                        pendingAction !== null ||
+                        !revisionReady
                       }
+                      title={reviewDisabledTitle}
+                      onClick={() => onReviewRule(rule.id, primaryAction)}
                       className="editorial-action editorial-action-primary px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       Promote

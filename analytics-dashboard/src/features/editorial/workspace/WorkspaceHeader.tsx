@@ -6,9 +6,10 @@ import type {
 } from '../../../api/admin';
 import { SpecialtyIcon } from '../../specialties/specialty-icons';
 import { Btn } from './EditorialPrimitives';
-import { formatLabel, formatScore } from './workspaceTransforms';
+import { formatLabel } from './workspaceTransforms';
 import type { WorkspaceTab } from './workspaceTypes';
 import { WORKSPACE_TABS } from './workspaceTypes';
+import { buildWorkspaceSemanticState } from './viewModels/workspaceSemanticState';
 
 export function WorkspaceHeader({
   workspace,
@@ -24,13 +25,9 @@ export function WorkspaceHeader({
     workspace.diagnosis.category,
     workspace.diagnosis.difficultyBand,
   ].filter(Boolean);
-  const blockerCount =
-    workspace.workspaceSummary.blockers.length +
-    workspace.coverageGaps.filter((gap) => gap.severity === 'blocker').length;
-  const warningCount =
-    workspace.workspaceSummary.warnings.length +
-    workspace.coverageGaps.filter((gap) => gap.severity === 'warning').length;
-  const lifecycleReady = workspace.lifecycle.ready;
+  const semanticState = buildWorkspaceSemanticState(workspace);
+  const blockerCount = semanticState.findings.blockers.length;
+  const warningCount = semanticState.findings.warnings.length;
 
   return (
     <section className="overflow-hidden rounded-xl border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] text-white shadow-sm">
@@ -87,16 +84,16 @@ export function WorkspaceHeader({
 
           <div className="mt-4 flex flex-wrap gap-2">
             <HeaderPill
-              label={formatLabel(workspace.workspaceSummary.status)}
-              tone={workspace.workspaceSummary.status === 'ready' ? 'green' : 'amber'}
+              label={semanticState.teachingPlan.label}
+              tone={semanticPillTone(semanticState.teachingPlan.state)}
             />
             <HeaderPill
-              label={`Ready ${formatLabel(lifecycleReady)}`}
+              label={`Curriculum ${formatLabel(semanticState.curriculum.state)}`}
               tone={
-                lifecycleReady === 'complete'
+                semanticState.curriculum.state === 'ADEQUATE'
                   ? 'green'
-                  : lifecycleReady === 'blocked'
-                    ? 'rose'
+                  : semanticState.curriculum.state === 'NOT_STARTED'
+                    ? 'slate'
                     : 'amber'
               }
             />
@@ -117,28 +114,28 @@ export function WorkspaceHeader({
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
           <HeaderMetric
-            label="Maturity"
-            value={formatScore(workspace.workspaceSummary.overallScore)}
-            detail="Publication readiness"
+            label="Teaching Plan"
+            value={formatLabel(semanticState.teachingPlan.state)}
+            detail={`${semanticState.clinicalTeachingPoints.authoritativeCount} authoritative teaching point(s)`}
           />
           <HeaderMetric
-            label="Education"
-            value={workspace.education.status}
+            label="Education authoring"
+            value={formatLabel(semanticState.authoring.education.state)}
             detail={
-              workspace.education.updatedAt
-                ? `Updated ${workspace.education.updatedAt.slice(0, 10)}`
-                : 'No update timestamp'
+              semanticState.authoring.education.reason ?? 'Ready for generation'
             }
           />
           <HeaderMetric
-            label="Playable cases"
-            value={`${workspace.cases.summary.usable}/${workspace.cases.summary.total}`}
-            detail={`${workspace.cases.summary.blockerCount} blockers, ${workspace.cases.summary.warningCount} warnings`}
+            label="Case authoring"
+            value={formatLabel(semanticState.authoring.cases.state)}
+            detail={
+              semanticState.authoring.cases.reason ?? 'Ready for generation'
+            }
           />
           <HeaderMetric
-            label="Graph"
-            value={workspace.graph.readiness}
-            detail={`${workspace.graph.factCount} facts, ${workspace.graph.reviewableCandidateCount} reviewable`}
+            label="Curriculum"
+            value={formatLabel(semanticState.curriculum.state)}
+            detail={`${semanticState.curriculum.educationGaps} education gaps, ${semanticState.curriculum.caseGaps} case gaps`}
           />
         </div>
       </div>
@@ -146,6 +143,17 @@ export function WorkspaceHeader({
       <MaturityStageTrack lifecycle={workspace.lifecycle} />
     </section>
   );
+}
+
+function semanticPillTone(
+  state: ReturnType<
+    typeof buildWorkspaceSemanticState
+  >['teachingPlan']['state'],
+): 'green' | 'amber' | 'rose' | 'slate' {
+  if (state === 'READY') return 'green';
+  if (state === 'BLOCKED') return 'rose';
+  if (state === 'NOT_STARTED') return 'slate';
+  return 'amber';
 }
 
 const lifecycleSteps: Array<{
@@ -177,7 +185,8 @@ function MaturityStageTrack({ lifecycle }: { lifecycle: WorkspaceLifecycle }) {
   return (
     <div className="flex items-center overflow-x-auto border-t border-[var(--color-navy-border)] bg-[var(--color-navy)]/40">
       {lifecycleSteps.map((stage, index) => {
-        const done = index < currentIndex && lifecycle[stage.key] === 'complete';
+        const done =
+          index < currentIndex && lifecycle[stage.key] === 'complete';
         const current = index === currentIndex;
         const blocked = lifecycle[stage.key] === 'blocked';
         return (

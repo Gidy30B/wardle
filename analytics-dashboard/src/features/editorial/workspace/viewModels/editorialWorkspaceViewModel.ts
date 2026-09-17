@@ -9,15 +9,19 @@ import type { StatusBadgeTone } from '../../../../components/ui/statusBadgeMeta'
 import {
   coverageCompositeStatus,
   formatLabel,
-  scoreTone,
 } from '../workspaceTransforms.ts';
 import {
   getDefaultWorkspaceSectionForTab,
   getWorkspaceSectionForEducationSection,
   type WorkspaceSectionTarget,
 } from '../workspaceSectionNavigation.ts';
+import {
+  buildWorkspaceSemanticState,
+  type WorkspaceSemanticState,
+} from './workspaceSemanticState.ts';
 
 export type EditorialWorkspaceViewModel = {
+  semanticState: WorkspaceSemanticState;
   diagnosisHealth: DiagnosisHealthViewModel;
   coverageMatrix: CoverageMatrixViewModel;
   nextBestActions: NextBestActionViewModel[];
@@ -107,9 +111,11 @@ export type TeachingRulesBoardViewModel = {
   weakRules: TeachingRuleCardViewModel[];
   candidateRules: TeachingRuleCardViewModel[];
   totals: {
+    authoritative: number;
     active: number;
     weak: number;
     candidate: number;
+    needsReview: number;
     graphLinked: number;
     caseLinked: number;
   };
@@ -150,7 +156,11 @@ export type CaseCardViewModel = {
 };
 
 export type CaseInventoryBoardViewModel = {
-  difficultyChips: Array<{ label: string; count: number; tone: StatusBadgeTone }>;
+  difficultyChips: Array<{
+    label: string;
+    count: number;
+    tone: StatusBadgeTone;
+  }>;
   missingDifficultyBands: string[];
   caseCards: CaseCardViewModel[];
   qualityQueue: CaseCardViewModel[];
@@ -189,10 +199,16 @@ export type IntegrityTimelineItem = {
 export type IntegrityBoardViewModel = {
   blockers: string[];
   validationFailures: IntegrityTimelineItem[];
-  unsupportedClaims: NonNullable<DiagnosisEditorialWorkspace['unsupportedClaimsBySection']>;
-  acceptedRepairs: NonNullable<DiagnosisEditorialWorkspace['education']['acceptedRepairs']>;
+  unsupportedClaims: NonNullable<
+    DiagnosisEditorialWorkspace['unsupportedClaimsBySection']
+  >;
+  acceptedRepairs: NonNullable<
+    DiagnosisEditorialWorkspace['education']['acceptedRepairs']
+  >;
   audits: NonNullable<DiagnosisEditorialWorkspace['aiDraftAuditTrail']>;
-  clueDrafts: NonNullable<DiagnosisEditorialWorkspace['materializedClueRevisionDrafts']>;
+  clueDrafts: NonNullable<
+    DiagnosisEditorialWorkspace['materializedClueRevisionDrafts']
+  >;
   revisionTimeline: IntegrityTimelineItem[];
   blockerCount: number;
 };
@@ -209,16 +225,22 @@ const COVERAGE_BUCKETS: CoverageBucket[] = [
 export function buildEditorialWorkspaceViewModel(
   workspace: DiagnosisEditorialWorkspace,
 ): EditorialWorkspaceViewModel {
+  const semanticState = buildWorkspaceSemanticState(workspace);
   const coverageMatrix = buildCoverageMatrix(workspace.coverageMatrix);
   const caseInventoryBoard = buildCaseInventoryBoard(workspace);
   const graphBoard = buildGraphBoard(workspace);
   const integrityBoard = buildIntegrityBoard(workspace);
 
   return {
-    diagnosisHealth: buildDiagnosisHealth(workspace, caseInventoryBoard),
+    semanticState,
+    diagnosisHealth: buildDiagnosisHealth(
+      workspace,
+      caseInventoryBoard,
+      semanticState,
+    ),
     coverageMatrix,
-    nextBestActions: buildNextBestActions(workspace),
-    teachingRulesBoard: buildTeachingRulesBoard(workspace),
+    nextBestActions: buildNextBestActions(workspace, semanticState),
+    teachingRulesBoard: buildTeachingRulesBoard(workspace, semanticState),
     educationBoard: buildEducationBoard(workspace),
     caseInventoryBoard,
     graphBoard,
@@ -229,6 +251,7 @@ export function buildEditorialWorkspaceViewModel(
 function buildDiagnosisHealth(
   workspace: DiagnosisEditorialWorkspace,
   caseBoard: CaseInventoryBoardViewModel,
+  semanticState: WorkspaceSemanticState,
 ): DiagnosisHealthViewModel {
   const readinessCount = workspace.readinessBreakdown.reduce(
     (acc, item) => {
@@ -241,25 +264,32 @@ function buildDiagnosisHealth(
   );
 
   return {
-    status: formatLabel(workspace.workspaceSummary.status),
-    statusTone: scoreTone(workspace.workspaceSummary.overallScore),
-    blockers: workspace.workspaceSummary.blockers,
-    warnings: workspace.workspaceSummary.warnings,
+    status: semanticState.teachingPlan.label,
+    statusTone: semanticTone(semanticState.teachingPlan.state),
+    blockers: semanticState.findings.blockers.map((finding) => finding.message),
+    warnings: semanticState.findings.warnings.map((finding) => finding.message),
     readinessCount,
     tiles: [
       {
-        id: 'metadata',
-        label: 'Metadata',
-        value: formatLabel(workspace.lifecycle.curriculum),
-        detail: [
-          workspace.diagnosis.specialty
-            ? formatLabel(workspace.diagnosis.specialty)
-            : 'No specialty',
-          workspace.diagnosis.bodySystem
-            ? formatLabel(workspace.diagnosis.bodySystem)
-            : 'No body system',
-        ].join(' - '),
-        tone: lifecycleTone(workspace.lifecycle.curriculum),
+        id: 'teaching-plan',
+        label: 'Teaching Plan readiness',
+        value: formatLabel(semanticState.teachingPlan.state),
+        detail: semanticState.teachingPlan.warnings.length
+          ? `${semanticState.teachingPlan.warnings.length} warning(s) retained`
+          : 'Canonical scaffold readiness',
+        tone: semanticTone(semanticState.teachingPlan.state),
+      },
+      {
+        id: 'teaching-points',
+        label: 'Authoritative teaching points',
+        value: semanticState.clinicalTeachingPoints.authoritativeCount,
+        detail: `${semanticState.clinicalTeachingPoints.needsReviewCount} needs review - ${semanticState.clinicalTeachingPoints.candidateCount} candidate(s)`,
+        tone:
+          semanticState.clinicalTeachingPoints.state === 'READY'
+            ? 'success'
+            : semanticState.clinicalTeachingPoints.state === 'BLOCKED'
+              ? 'danger'
+              : 'warning',
       },
       {
         id: 'aliases',
@@ -271,17 +301,24 @@ function buildDiagnosisHealth(
         tone: workspace.diagnosis.aliases.length ? 'success' : 'warning',
       },
       {
-        id: 'education',
-        label: 'Education',
-        value: formatLabel(workspace.education.status),
-        detail: `${workspace.education.blockers.length} blockers - ${workspace.education.warnings.length} warnings`,
-        tone: workspace.education.blockers.length
-          ? 'danger'
-          : workspace.education.warnings.length
-            ? 'warning'
-            : workspace.education.id
-              ? 'success'
+        id: 'curriculum',
+        label: 'Curriculum realization',
+        value: formatLabel(semanticState.curriculum.state),
+        detail: `${semanticState.curriculum.educationGaps} education gap(s) - ${semanticState.curriculum.caseGaps} case gap(s)`,
+        tone:
+          semanticState.curriculum.state === 'ADEQUATE'
+            ? 'success'
+            : semanticState.curriculum.state === 'NOT_STARTED'
+              ? 'neutral'
               : 'warning',
+      },
+      {
+        id: 'education-authoring',
+        label: 'Education authoring',
+        value: formatLabel(semanticState.authoring.education.state),
+        detail:
+          semanticState.authoring.education.reason ?? 'Generation gate ready',
+        tone: authoringTone(semanticState.authoring.education.state),
       },
       {
         id: 'basic-case',
@@ -322,15 +359,11 @@ function buildDiagnosisHealth(
             : 'warning',
       },
       {
-        id: 'readiness',
-        label: 'Readiness',
-        value: readinessCount.blockers + readinessCount.warnings,
-        detail: `${readinessCount.blockers} blockers - ${readinessCount.warnings} warnings`,
-        tone: readinessCount.blockers
-          ? 'danger'
-          : readinessCount.warnings
-            ? 'warning'
-            : 'success',
+        id: 'case-authoring',
+        label: 'Case authoring',
+        value: formatLabel(semanticState.authoring.cases.state),
+        detail: semanticState.authoring.cases.reason ?? 'Generation gate ready',
+        tone: authoringTone(semanticState.authoring.cases.state),
       },
     ],
   };
@@ -379,6 +412,7 @@ function buildCoverageMatrix(
 
 function buildNextBestActions(
   workspace: DiagnosisEditorialWorkspace,
+  semanticState: WorkspaceSemanticState,
 ): NextBestActionViewModel[] {
   const recommended = workspace.recommendedActions.map((action) => {
     const target = getDefaultWorkspaceSectionForTab(action.targetTab);
@@ -400,6 +434,31 @@ function buildNextBestActions(
 
   if (recommended.length) return recommended;
 
+  if (semanticState.nextAction.kind !== 'monitor-ready-workspace') {
+    return [
+      {
+        id: `semantic-${semanticState.nextAction.kind}`,
+        title: semanticState.nextAction.label,
+        severity:
+          semanticState.teachingPlan.state === 'BLOCKED'
+            ? 'blocker'
+            : 'warning',
+        tone:
+          semanticState.teachingPlan.state === 'BLOCKED' ? 'danger' : 'warning',
+        reason: semanticState.nextAction.reason,
+        target:
+          semanticState.nextAction.kind === 'resolve-curriculum-work' ||
+          semanticState.nextAction.kind === 'resolve-case-authoring-readiness'
+            ? getDefaultWorkspaceSectionForTab('cases')
+            : semanticState.nextAction.kind === 'generate-education'
+              ? getDefaultWorkspaceSectionForTab('education')
+              : getDefaultWorkspaceSectionForTab('teaching-rules'),
+        enabled: true,
+        disabledReason: null,
+      },
+    ];
+  }
+
   return workspace.coverageGaps.slice(0, 3).map((gap, index) => ({
     id: `coverage-gap-${index}`,
     title: gap.title,
@@ -414,6 +473,7 @@ function buildNextBestActions(
 
 function buildTeachingRulesBoard(
   workspace: DiagnosisEditorialWorkspace,
+  semanticState: WorkspaceSemanticState,
 ): TeachingRulesBoardViewModel {
   const coverageByRule = new Map(
     workspace.coverageMatrix
@@ -435,28 +495,38 @@ function buildTeachingRulesBoard(
   const cards = workspace.teachingRules.items.map((rule) =>
     teachingRuleCard(rule, coverageByRule, relationshipCountByRule),
   );
+  const authoritativeRuleIds = new Set(
+    semanticState.clinicalTeachingPoints.authoritativeRuleIds,
+  );
+  const authoritativeRules = cards.filter((rule) =>
+    authoritativeRuleIds.has(rule.raw.id),
+  );
 
   return {
-    activeRules: cards.filter((rule) => rule.raw.status === 'ACTIVE'),
+    activeRules: authoritativeRules,
     weakRules: cards.filter(
       (rule) =>
-        rule.raw.status === 'ACTIVE' &&
+        authoritativeRuleIds.has(rule.raw.id) &&
         (rule.confidence !== 'high' ||
           Boolean(rule.raw.reasoningQualityWarnings?.length)),
     ),
-    candidateRules: cards.filter((rule) => rule.raw.status !== 'ACTIVE'),
+    candidateRules: cards.filter(
+      (rule) => !authoritativeRuleIds.has(rule.raw.id),
+    ),
     totals: {
+      authoritative: semanticState.clinicalTeachingPoints.authoritativeCount,
       active: workspace.teachingRules.summary.active,
       weak: cards.filter(
         (rule) =>
-          rule.confidence !== 'high' ||
-          Boolean(rule.raw.reasoningQualityWarnings?.length),
+          authoritativeRuleIds.has(rule.raw.id) &&
+          (rule.confidence !== 'high' ||
+            Boolean(rule.raw.reasoningQualityWarnings?.length)),
       ).length,
-      candidate:
-        workspace.teachingRules.summary.candidates +
-        workspace.teachingRules.summary.needsReview,
+      candidate: semanticState.clinicalTeachingPoints.candidateCount,
+      needsReview: semanticState.clinicalTeachingPoints.needsReviewCount,
       graphLinked: cards.filter((rule) => rule.raw.appliesToGraph).length,
-      caseLinked: cards.filter((rule) => rule.raw.appliesToCaseGeneration).length,
+      caseLinked: cards.filter((rule) => rule.raw.appliesToCaseGeneration)
+        .length,
     },
   };
 }
@@ -489,7 +559,9 @@ function buildEducationBoard(
             : 'Reviewable',
         tone,
         quality:
-          section.score === null ? 'Unscored' : `${Math.round(section.score * 100)}%`,
+          section.score === null
+            ? 'Unscored'
+            : `${Math.round(section.score * 100)}%`,
         blockers: section.blockers,
         warnings: section.warnings,
         updatedAt: workspace.education.updatedAt,
@@ -541,7 +613,9 @@ function buildCaseInventoryBoard(
     return {
       label: band,
       count,
-      tone: count ? ('success' as StatusBadgeTone) : ('warning' as StatusBadgeTone),
+      tone: count
+        ? ('success' as StatusBadgeTone)
+        : ('warning' as StatusBadgeTone),
     };
   });
   const leakRisk =
@@ -571,7 +645,9 @@ function buildCaseInventoryBoard(
   };
 }
 
-function buildGraphBoard(workspace: DiagnosisEditorialWorkspace): GraphBoardViewModel {
+function buildGraphBoard(
+  workspace: DiagnosisEditorialWorkspace,
+): GraphBoardViewModel {
   const relationships = workspace.graph.teachingRelationships;
   const weakEdges = relationships.filter(
     (relationship) =>
@@ -673,7 +749,9 @@ function buildIntegrityBoard(
         ? ('danger' as StatusBadgeTone)
         : ('warning' as StatusBadgeTone),
     }));
-  const blockingClaims = unsupportedClaims.filter((claim) => claim.blocksPublication);
+  const blockingClaims = unsupportedClaims.filter(
+    (claim) => claim.blocksPublication,
+  );
   const pendingAudits = audits.filter((audit) =>
     ['PENDING_REVIEW', 'REVIEW_REQUIRED', 'NEEDS_CHANGES'].includes(
       audit.reviewStatus,
@@ -763,13 +841,20 @@ function teachingRuleCard(
 }
 
 function coverageBucketForRow(row: WorkspaceCoverageMatrixRow): CoverageBucket {
-  const text = `${row.category} ${row.title} ${row.recommendedAction}`.toLowerCase();
+  const text =
+    `${row.category} ${row.title} ${row.recommendedAction}`.toLowerCase();
   if (text.includes('risk')) return 'riskFactors';
-  if (text.includes('investig') || text.includes('test') || text.includes('lab')) {
+  if (
+    text.includes('investig') ||
+    text.includes('test') ||
+    text.includes('lab')
+  ) {
     return 'investigations';
   }
-  if (text.includes('differential') || text.includes('mimic')) return 'differentials';
-  if (text.includes('management') || text.includes('treat')) return 'management';
+  if (text.includes('differential') || text.includes('mimic'))
+    return 'differentials';
+  if (text.includes('management') || text.includes('treat'))
+    return 'management';
   if (row.graphCoverage !== 'covered') return 'graphEvidence';
   return 'symptoms';
 }
@@ -784,14 +869,25 @@ function relationshipGroup(
 }
 
 function difficultyStatus(board: CaseInventoryBoardViewModel, band: string) {
-  const count = board.difficultyChips.find((chip) => chip.label === band)?.count ?? 0;
+  const count =
+    board.difficultyChips.find((chip) => chip.label === band)?.count ?? 0;
   return count ? `${count} present` : 'Missing';
 }
 
-function lifecycleTone(value: string): StatusBadgeTone {
-  if (value === 'complete') return 'success';
-  if (value === 'blocked') return 'danger';
-  if (value === 'not_started') return 'neutral';
+function semanticTone(
+  value: WorkspaceSemanticState['teachingPlan']['state'],
+): StatusBadgeTone {
+  if (value === 'READY') return 'success';
+  if (value === 'BLOCKED') return 'danger';
+  if (value === 'NOT_STARTED') return 'neutral';
+  return 'warning';
+}
+
+function authoringTone(
+  value: WorkspaceSemanticState['authoring']['education']['state'],
+): StatusBadgeTone {
+  if (value === 'READY') return 'success';
+  if (value === 'BLOCKED') return 'danger';
   return 'warning';
 }
 
@@ -802,4 +898,3 @@ function severityTone(
   if (value === 'warning') return 'warning';
   return 'info';
 }
-

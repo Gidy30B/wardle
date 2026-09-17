@@ -46,12 +46,21 @@ import {
   type KnowledgeGraphViewModel,
   type KnowledgeReviewItem,
 } from './knowledgeGraphViewModel.ts';
+import {
+  buildWorkspaceSemanticState,
+  type WorkspaceSemanticState,
+} from './workspaceSemanticState.ts';
 import type {
   WorkspaceBoardId,
   WorkspaceWorkflowId,
 } from './workflowNavigationViewModel.ts';
 
-export type WorkflowTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type WorkflowTone =
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'info'
+  | 'neutral';
 
 export type WorkflowBoardSummary = {
   id: WorkspaceBoardId;
@@ -212,6 +221,9 @@ export type TeachingRulesBoardViewModel = WorkflowBoardSummary & {
   activeRules: TeachingRuleCardViewModel[];
   candidateRules: TeachingRuleCardViewModel[];
   weakRules: TeachingRuleCardViewModel[];
+  authoritativeCount: number;
+  needsReviewCount: number;
+  candidateCount: number;
   generationAction: WorkspaceScaffoldActionViewModel | null;
   generationBlockedReason: string | null;
 };
@@ -262,7 +274,9 @@ export type EditorialBriefBoardViewModel = WorkflowBoardSummary & {
   };
   generationAction: WorkspaceScaffoldActionViewModel | null;
   reviewActions: Array<
-    'editorialBrief.reviewApprove' | 'editorialBrief.requestChanges' | 'editorialBrief.reviewReject'
+    | 'editorialBrief.reviewApprove'
+    | 'editorialBrief.requestChanges'
+    | 'editorialBrief.reviewReject'
   >;
 };
 
@@ -337,7 +351,12 @@ export type EditorialBriefMimicProposalViewModel = {
   whyConfused: string | null;
   keyDiscriminator: string | null;
   identityStatus: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
-  resolutionSource: 'automatic' | 'reviewer' | 'unresolved' | 'ambiguous' | 'self';
+  resolutionSource:
+    | 'automatic'
+    | 'reviewer'
+    | 'unresolved'
+    | 'ambiguous'
+    | 'self';
   resolvedLabel: string | null;
   resolvedDiagnosisRegistryId: string | null;
   reviewerResolution: {
@@ -441,7 +460,9 @@ export type EducationBoardViewModel = WorkflowBoardSummary & {
   teachingRisks: ContentTeachingRiskViewModel[];
   candidatePackets: EducationCandidatePacketViewModel[];
   revisionPacket: EducationRevisionPacketViewModel | null;
-  standingSummary: ReturnType<typeof buildEducationWorkPackets>['standingSummary'];
+  standingSummary: ReturnType<
+    typeof buildEducationWorkPackets
+  >['standingSummary'];
 };
 
 export type ScoringSystemsBoardViewModel = WorkflowBoardSummary & {
@@ -485,6 +506,7 @@ export type EditorialWorkflowViewModel = {
 export function buildEditorialWorkflowViewModel(
   workspace: DiagnosisEditorialWorkspace,
 ): EditorialWorkflowViewModel {
+  const semanticState = buildWorkspaceSemanticState(workspace);
   const knowledge = buildKnowledgeGraphViewModel(workspace);
   const diagnosticReasoning = buildDiagnosticReasoningViewModel(knowledge);
   const caseReasoning = buildCaseReasoningViewModel({
@@ -510,7 +532,10 @@ export function buildEditorialWorkflowViewModel(
     workspace,
   );
   const reviewQueueGroups = buildReviewQueueGroups(reviewQueueItems);
-  const overviewConcerns = buildOverviewConcerns(knowledge, diagnosticReasoning);
+  const overviewConcerns = buildOverviewConcerns(
+    knowledge,
+    diagnosticReasoning,
+  );
   const overviewStanding = buildOverviewStandingRows(
     workspace,
     knowledge,
@@ -525,11 +550,13 @@ export function buildEditorialWorkflowViewModel(
     workspace,
     knowledge,
     diagnosticReasoning,
+    semanticState,
   );
   const editorialBriefBoard = buildEditorialBriefBoard(workspace);
   const teachingRulesBoard = buildTeachingRulesBoard(
     workspace,
     diagnosticReasoning,
+    semanticState,
   );
   const diagnosticReasoningBoard = buildDiagnosticReasoningBoard(
     diagnosticReasoning,
@@ -576,11 +603,12 @@ export function buildEditorialWorkflowViewModel(
     detail: `${blockerCount(reviewQueueItems)} blocker(s), ${warningCount(
       reviewQueueItems,
     )} warning(s).`,
-    tone: blockerCount(reviewQueueItems) > 0
-      ? 'danger'
-      : reviewQueueItems.length > 0
-        ? 'warning'
-        : 'success',
+    tone:
+      blockerCount(reviewQueueItems) > 0
+        ? 'danger'
+        : reviewQueueItems.length > 0
+          ? 'warning'
+          : 'success',
     reviewItems: reviewQueueItems,
     boards: [],
     items: reviewQueueItems,
@@ -601,7 +629,9 @@ export function buildEditorialWorkflowViewModel(
         label: 'Diagnosis Governance',
         question: 'Educational safety review',
         verdict: diagnosticReasoning.coreDiagnosticClaim.supportSummary,
-        tone: toneFromSupport(diagnosticReasoning.coreDiagnosticClaim.supportLevel),
+        tone: toneFromSupport(
+          diagnosticReasoning.coreDiagnosticClaim.supportLevel,
+        ),
         itemCount: knowledge.blockers.length,
       }),
     ],
@@ -614,13 +644,22 @@ export function buildEditorialWorkflowViewModel(
     id: 'teaching',
     label: 'Teaching Objectives',
     question: 'Teaching objective coverage',
-    verdict: buildTeachingVerdict(editorialBriefBoard, curriculumCoverageBoard, teachingRulesBoard),
-    detail: `Brief ${editorialBriefBoard.status ?? 'missing'}, ${workspace.teachingRules.summary.active} active rule(s), ${workspace.teachingRules.summary.needsReview} needing review.`,
-    tone: editorialBriefBoard.tone === 'danger' || curriculumCoverageBoard.tone === 'danger' || teachingRulesBoard.tone === 'danger'
-      ? 'danger'
-      : editorialBriefBoard.tone === 'warning' || curriculumCoverageBoard.tone === 'warning' || teachingRulesBoard.tone === 'warning'
-        ? 'warning'
-        : 'success',
+    verdict: buildTeachingVerdict(
+      editorialBriefBoard,
+      curriculumCoverageBoard,
+      teachingRulesBoard,
+    ),
+    detail: `Brief ${editorialBriefBoard.status ?? 'missing'}, ${teachingRulesBoard.authoritativeCount} authoritative teaching point(s), ${teachingRulesBoard.needsReviewCount} needing review.`,
+    tone:
+      editorialBriefBoard.tone === 'danger' ||
+      curriculumCoverageBoard.tone === 'danger' ||
+      teachingRulesBoard.tone === 'danger'
+        ? 'danger'
+        : editorialBriefBoard.tone === 'warning' ||
+            curriculumCoverageBoard.tone === 'warning' ||
+            teachingRulesBoard.tone === 'warning'
+          ? 'warning'
+          : 'success',
     reviewItems: reviewItemsForWorkflow(knowledge.reviewItems, 'teaching'),
     boards: [editorialBriefBoard, teachingRulesBoard, curriculumCoverageBoard],
     editorialBrief: editorialBriefBoard,
@@ -637,11 +676,12 @@ export function buildEditorialWorkflowViewModel(
         ? `${diagnosticReasoning.diagnosticComparisons.length} diagnostic comparison(s).`
         : 'No diagnostic comparisons yet.',
     detail: `${diagnosticReasoning.discriminatorMap.length} discriminator(s), ${diagnosticReasoning.publicationReasoningBlockers.length} reasoning blocker(s).`,
-    tone: diagnosticReasoning.publicationReasoningBlockers.length > 0
-      ? 'danger'
-      : diagnosticReasoning.teachingRisks.length > 0
-        ? 'warning'
-        : 'success',
+    tone:
+      diagnosticReasoning.publicationReasoningBlockers.length > 0
+        ? 'danger'
+        : diagnosticReasoning.teachingRisks.length > 0
+          ? 'warning'
+          : 'success',
     reviewItems: reviewItemsForWorkflow(knowledge.reviewItems, 'reasoning'),
     boards: [
       diagnosticReasoningBoard,
@@ -770,13 +810,15 @@ function buildCurriculumCoverageBoard(
   workspace: DiagnosisEditorialWorkspace,
   knowledge: KnowledgeGraphViewModel,
   diagnosticReasoning: DiagnosticReasoningViewModel,
+  semanticState: WorkspaceSemanticState,
 ): CurriculumCoverageBoardViewModel {
   const goals = workspace.coverageMatrix.map((row) =>
     mapCoverageGoal(row, workspace.coverageGaps, workspace, knowledge),
   );
   const gaps = workspace.coverageGaps.map(mapCoverageGap);
   const hasBlocker = gaps.some((gap) => gap.severity === 'blocker');
-  const hasWarning = gaps.length > 0 || goals.some((goal) => goal.tone === 'warning');
+  const hasWarning =
+    gaps.length > 0 || goals.some((goal) => goal.tone === 'warning');
   const missingCaseSupportCount = goals.filter(
     (goal) => goal.missingCaseSupport,
   ).length;
@@ -788,10 +830,18 @@ function buildCurriculumCoverageBoard(
     id: 'curriculumCoverage',
     label: 'Curriculum Coverage',
     question: 'Teaching objective coverage',
-    verdict: goals.length
-      ? `${goals.length} teaching goal(s), ${gaps.length} gap(s).`
-      : 'No curriculum coverage rows have been projected yet.',
-    tone: hasBlocker ? 'danger' : hasWarning ? 'warning' : 'success',
+    verdict:
+      semanticState.curriculum.state === 'NOT_STARTED'
+        ? 'Curriculum has not been realized yet.'
+        : `${goals.length} teaching goal(s), ${gaps.length} downstream work item(s).`,
+    tone:
+      semanticState.curriculum.state === 'ADEQUATE'
+        ? 'success'
+        : semanticState.curriculum.state === 'NOT_STARTED'
+          ? 'neutral'
+          : hasBlocker || hasWarning
+            ? 'warning'
+            : 'info',
     itemCount: goals.length,
     goals,
     gaps,
@@ -821,14 +871,14 @@ function mapCoverageGoal(
       goal.learningGoal === row.title ||
       goal.learningGoalId === row.teachingRuleId,
   );
-  const linkedCaseCoverage = workspace.caseLearningGoalCoverage?.filter(
-    (goal) =>
-      goal.learningGoal === row.title ||
-      goal.learningGoalId === row.teachingRuleId,
-  ) ?? [];
+  const linkedCaseCoverage =
+    workspace.caseLearningGoalCoverage?.filter(
+      (goal) =>
+        goal.learningGoal === row.title ||
+        goal.learningGoalId === row.teachingRuleId,
+    ) ?? [];
   const missingCaseSupport =
-    row.caseCoverage !== 'covered' ||
-    rowGaps.some((gap) => gap.missingCases);
+    row.caseCoverage !== 'covered' || rowGaps.some((gap) => gap.missingCases);
   const missingEducationSupport =
     row.educationCoverage !== 'covered' ||
     rowGaps.some((gap) => gap.missingEducation);
@@ -850,8 +900,7 @@ function mapCoverageGoal(
     caseCoverage: row.caseCoverage,
     graphCoverage: row.graphCoverage,
     linkedCasesCount:
-      linkedGoalCoverage?.coveredByCaseIds.length ??
-      linkedCaseCoverage.length,
+      linkedGoalCoverage?.coveredByCaseIds.length ?? linkedCaseCoverage.length,
     evidenceSupportCount:
       row.graphCoverage === 'covered'
         ? knowledge.evidence.active.length +
@@ -888,19 +937,23 @@ function buildEditorialBriefBoard(
   const scaffold = workspace.scaffoldReadiness?.scaffold;
   const candidates = buildEditorialBriefCandidatePackets(workspace);
   const defaultCandidate =
-    candidates.find((candidate) => candidate.status.review === 'PENDING_REVIEW') ??
+    candidates.find(
+      (candidate) => candidate.status.review === 'PENDING_REVIEW',
+    ) ??
     candidates.find(
       (candidate) =>
-        candidate.status.review === 'ACCEPTED' &&
-        candidate.application.allowed,
+        candidate.status.review === 'ACCEPTED' && candidate.application.allowed,
     ) ??
-    candidates.find((candidate) => candidate.status.application === 'SUCCESS') ??
+    candidates.find(
+      (candidate) => candidate.status.application === 'SUCCESS',
+    ) ??
     candidates[0] ??
     null;
   const exists = Boolean(brief.version);
   const briefAuthority = workspace.scaffoldReadiness?.authority?.brief;
-  const lacksExactApproval = isBriefAuthorityPresent(briefAuthority)
-    && briefAuthority?.authoritative === false;
+  const lacksExactApproval =
+    isBriefAuthorityPresent(briefAuthority) &&
+    briefAuthority?.authoritative === false;
   const needsReview =
     ['DRAFT', 'NEEDS_REVIEW'].includes(brief.status ?? '') ||
     lacksExactApproval;
@@ -944,7 +997,8 @@ function buildEditorialBriefBoard(
     caseGenerationGuidance: jsonList(brief.caseGenerationGuidance),
     graphGuidance: jsonList(brief.graphGuidance),
     candidateSummary: {
-      total: workspace.editorialBriefCandidates?.summary.total ?? candidates.length,
+      total:
+        workspace.editorialBriefCandidates?.summary.total ?? candidates.length,
       pendingReview:
         workspace.editorialBriefCandidates?.summary.pendingReview ??
         candidates.filter(
@@ -959,8 +1013,9 @@ function buildEditorialBriefBoard(
         candidates.filter((candidate) => candidate.application.allowed).length,
       applied:
         workspace.editorialBriefCandidates?.summary.applied ??
-        candidates.filter((candidate) => candidate.status.application === 'SUCCESS')
-          .length,
+        candidates.filter(
+          (candidate) => candidate.status.application === 'SUCCESS',
+        ).length,
       rejected:
         workspace.editorialBriefCandidates?.summary.rejected ??
         candidates.filter((candidate) => candidate.status.review === 'REJECTED')
@@ -1019,7 +1074,9 @@ function buildEditorialBriefBoard(
 function isBriefAuthorityPresent(
   authority:
     | NonNullable<
-        NonNullable<DiagnosisEditorialWorkspace['scaffoldReadiness']>['authority']
+        NonNullable<
+          DiagnosisEditorialWorkspace['scaffoldReadiness']
+        >['authority']
       >['brief']
     | undefined,
 ) {
@@ -1135,14 +1192,19 @@ function buildEditorialBriefCandidatePacket(
         factRow('Prompt', candidate.promptVersion ?? 'Not recorded'),
         factRow(
           'Base Brief',
-          candidate.baseBriefVersion ? `v${candidate.baseBriefVersion}` : 'None',
+          candidate.baseBriefVersion
+            ? `v${candidate.baseBriefVersion}`
+            : 'None',
         ),
       ],
       technical: [
         factRow('Candidate ID', candidate.id),
         factRow('Context hash', candidate.contextHash),
         factRow('Base Brief ID', candidate.baseBriefId ?? 'None'),
-        factRow('Base material hash', candidate.baseBriefMaterialHash ?? 'None'),
+        factRow(
+          'Base material hash',
+          candidate.baseBriefMaterialHash ?? 'None',
+        ),
       ],
     },
     history: [
@@ -1234,10 +1296,11 @@ function editorialBriefMimicProposals(
         ? stringValue(resolution.diagnosisRegistryId)
         : null);
     const suggestions = recordArray(resolution.suggestions)
-      .map((suggestion) =>
-        stringValue(suggestion.displayLabel) ??
-        stringValue(suggestion.canonicalName) ??
-        stringValue(suggestion.diagnosisRegistryId),
+      .map(
+        (suggestion) =>
+          stringValue(suggestion.displayLabel) ??
+          stringValue(suggestion.canonicalName) ??
+          stringValue(suggestion.diagnosisRegistryId),
       )
       .filter((item): item is string => Boolean(item));
 
@@ -1261,16 +1324,15 @@ function editorialBriefMimicProposals(
             : automaticStatus === 'SELF'
               ? 'self'
               : 'unresolved',
-      resolvedLabel:
-        reviewerResolution
-          ? selectedRegistry?.displayLabel ??
-            selectedRegistry?.canonicalName ??
-            reviewerResolution.selectedDiagnosisRegistryId
-          : status === 'RESOLVED'
-            ? stringValue(resolution.displayLabel) ??
-              stringValue(resolution.canonicalName) ??
-              stringValue(resolution.diagnosisRegistryId)
-            : null,
+      resolvedLabel: reviewerResolution
+        ? (selectedRegistry?.displayLabel ??
+          selectedRegistry?.canonicalName ??
+          reviewerResolution.selectedDiagnosisRegistryId)
+        : status === 'RESOLVED'
+          ? (stringValue(resolution.displayLabel) ??
+            stringValue(resolution.canonicalName) ??
+            stringValue(resolution.diagnosisRegistryId))
+          : null,
       resolvedDiagnosisRegistryId,
       reviewerResolution: reviewerResolution
         ? {
@@ -1279,10 +1341,11 @@ function editorialBriefMimicProposals(
             rationale: reviewerResolution.rationale,
             decidedAt: reviewerResolution.decidedAt,
           }
-          : null,
+        : null,
       suggestions,
       detail:
-        stringValue(resolution.matchType) || typeof resolution.confidence === 'number'
+        stringValue(resolution.matchType) ||
+        typeof resolution.confidence === 'number'
           ? [
               stringValue(resolution.matchType),
               typeof resolution.confidence === 'number'
@@ -1305,8 +1368,12 @@ function editorialBriefQualityFindings(
   candidate: DiagnosisEditorialBriefCandidate,
 ): EditorialBriefQualityFindingViewModel[] {
   const validation = candidate.validation;
-  const metadata = recordValue(validation?.metadata ?? candidate.validationMetadata);
-  const summary = recordValue(validation?.summary ?? candidate.validationSummary);
+  const metadata = recordValue(
+    validation?.metadata ?? candidate.validationMetadata,
+  );
+  const summary = recordValue(
+    validation?.summary ?? candidate.validationSummary,
+  );
   const findings = [
     ...recordArray(metadata.findings),
     ...recordArray(summary.findings),
@@ -1318,28 +1385,28 @@ function editorialBriefQualityFindings(
   }
 
   return [
-    ...stringListValue(validation?.blockers ?? candidate.validationBlockers).map(
-      (message, index) => ({
-        id: `${candidate.id}:blocker:${index}`,
-        section: 'Automated assessment',
-        severity: 'blocker' as const,
-        message,
-        affected: [],
-        remediation: 'Resolve this blocker before accepting the candidate.',
-        code: null,
-      }),
-    ),
-    ...stringListValue(validation?.warnings ?? candidate.validationWarnings).map(
-      (message, index) => ({
-        id: `${candidate.id}:warning:${index}`,
-        section: 'Automated assessment',
-        severity: 'warning' as const,
-        message,
-        affected: [],
-        remediation: 'Review this warning before accepting the candidate.',
-        code: null,
-      }),
-    ),
+    ...stringListValue(
+      validation?.blockers ?? candidate.validationBlockers,
+    ).map((message, index) => ({
+      id: `${candidate.id}:blocker:${index}`,
+      section: 'Automated assessment',
+      severity: 'blocker' as const,
+      message,
+      affected: [],
+      remediation: 'Resolve this blocker before accepting the candidate.',
+      code: null,
+    })),
+    ...stringListValue(
+      validation?.warnings ?? candidate.validationWarnings,
+    ).map((message, index) => ({
+      id: `${candidate.id}:warning:${index}`,
+      section: 'Automated assessment',
+      severity: 'warning' as const,
+      message,
+      affected: [],
+      remediation: 'Review this warning before accepting the candidate.',
+      code: null,
+    })),
   ];
 }
 
@@ -1355,7 +1422,9 @@ function editorialBriefAutomatedAssessment(
   }
 
   const validation = candidate.validation;
-  const summary = recordValue(validation?.summary ?? candidate.validationSummary);
+  const summary = recordValue(
+    validation?.summary ?? candidate.validationSummary,
+  );
   const summaryStatus = stringValue(summary.status);
   if (summaryStatus === 'BLOCKED') return 'BLOCKED';
   if (summaryStatus === 'PASS_WITH_WARNINGS') return 'PASS WITH WARNINGS';
@@ -1439,7 +1508,10 @@ function qualityFindingFromRecord(
 ): EditorialBriefQualityFindingViewModel {
   const severity = stringValue(finding.severity);
   return {
-    id: stringValue(finding.id) ?? stringValue(finding.code) ?? `finding:${index}`,
+    id:
+      stringValue(finding.id) ??
+      stringValue(finding.code) ??
+      `finding:${index}`,
     section: labelize(
       stringValue(finding.domain) ?? stringValue(finding.section) ?? 'General',
     ),
@@ -1472,35 +1544,57 @@ function identityStatus(
 function buildTeachingRulesBoard(
   workspace: DiagnosisEditorialWorkspace,
   diagnosticReasoning: DiagnosticReasoningViewModel,
+  semanticState: WorkspaceSemanticState,
 ): TeachingRulesBoardViewModel {
   const rules = workspace.teachingRules.items.map((rule) =>
     mapTeachingRuleCard(rule, diagnosticReasoning),
   );
-  const activeRules = rules.filter((rule) => rule.status === 'ACTIVE');
-  const candidateRules = rules.filter((rule) =>
-    ['CANDIDATE', 'NEEDS_REVIEW'].includes(rule.status),
+  const authoritativeRuleIds = new Set(
+    semanticState.clinicalTeachingPoints.authoritativeRuleIds,
+  );
+  const activeRules = rules.filter((rule) => authoritativeRuleIds.has(rule.id));
+  const candidateRules = rules.filter(
+    (rule) =>
+      !authoritativeRuleIds.has(rule.id) &&
+      ['CANDIDATE', 'NEEDS_REVIEW'].includes(rule.status),
   );
   const weakRules = rules.filter(
     (rule) =>
-      rule.tone === 'warning' ||
-      rule.tone === 'danger' ||
-      !rule.supportsDiagnosticDiscrimination,
+      authoritativeRuleIds.has(rule.id) &&
+      (rule.tone === 'warning' ||
+        rule.tone === 'danger' ||
+        !rule.supportsDiagnosticDiscrimination),
   );
-  const blockerCount = weakRules.filter((rule) => rule.tone === 'danger').length;
-  const warningCount = weakRules.length + candidateRules.length;
+  const warningCount =
+    weakRules.length +
+    semanticState.clinicalTeachingPoints.candidateCount +
+    semanticState.clinicalTeachingPoints.needsReviewCount;
 
   return {
     id: 'teachingRules',
-    label: 'Teaching Rules',
-    question: 'Teaching rule quality',
-    verdict: rules.length
-      ? `${activeRules.length} active, ${candidateRules.length} candidate/review rule(s).`
-      : 'No teaching rules have been created yet.',
-    tone: blockerCount ? 'danger' : warningCount ? 'warning' : 'success',
+    label: 'Authoritative Teaching Points',
+    question: 'Clinical teaching point authority',
+    verdict:
+      semanticState.clinicalTeachingPoints.authoritativeCount > 0
+        ? `${semanticState.clinicalTeachingPoints.authoritativeCount} authoritative, ${semanticState.clinicalTeachingPoints.candidateCount + semanticState.clinicalTeachingPoints.needsReviewCount} candidate/review teaching point(s).`
+        : rules.length
+          ? 'Teaching points exist, but none are authoritative yet.'
+          : 'No governed teaching points have been created yet.',
+    tone:
+      semanticState.clinicalTeachingPoints.state === 'READY'
+        ? warningCount
+          ? 'warning'
+          : 'success'
+        : semanticState.clinicalTeachingPoints.state === 'BLOCKED'
+          ? 'danger'
+          : 'warning',
     itemCount: rules.length,
     activeRules,
     candidateRules,
     weakRules,
+    authoritativeCount: semanticState.clinicalTeachingPoints.authoritativeCount,
+    needsReviewCount: semanticState.clinicalTeachingPoints.needsReviewCount,
+    candidateCount: semanticState.clinicalTeachingPoints.candidateCount,
     generationAction: actionFromWorkspace(
       workspace,
       'generate-teaching-rule-candidates',
@@ -1702,7 +1796,9 @@ function buildDiagnosticCasesBoard(
     (caseItem) => caseItem.quality === 'watch',
   ).length;
 
-  const draftPackets = clinicalCaseDrafts.map(buildClinicalCaseDraftReviewPacket);
+  const draftPackets = clinicalCaseDrafts.map(
+    buildClinicalCaseDraftReviewPacket,
+  );
 
   return {
     id: 'diagnosticCases',
@@ -1804,7 +1900,9 @@ function buildEducationBoard(
   workspace: DiagnosisEditorialWorkspace,
   candidatePackets: EducationCandidatePacketViewModel[],
   revisionPacket: EducationRevisionPacketViewModel | null,
-  standingSummary: ReturnType<typeof buildEducationWorkPackets>['standingSummary'],
+  standingSummary: ReturnType<
+    typeof buildEducationWorkPackets
+  >['standingSummary'],
 ): EducationBoardViewModel {
   const blockers = contentCoverage.education.filter(
     (section) => section.tone === 'danger',
@@ -1847,7 +1945,11 @@ function buildScoringSystemsBoard(
     verdict: contentCoverage.scoringSystems.length
       ? `${contentCoverage.scoringSystems.length} scoring system projection(s), ${gaps} gap(s).`
       : 'No scoring systems are projected from the current education payload.',
-    tone: gaps ? 'warning' : contentCoverage.scoringSystems.length ? 'success' : 'neutral',
+    tone: gaps
+      ? 'warning'
+      : contentCoverage.scoringSystems.length
+        ? 'success'
+        : 'neutral',
     itemCount: contentCoverage.scoringSystems.length,
     scoringSystems: contentCoverage.scoringSystems,
   };
@@ -1867,7 +1969,11 @@ function buildMnemonicsBoard(
     verdict: contentCoverage.mnemonics.length
       ? `${contentCoverage.mnemonics.length} mnemonic projection(s), ${gaps} gap(s).`
       : 'No mnemonic-like pearls are projected from the current education payload.',
-    tone: gaps ? 'warning' : contentCoverage.mnemonics.length ? 'success' : 'neutral',
+    tone: gaps
+      ? 'warning'
+      : contentCoverage.mnemonics.length
+        ? 'success'
+        : 'neutral',
     itemCount: contentCoverage.mnemonics.length,
     mnemonics: contentCoverage.mnemonics,
   };
@@ -1887,16 +1993,23 @@ function buildRecallPromptsBoard(
     verdict: contentCoverage.recallPrompts.length
       ? `${contentCoverage.recallPrompts.length} recall prompt projection(s), ${weakPrompts} definition-only.`
       : 'No recall prompts are projected from the current education payload.',
-    tone: weakPrompts ? 'warning' : contentCoverage.recallPrompts.length ? 'success' : 'neutral',
+    tone: weakPrompts
+      ? 'warning'
+      : contentCoverage.recallPrompts.length
+        ? 'success'
+        : 'neutral',
     itemCount: contentCoverage.recallPrompts.length,
     recallPrompts: contentCoverage.recallPrompts,
   };
 }
 
-function buildContentVerdict(contentCoverage: ContentCoverageViewModel): string {
+function buildContentVerdict(
+  contentCoverage: ContentCoverageViewModel,
+): string {
   const blockingClaims = contentCoverage.teachingRisks.filter(
     (risk) =>
-      risk.title === 'Unsupported education claim' && risk.severity === 'blocker',
+      risk.title === 'Unsupported education claim' &&
+      risk.severity === 'blocker',
   ).length;
   const missingReasoningCoverage = contentCoverage.teachingRisks.filter(
     (risk) => risk.title === 'Missing reasoning coverage in education',
@@ -1939,7 +2052,8 @@ function buildCasesVerdict(caseReasoning: CaseReasoningViewModel): string {
     (row) => !row.casesCovered,
   ).length;
   const clueRisks = caseReasoning.clueProgression.filter(
-    (item) => item.leakRisk || item.tone === 'warning' || item.tone === 'danger',
+    (item) =>
+      item.leakRisk || item.tone === 'warning' || item.tone === 'danger',
   ).length;
   const discriminatorGaps = caseReasoning.discriminatorCoverage.filter(
     (row) => !row.casesCovered,
@@ -1974,23 +2088,26 @@ function buildReviewQueueItems(
   educationCandidates: DiagnosisEducationCandidate[] = [],
   workspace?: DiagnosisEditorialWorkspace,
 ): ReviewQueueItemViewModel[] {
-  const reasoningReviewItems = diagnosticReasoning.teachingRisks.map((risk) => ({
-    id: `diagnostic-risk:${risk.id}`,
-    kind: 'reasoning_path' as const,
-    severity: risk.severity,
-    title: risk.title,
-    detail: risk.detail,
-    targetWorkflow: 'reasoning' as const,
-    targetBoard: 'differentials' as const,
-    sourceId: risk.reasoningPathId ?? risk.caseId ?? risk.comparisonId ?? null,
-    groupId: 'diagnosticReasoning' as const,
-    editorialReason: risk.detail,
-    metadata: [
-      risk.comparisonId ? `Comparison ${risk.comparisonId}` : null,
-      risk.caseId ? `Case ${risk.caseId}` : null,
-      risk.reasoningPathId ? `Path ${risk.reasoningPathId}` : null,
-    ].filter((item): item is string => Boolean(item)),
-  }));
+  const reasoningReviewItems = diagnosticReasoning.teachingRisks.map(
+    (risk) => ({
+      id: `diagnostic-risk:${risk.id}`,
+      kind: 'reasoning_path' as const,
+      severity: risk.severity,
+      title: risk.title,
+      detail: risk.detail,
+      targetWorkflow: 'reasoning' as const,
+      targetBoard: 'differentials' as const,
+      sourceId:
+        risk.reasoningPathId ?? risk.caseId ?? risk.comparisonId ?? null,
+      groupId: 'diagnosticReasoning' as const,
+      editorialReason: risk.detail,
+      metadata: [
+        risk.comparisonId ? `Comparison ${risk.comparisonId}` : null,
+        risk.caseId ? `Case ${risk.caseId}` : null,
+        risk.reasoningPathId ? `Path ${risk.reasoningPathId}` : null,
+      ].filter((item): item is string => Boolean(item)),
+    }),
+  );
 
   return sortReviewQueueItems([
     ...reviewItems.map((item) => ({
@@ -2109,8 +2226,9 @@ function mapEditorialBriefQueueItems(
   }
 
   const briefAuthority = workspace.scaffoldReadiness?.authority?.brief;
-  const lacksExactApproval = isBriefAuthorityPresent(briefAuthority)
-    && briefAuthority?.authoritative === false;
+  const lacksExactApproval =
+    isBriefAuthorityPresent(briefAuthority) &&
+    briefAuthority?.authoritative === false;
   const reviewableStatus = ['DRAFT', 'NEEDS_REVIEW'].includes(
     brief.status ?? '',
   );
@@ -2257,7 +2375,7 @@ function mapEducationCandidateQueueItem(
         ? `education-candidate-apply:${candidate.id}`
         : staleAccepted
           ? `education-candidate-stale:${candidate.id}`
-        : `education-candidate:${candidate.id}`,
+          : `education-candidate:${candidate.id}`,
       kind: 'education_candidate',
       severity:
         staleAccepted || (candidate.validation?.blockerCount ?? 0) > 0
@@ -2267,7 +2385,7 @@ function mapEducationCandidateQueueItem(
         ? 'Apply accepted Education candidate'
         : staleAccepted
           ? 'Resolve stale Education candidate'
-        : 'Review generated Education candidate',
+          : 'Review generated Education candidate',
       detail:
         candidate.scope === 'SECTION' && candidate.section
           ? `Proposed ${candidate.section} section from Education version ${candidate.baseEducationVersion ?? 'new'}.`
@@ -2282,7 +2400,7 @@ function mapEducationCandidateQueueItem(
         ? 'Accepted Education candidate is awaiting separate controlled application.'
         : staleAccepted
           ? 'Education changed after this candidate was accepted; nothing has been applied and the current Education state must be reviewed.'
-        : 'AI-generated Education remains candidate knowledge until human review.',
+          : 'AI-generated Education remains candidate knowledge until human review.',
       metadata: [
         `Scope: ${candidate.scope}`,
         candidate.section ? `Section: ${candidate.section}` : null,
@@ -2302,7 +2420,9 @@ function mapClinicalCaseDraftQueueItem(
 
   const apply = draft.reviewStatus === 'ACCEPTED' && draft.applicationAllowed;
   const item: ReviewQueueItemViewModel = {
-    id: apply ? `clinical-case-draft-apply:${draft.id}` : `clinical-case-draft:${draft.id}`,
+    id: apply
+      ? `clinical-case-draft-apply:${draft.id}`
+      : `clinical-case-draft:${draft.id}`,
     kind: 'clinical_case_draft',
     severity: draft.validation.blockerCount > 0 ? 'blocker' : 'warning',
     title: apply
@@ -2419,7 +2539,8 @@ function mapCaseGovernanceQueueItem(
         kind: 'publication_authorization',
         severity: 'info',
         title: 'Awaiting exact DailyCase binding',
-        detail: 'APP-008A is authorized; scheduler has not bound a DailyCase yet.',
+        detail:
+          'APP-008A is authorized; scheduler has not bound a DailyCase yet.',
         targetWorkflow: 'publish',
         targetBoard: 'publicationReadiness',
         sourceId: caseItem.id,
@@ -2479,7 +2600,8 @@ function buildReviewQueueGroups(
     {
       id: 'caseReasoning',
       label: 'Case reasoning deficiencies',
-      description: 'Case progression, discriminator, and reasoning coverage issues.',
+      description:
+        'Case progression, discriminator, and reasoning coverage issues.',
     },
     {
       id: 'contentCoverage',
@@ -2551,7 +2673,10 @@ function buildOverviewConcerns(
         detail: claim.claimText,
       })),
   ]
-    .sort((left, right) => severityRank(left.severity) - severityRank(right.severity))
+    .sort(
+      (left, right) =>
+        severityRank(left.severity) - severityRank(right.severity),
+    )
     .slice(0, 3);
 }
 
@@ -2564,7 +2689,9 @@ function buildOverviewStandingRows(
     {
       id: 'teachingCoverage',
       label: 'Teaching coverage',
-      status: workspace.coverageGaps.length ? 'Needs coverage work' : 'No gaps reported',
+      status: workspace.coverageGaps.length
+        ? 'Needs coverage work'
+        : 'No gaps reported',
       detail: `${workspace.coverageGaps.length} gap(s), ${workspace.coverageMatrix.length} coverage row(s).`,
       tone: workspace.coverageGaps.some((gap) => gap.severity === 'blocker')
         ? 'danger'
@@ -2626,8 +2753,12 @@ function buildPublishChecklist(
     checklistItem({
       id: 'readiness',
       label: 'Readiness assessment',
-      blocked: workspace.readinessBreakdown.some((item) => item.severity === 'blocker'),
-      warning: workspace.readinessBreakdown.some((item) => item.severity === 'warning'),
+      blocked: workspace.readinessBreakdown.some(
+        (item) => item.severity === 'blocker',
+      ),
+      warning: workspace.readinessBreakdown.some(
+        (item) => item.severity === 'warning',
+      ),
       passDetail: 'Readiness breakdown has no blocker-level items.',
       issueDetail: `${workspace.readinessBreakdown.length} readiness item(s) require review.`,
       source: 'readiness',
@@ -2842,7 +2973,10 @@ function dedupeReviewQueueItems(
           ].join(':');
     const existing = seen.get(key);
 
-    if (!existing || severityRank(item.severity) < severityRank(existing.severity)) {
+    if (
+      !existing ||
+      severityRank(item.severity) < severityRank(existing.severity)
+    ) {
       seen.set(key, item);
     }
   });
@@ -2894,7 +3028,10 @@ function actionFromWorkspace(
 function factRow(label: string, value: string | number | null | undefined) {
   return {
     label,
-    value: value === null || value === undefined || value === '' ? 'Unknown' : String(value),
+    value:
+      value === null || value === undefined || value === ''
+        ? 'Unknown'
+        : String(value),
   };
 }
 
@@ -2925,7 +3062,13 @@ function stringListValue(value: unknown): string[] {
       if (typeof item === 'string') return item;
       if (item && typeof item === 'object' && !Array.isArray(item)) {
         const record = item as Record<string, JsonValue>;
-        return firstString(record.title, record.label, record.content, record.name, record.message);
+        return firstString(
+          record.title,
+          record.label,
+          record.content,
+          record.name,
+          record.message,
+        );
       }
       return null;
     })
@@ -2939,7 +3082,12 @@ function jsonList(value: JsonValue | null | undefined): string[] {
       if (typeof item === 'string') return item;
       if (item && typeof item === 'object' && !Array.isArray(item)) {
         const record = item as Record<string, JsonValue>;
-        return firstString(record.title, record.label, record.content, record.name);
+        return firstString(
+          record.title,
+          record.label,
+          record.content,
+          record.name,
+        );
       }
       return null;
     })
@@ -2990,5 +3138,7 @@ function toneFromSupport(
 }
 
 function versionLabel(version: number | null | undefined): string {
-  return version === null || version === undefined ? 'unknown version' : `v${version}`;
+  return version === null || version === undefined
+    ? 'unknown version'
+    : `v${version}`;
 }

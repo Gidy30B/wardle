@@ -34,12 +34,12 @@ export function TeachingRulesBoard({
         eyebrow={board.label}
         question={board.question}
         verdict={board.verdict}
-        detail={`${board.activeRules.length} active, ${board.candidateRules.length} candidate/review, ${board.weakRules.length} weak rule(s).`}
+        detail={`${board.authoritativeCount} authoritative, ${board.candidateCount + board.needsReviewCount} candidate/review, ${board.weakRules.length} weak teaching point(s).`}
         tone={board.tone}
       />
 
       <RuleSection
-        title="Active rules"
+        title="Authoritative teaching points"
         rules={board.activeRules}
         actionAccess={actionAccess}
         pendingAction={pendingAction}
