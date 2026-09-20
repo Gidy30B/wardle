@@ -256,8 +256,43 @@ describe('buildClinicianTeachingPlanViewModel', () => {
       }),
     );
 
-    assert.equal(plan.nextAction.label, 'Generate education draft');
-    assert.equal(plan.summary.nextAction, 'Generate education draft');
+    assert.equal(plan.nextAction.label, 'Begin Education authoring');
+    assert.equal(plan.summary.nextAction, 'Begin Education authoring');
+  });
+
+  it('keeps authoritative teaching points out of concern-like warnings when coverage is missing', () => {
+    const plan = buildClinicianTeachingPlanViewModel(
+      workspace({
+        teachingRules: [
+          rule({
+            id: 'rule-diff',
+            title:
+              'Differentiating Nutritional Vitamin D Deficiency Rickets from OI',
+            requiredDifferentialId: RICKETS_ID,
+          }),
+        ],
+        scaffoldReadiness: scaffold({
+          ready: true,
+          requiredIds: [RICKETS_ID],
+          satisfiedIds: [RICKETS_ID],
+          authoritativeRuleIds: ['rule-diff'],
+          warnings: ['Difficulty band is not assigned'],
+        }),
+        coverageGaps: [
+          gap({
+            teachingRuleId: 'rule-diff',
+            title: RICKETS_LABEL,
+            missingCases: true,
+          }),
+        ],
+      }),
+    );
+
+    assert.deepEqual(plan.warnings, ['Difficulty band is not assigned']);
+    assert.equal(plan.clinicalTeachingPoints[0]?.tone, 'success');
+    assert.equal(plan.curriculumRealization.cases, 'Not authored');
+    assert.match(plan.curriculumRealization.detail, /Education not authored/);
+    assert.doesNotMatch(plan.curriculumRealization.detail, /0 education gap/);
   });
 });
 

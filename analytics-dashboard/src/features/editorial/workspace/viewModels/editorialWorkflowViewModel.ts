@@ -653,22 +653,14 @@ export function buildEditorialWorkflowViewModel(
     id: 'teaching',
     label: 'Teaching Plan',
     question: 'Current governed teaching intent',
-    verdict: buildTeachingVerdict(
-      editorialBriefBoard,
-      curriculumCoverageBoard,
-      teachingRulesBoard,
-    ),
-    detail: `${clinicianTeachingPlan.summary.learningPriorities}, ${clinicianTeachingPlan.summary.clinicalTeachingPoints}, curriculum ${clinicianTeachingPlan.summary.curriculum}.`,
+    verdict: buildTeachingVerdict(semanticState),
+    detail: `Teaching Plan ${clinicianTeachingPlan.summary.teachingPlan}; curriculum ${clinicianTeachingPlan.summary.curriculum}; case authoring ${clinicianTeachingPlan.summary.caseAuthoring}.`,
     tone:
-      editorialBriefBoard.tone === 'danger' ||
-      curriculumCoverageBoard.tone === 'danger' ||
-      teachingRulesBoard.tone === 'danger'
+      semanticState.teachingPlan.state === 'BLOCKED'
         ? 'danger'
-        : editorialBriefBoard.tone === 'warning' ||
-            curriculumCoverageBoard.tone === 'warning' ||
-            teachingRulesBoard.tone === 'warning'
-          ? 'warning'
-          : 'success',
+        : semanticState.teachingPlan.state === 'READY'
+          ? 'success'
+          : 'warning',
     reviewItems: reviewItemsForWorkflow(knowledge.reviewItems, 'teaching'),
     boards: [
       {
@@ -850,13 +842,16 @@ function buildCurriculumCoverageBoard(
     label: 'Curriculum Coverage',
     question: 'Teaching objective coverage',
     verdict:
-      semanticState.curriculum.state === 'NOT_STARTED'
+      semanticState.curriculum.state === 'NOT_AUTHORED'
         ? 'Curriculum has not been realized yet.'
+        : semanticState.curriculum.state === 'NOT_ASSESSED'
+          ? 'Curriculum exists but coverage has not been assessed yet.'
         : `${goals.length} teaching goal(s), ${gaps.length} downstream work item(s).`,
     tone:
       semanticState.curriculum.state === 'ADEQUATE'
         ? 'success'
-        : semanticState.curriculum.state === 'NOT_STARTED'
+        : semanticState.curriculum.state === 'NOT_AUTHORED' ||
+            semanticState.curriculum.state === 'NOT_ASSESSED'
           ? 'neutral'
           : hasBlocker || hasWarning
             ? 'warning'
@@ -1776,31 +1771,35 @@ function buildReasoningPathsBoard(
   };
 }
 
-function buildTeachingVerdict(
-  editorialBrief: EditorialBriefBoardViewModel,
-  curriculumCoverage: CurriculumCoverageBoardViewModel,
-  teachingRules: TeachingRulesBoardViewModel,
-): string {
-  if (!editorialBrief.exists) {
+function buildTeachingVerdict(semanticState: WorkspaceSemanticState): string {
+  if (semanticState.teachingPlan.state === 'NOT_STARTED') {
     return 'Teaching scaffold is blocked until an Editorial Brief is generated.';
   }
 
-  if (!editorialBrief.activeForGeneration) {
+  if (semanticState.teachingPlan.state === 'BLOCKED') {
     return 'Teaching scaffold is blocked until the Editorial Brief is reviewed.';
   }
 
-  if (curriculumCoverage.tone === 'danger' || teachingRules.tone === 'danger') {
-    return 'Teaching is blocked by coverage or rule logic gaps.';
+  if (semanticState.teachingPlan.state === 'READY') {
+    if (semanticState.authoring.cases.state === 'BLOCKED') {
+      return 'Teaching Plan is ready; case authoring is blocked by a separate generation gate.';
+    }
+    if (
+      semanticState.curriculum.state === 'GAPS_PRESENT' ||
+      semanticState.curriculum.state === 'PARTIALLY_COVERED'
+    ) {
+      return 'Teaching Plan is ready; downstream curriculum realization needs work.';
+    }
+    if (
+      semanticState.curriculum.state === 'NOT_AUTHORED' ||
+      semanticState.curriculum.state === 'NOT_ASSESSED'
+    ) {
+      return 'Teaching Plan is ready; curriculum has not been realized yet.';
+    }
+    return 'Teaching Plan is ready for downstream authoring and review.';
   }
 
-  if (
-    curriculumCoverage.tone === 'warning' ||
-    teachingRules.tone === 'warning'
-  ) {
-    return 'Teaching is reviewable, but coverage or rule support needs attention.';
-  }
-
-  return 'Teaching coverage and rule logic are ready for editorial review.';
+  return 'Teaching Plan needs clinical review before downstream authoring.';
 }
 
 function buildDiagnosticCasesBoard(
@@ -2981,15 +2980,7 @@ function dedupeReviewQueueItems(
   const seen = new Map<string, ReviewQueueItemViewModel>();
 
   items.forEach((item) => {
-    const key =
-      item.kind === 'unsupported_claim' && item.sourceId
-        ? `${item.kind}:${item.sourceId}`
-        : [
-            item.kind,
-            item.targetWorkflow,
-            item.targetBoard ?? 'none',
-            item.sourceId ?? item.title,
-          ].join(':');
+    const key = reviewQueueDedupeKey(item);
     const existing = seen.get(key);
 
     if (
@@ -2997,10 +2988,52 @@ function dedupeReviewQueueItems(
       severityRank(item.severity) < severityRank(existing.severity)
     ) {
       seen.set(key, item);
+    } else if (existing) {
+      seen.set(key, mergeReviewQueueItems(existing, item));
     }
   });
 
   return [...seen.values()];
+}
+
+function reviewQueueDedupeKey(item: ReviewQueueItemViewModel): string {
+  if (item.kind === 'unsupported_claim' && item.sourceId) {
+    return `${item.kind}:${item.sourceId}`;
+  }
+
+  if (item.kind === 'coverage_gap') {
+    const raw = recordValue(item.raw);
+    return [
+      'coverage_gap',
+      item.sourceId ?? stringValue(raw.teachingRuleId) ?? item.title,
+      raw.missingEducation ? 'education' : null,
+      raw.missingCases ? 'cases' : null,
+      raw.missingGraph ? 'graph' : null,
+    ]
+      .filter(Boolean)
+      .join(':');
+  }
+
+  return [
+    item.kind,
+    item.targetWorkflow,
+    item.targetBoard ?? 'none',
+    item.sourceId ?? item.title,
+  ].join(':');
+}
+
+function mergeReviewQueueItems(
+  existing: ReviewQueueItemViewModel,
+  incoming: ReviewQueueItemViewModel,
+): ReviewQueueItemViewModel {
+  return {
+    ...existing,
+    metadata: uniqueStrings([...existing.metadata, ...incoming.metadata]),
+    editorialReason: uniqueStrings([
+      existing.editorialReason,
+      incoming.editorialReason,
+    ]).join(' '),
+  };
 }
 
 function severityRank(severity: 'blocker' | 'warning' | 'info'): number {
@@ -3160,4 +3193,8 @@ function versionLabel(version: number | null | undefined): string {
   return version === null || version === undefined
     ? 'unknown version'
     : `v${version}`;
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return Array.from(new Set(values.filter(Boolean)));
 }

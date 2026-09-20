@@ -26,8 +26,7 @@ export function WorkspaceHeader({
     workspace.diagnosis.difficultyBand,
   ].filter(Boolean);
   const semanticState = buildWorkspaceSemanticState(workspace);
-  const blockerCount = semanticState.findings.blockers.length;
-  const warningCount = semanticState.findings.warnings.length;
+  const scopedCounts = semanticState.scopedCounts;
 
   return (
     <section className="overflow-hidden rounded-xl border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] text-white shadow-sm">
@@ -92,18 +91,27 @@ export function WorkspaceHeader({
               tone={
                 semanticState.curriculum.state === 'ADEQUATE'
                   ? 'green'
-                  : semanticState.curriculum.state === 'NOT_STARTED'
+                  : semanticState.curriculum.state === 'NOT_AUTHORED' ||
+                      semanticState.curriculum.state === 'NOT_ASSESSED'
                     ? 'slate'
                     : 'amber'
               }
             />
             <HeaderPill
-              label={`${blockerCount} blocker${blockerCount === 1 ? '' : 's'}`}
-              tone={blockerCount ? 'rose' : 'green'}
+              label={`${scopedCounts.teachingPlanBlockers} Teaching Plan blocker${scopedCounts.teachingPlanBlockers === 1 ? '' : 's'}`}
+              tone={scopedCounts.teachingPlanBlockers ? 'rose' : 'green'}
             />
             <HeaderPill
-              label={`${warningCount} warning${warningCount === 1 ? '' : 's'}`}
-              tone={warningCount ? 'amber' : 'slate'}
+              label={`${scopedCounts.teachingPlanWarnings} warning${scopedCounts.teachingPlanWarnings === 1 ? '' : 's'}`}
+              tone={scopedCounts.teachingPlanWarnings ? 'amber' : 'slate'}
+            />
+            <HeaderPill
+              label={`${scopedCounts.curriculumWorkItems} curriculum work item${scopedCounts.curriculumWorkItems === 1 ? '' : 's'}`}
+              tone={scopedCounts.curriculumWorkItems ? 'amber' : 'slate'}
+            />
+            <HeaderPill
+              label={`${scopedCounts.authoringBlockers} authoring blocker${scopedCounts.authoringBlockers === 1 ? '' : 's'}`}
+              tone={scopedCounts.authoringBlockers ? 'rose' : 'slate'}
             />
           </div>
 
@@ -135,7 +143,7 @@ export function WorkspaceHeader({
           <HeaderMetric
             label="Curriculum"
             value={formatLabel(semanticState.curriculum.state)}
-            detail={`${semanticState.curriculum.educationGaps} education gaps, ${semanticState.curriculum.caseGaps} case gaps`}
+            detail={curriculumDetail(semanticState)}
           />
         </div>
       </div>
@@ -143,6 +151,18 @@ export function WorkspaceHeader({
       <MaturityStageTrack lifecycle={workspace.lifecycle} />
     </section>
   );
+}
+
+function curriculumDetail(semanticState: ReturnType<typeof buildWorkspaceSemanticState>) {
+  const education =
+    semanticState.curriculum.educationState === 'NOT_AUTHORED'
+      ? 'Education not authored'
+      : `${semanticState.curriculum.educationGaps} recorded education gap${semanticState.curriculum.educationGaps === 1 ? '' : 's'}`;
+  const cases =
+    semanticState.curriculum.caseState === 'NOT_AUTHORED'
+      ? 'Cases not authored'
+      : `${semanticState.curriculum.caseGaps} recorded case gap${semanticState.curriculum.caseGaps === 1 ? '' : 's'}`;
+  return `${education}; ${cases}`;
 }
 
 function semanticPillTone(

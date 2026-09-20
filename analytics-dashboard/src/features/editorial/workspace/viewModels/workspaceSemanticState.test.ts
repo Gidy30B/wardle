@@ -44,7 +44,7 @@ describe('buildWorkspaceSemanticState', () => {
       ['Difficulty band is not assigned'],
     );
     assert.equal(semantic.clinicalTeachingPoints.authoritativeCount, 3);
-    assert.equal(semantic.curriculum.state, 'NOT_STARTED');
+    assert.equal(semantic.curriculum.state, 'NOT_AUTHORED');
     assert.equal(semantic.authoring.cases.state, 'BLOCKED');
     assert.match(semantic.authoring.cases.reason ?? '', /not enabled/i);
   });
@@ -122,7 +122,7 @@ describe('buildWorkspaceSemanticState', () => {
   it('does not treat zero curriculum coverage as success', () => {
     const semantic = buildWorkspaceSemanticState(workspace());
 
-    assert.equal(semantic.curriculum.state, 'NOT_STARTED');
+    assert.equal(semantic.curriculum.state, 'NOT_AUTHORED');
     assert.notEqual(semantic.curriculum.state, 'ADEQUATE');
   });
 
@@ -167,6 +167,96 @@ describe('buildWorkspaceSemanticState', () => {
     assert.equal(semantic.curriculum.state, 'GAPS_PRESENT');
     assert.equal(semantic.findings.blockers.length, 0);
     assert.equal(semantic.findings.workItems.length, 1);
+    assert.equal(semantic.scopedCounts.teachingPlanBlockers, 0);
+    assert.equal(semantic.scopedCounts.curriculumWorkItems, 1);
+  });
+
+  it('deduplicates repeated structured coverage work items', () => {
+    const semantic = buildWorkspaceSemanticState(
+      workspace({
+        scaffoldReadiness: scaffold({
+          scaffoldReady: true,
+          authoritativeRuleIds: ['rule-1'],
+        }),
+        teachingRules: rules(['APPROVED']),
+        coverageMatrix: [{ stableKey: 'goal-1', teachingRuleId: 'rule-1' }],
+        coverageGaps: [
+          gap({
+            title: 'Required distinction lacks case coverage',
+            teachingRuleId: 'rule-1',
+            missingCases: true,
+          }),
+          gap({
+            title: 'Required distinction lacks case coverage',
+            teachingRuleId: 'rule-1',
+            missingCases: true,
+          }),
+        ],
+      }),
+    );
+
+    assert.equal(semantic.findings.workItems.length, 1);
+    assert.equal(semantic.displayWorkItems.length, 1);
+    assert.equal(semantic.scopedCounts.curriculumWorkItems, 1);
+  });
+
+  it('keeps teaching rule review and downstream case coverage as distinct lifecycle items', () => {
+    const semantic = buildWorkspaceSemanticState(
+      workspace({
+        scaffoldReadiness: scaffold({
+          scaffoldReady: true,
+          authoritativeRuleIds: ['rule-1'],
+        }),
+        teachingRules: rules(['NEEDS_REVIEW']),
+        coverageMatrix: [{ stableKey: 'goal-1', teachingRuleId: 'rule-1' }],
+        coverageGaps: [
+          gap({
+            title: 'Approved rickets differential has no case exercising it',
+            teachingRuleId: 'rule-1',
+            missingCases: true,
+          }),
+        ],
+      }),
+    );
+
+    assert.equal(semantic.clinicalTeachingPoints.needsReviewCount, 1);
+    assert.equal(semantic.scopedCounts.reviewItems, 1);
+    assert.equal(semantic.scopedCounts.curriculumWorkItems, 1);
+  });
+
+  it('scopes case authoring blockers away from Teaching Plan blockers', () => {
+    const semantic = buildWorkspaceSemanticState(
+      workspace({
+        scaffoldReadiness: scaffold({
+          scaffoldReady: true,
+          authoritativeRuleIds: ['rule-1'],
+          caseReady: false,
+          caseBlockers: ['Diagnosis must be marked generatable'],
+        }),
+        teachingRules: rules(['APPROVED']),
+      }),
+    );
+
+    assert.equal(semantic.teachingPlan.state, 'READY');
+    assert.equal(semantic.scopedCounts.teachingPlanBlockers, 0);
+    assert.equal(semantic.scopedCounts.authoringBlockers, 1);
+    assert.equal(semantic.displayWorkItems[0]?.layer, 'CASE_AUTHORING');
+  });
+
+  it('uses Education authoring as the OI primary next action when cases are blocked', () => {
+    const semantic = buildWorkspaceSemanticState(
+      workspace({
+        scaffoldReadiness: scaffold({
+          scaffoldReady: true,
+          authoritativeRuleIds: ['rule-1'],
+          caseReady: false,
+          caseBlockers: ['Diagnosis must be marked generatable'],
+        }),
+        teachingRules: rules(['APPROVED']),
+      }),
+    );
+
+    assert.equal(semantic.nextAction.label, 'Begin Education authoring');
   });
 
   it('keeps candidate-only teaching points visible without granting authority', () => {

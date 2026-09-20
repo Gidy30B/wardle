@@ -12,7 +12,8 @@ export type SemanticLayerState =
   | 'NOT_STARTED';
 
 export type CurriculumSemanticState =
-  | 'NOT_STARTED'
+  | 'NOT_AUTHORED'
+  | 'NOT_ASSESSED'
   | 'GAPS_PRESENT'
   | 'PARTIALLY_COVERED'
   | 'ADEQUATE';
@@ -29,6 +30,31 @@ export type WorkspaceSemanticFinding = {
     | 'authoring';
   message: string;
   source: string;
+};
+
+export type WorkspaceWorkItemLayer =
+  | 'TEACHING_PLAN'
+  | 'CURRICULUM'
+  | 'EDUCATION_AUTHORING'
+  | 'CASE_AUTHORING'
+  | 'REVIEW'
+  | 'PUBLICATION'
+  | 'GOVERNANCE';
+
+export type WorkspaceDisplayWorkItem = {
+  key: string;
+  kind: 'BLOCKER' | 'WARNING' | 'WORK_ITEM';
+  layer: WorkspaceWorkItemLayer;
+  title: string;
+  description?: string;
+  sourceType: string;
+  sourceId?: string | null;
+  action?: {
+    kind: string;
+    label: string;
+    target?: string;
+  };
+  consequences: string[];
 };
 
 export type WorkspaceSemanticState = {
@@ -52,6 +78,8 @@ export type WorkspaceSemanticState = {
   };
   curriculum: {
     state: CurriculumSemanticState;
+    educationState: CurriculumSemanticState;
+    caseState: CurriculumSemanticState;
     caseGaps: number;
     educationGaps: number;
     workItems: WorkspaceSemanticFinding[];
@@ -76,6 +104,15 @@ export type WorkspaceSemanticState = {
     blockers: WorkspaceSemanticFinding[];
     warnings: WorkspaceSemanticFinding[];
     workItems: WorkspaceSemanticFinding[];
+  };
+  displayWorkItems: WorkspaceDisplayWorkItem[];
+  scopedCounts: {
+    teachingPlanBlockers: number;
+    teachingPlanWarnings: number;
+    curriculumWorkItems: number;
+    authoringBlockers: number;
+    reviewItems: number;
+    publicationBlockers: number;
   };
 };
 
@@ -163,6 +200,12 @@ export function buildWorkspaceSemanticState(
       : []),
   ];
   const workItems = curriculum.workItems;
+  const displayWorkItems = buildDisplayWorkItems({
+    scaffoldBlockers,
+    scaffoldWarnings,
+    curriculum,
+    authoring,
+  });
 
   return {
     teachingPlan: {
@@ -204,6 +247,18 @@ export function buildWorkspaceSemanticState(
       warnings: scaffoldWarnings,
       workItems,
     },
+    displayWorkItems,
+    scopedCounts: {
+      teachingPlanBlockers: scaffoldBlockers.length,
+      teachingPlanWarnings: scaffoldWarnings.length,
+      curriculumWorkItems: curriculum.workItems.length,
+      authoringBlockers: [
+        authoring.education.state,
+        authoring.cases.state,
+      ].filter((state) => state === 'BLOCKED').length,
+      reviewItems: candidateCount + needsReviewCount,
+      publicationBlockers: 0,
+    },
   };
 
   function clinicalTeachingPointState(input: {
@@ -240,27 +295,42 @@ export function buildWorkspaceSemanticState(
   ): WorkspaceSemanticState['curriculum'] {
     const caseGaps = gaps.filter((gap) => gap.missingCases).length;
     const educationGaps = gaps.filter((gap) => gap.missingEducation).length;
-    const hasRealizedContent =
-      Boolean(current.education.id) || current.cases.summary.total > 0;
-    const workItems = gaps.map((gap, index) =>
-      finding({
-        id: `curriculum-gap-${index}`,
-        layer: 'curriculum',
-        source: 'coverageGaps',
-        message: `${gap.title}: ${gap.recommendedAction}`,
-      }),
+    const hasEducation = Boolean(current.education.id);
+    const hasCases = current.cases.summary.total > 0;
+    const hasMatrix = current.coverageMatrix.length > 0;
+    const workItems = dedupeFindings(
+      gaps.map((gap, index) =>
+        finding({
+          id: curriculumGapKey(gap, index),
+          layer: 'curriculum',
+          source: 'coverageGaps',
+          message: `${gap.title}: ${gap.recommendedAction}`,
+        }),
+      ),
     );
 
-    if (!current.coverageMatrix.length && !hasRealizedContent) {
-      return { state: 'NOT_STARTED', caseGaps, educationGaps, workItems };
-    }
-    if (gaps.length) {
-      return { state: 'GAPS_PRESENT', caseGaps, educationGaps, workItems };
-    }
-    if (current.coverageMatrix.length && hasRealizedContent) {
-      return { state: 'ADEQUATE', caseGaps, educationGaps, workItems };
-    }
-    return { state: 'PARTIALLY_COVERED', caseGaps, educationGaps, workItems };
+    const educationState = curriculumAssetState({
+      authored: hasEducation,
+      assessed: hasMatrix || gaps.length > 0,
+      gapCount: educationGaps,
+    });
+    const caseState = curriculumAssetState({
+      authored: hasCases,
+      assessed: hasMatrix || gaps.length > 0,
+      gapCount: caseGaps,
+    });
+    const state =
+      gaps.length
+        ? 'GAPS_PRESENT'
+        : !hasEducation && !hasCases
+          ? 'NOT_AUTHORED'
+          : hasMatrix && hasEducation && hasCases
+            ? 'ADEQUATE'
+            : hasMatrix
+              ? 'PARTIALLY_COVERED'
+              : 'NOT_ASSESSED';
+
+    return { state, educationState, caseState, caseGaps, educationGaps, workItems };
   }
 }
 
@@ -339,11 +409,11 @@ function nextAction(input: {
   }
   if (
     input.authoring.education.state === 'READY' &&
-    input.curriculum.state === 'NOT_STARTED'
+    ['NOT_AUTHORED', 'NOT_ASSESSED'].includes(input.curriculum.educationState)
   ) {
     return {
       kind: 'generate-education',
-      label: 'Generate education draft',
+      label: 'Begin Education authoring',
       reason:
         'Teaching Plan is ready and curriculum has not been realized yet.',
     };
@@ -389,4 +459,113 @@ function finding(input: WorkspaceSemanticFinding): WorkspaceSemanticFinding {
 
 function unique(values: string[]) {
   return Array.from(new Set(values.filter(Boolean)));
+}
+
+function curriculumAssetState(input: {
+  authored: boolean;
+  assessed: boolean;
+  gapCount: number;
+}): CurriculumSemanticState {
+  if (!input.authored) return 'NOT_AUTHORED';
+  if (!input.assessed) return 'NOT_ASSESSED';
+  if (input.gapCount) return 'GAPS_PRESENT';
+  return 'ADEQUATE';
+}
+
+function curriculumGapKey(gap: WorkspaceCoverageGap, index: number) {
+  return [
+    'curriculum-gap',
+    gap.teachingRuleId ?? gap.title.trim().toLowerCase(),
+    gap.missingEducation ? 'education' : null,
+    gap.missingCases ? 'cases' : null,
+    gap.missingGraph ? 'graph' : null,
+    gap.targetTab ?? null,
+  ]
+    .filter(Boolean)
+    .join(':') || `curriculum-gap:${index}`;
+}
+
+function dedupeFindings(
+  findings: WorkspaceSemanticFinding[],
+): WorkspaceSemanticFinding[] {
+  return [...new Map(findings.map((item) => [item.id, item])).values()];
+}
+
+function buildDisplayWorkItems(input: {
+  scaffoldBlockers: WorkspaceSemanticFinding[];
+  scaffoldWarnings: WorkspaceSemanticFinding[];
+  curriculum: WorkspaceSemanticState['curriculum'];
+  authoring: WorkspaceSemanticState['authoring'];
+}): WorkspaceDisplayWorkItem[] {
+  const items: WorkspaceDisplayWorkItem[] = [
+    ...input.scaffoldBlockers.map((finding) => ({
+      key: `teaching-plan:blocker:${finding.id}`,
+      kind: 'BLOCKER' as const,
+      layer: 'TEACHING_PLAN' as const,
+      title: finding.message,
+      sourceType: finding.source,
+      sourceId: finding.id,
+      action: {
+        kind: 'review-teaching-plan',
+        label: 'Review Teaching Plan',
+        target: 'teaching',
+      },
+      consequences: ['Teaching Plan readiness'],
+    })),
+    ...input.scaffoldWarnings.map((finding) => ({
+      key: `teaching-plan:warning:${finding.id}`,
+      kind: 'WARNING' as const,
+      layer: 'TEACHING_PLAN' as const,
+      title: finding.message,
+      sourceType: finding.source,
+      sourceId: finding.id,
+      consequences: ['Teaching Plan warning'],
+    })),
+    ...input.curriculum.workItems.map((finding) => ({
+      key: `curriculum:${finding.id}`,
+      kind: 'WORK_ITEM' as const,
+      layer: 'CURRICULUM' as const,
+      title: finding.message.split(':')[0] ?? finding.message,
+      description: finding.message,
+      sourceType: finding.source,
+      sourceId: finding.id,
+      action: {
+        kind: 'realize-curriculum',
+        label: 'Realize curriculum coverage',
+        target: 'teaching',
+      },
+      consequences: [
+        input.curriculum.educationGaps ? 'Education curriculum' : null,
+        input.curriculum.caseGaps ? 'Case curriculum' : null,
+        'Publication readiness',
+      ].filter((item): item is string => Boolean(item)),
+    })),
+  ];
+
+  if (input.authoring.education.state === 'BLOCKED') {
+    items.push({
+      key: 'education-authoring:blocker',
+      kind: 'BLOCKER',
+      layer: 'EDUCATION_AUTHORING',
+      title:
+        input.authoring.education.reason ?? 'Education authoring is blocked.',
+      sourceType: 'scaffoldReadiness.educationGeneration',
+      sourceId: 'education-authoring-blocked',
+      consequences: ['Education authoring'],
+    });
+  }
+
+  if (input.authoring.cases.state === 'BLOCKED') {
+    items.push({
+      key: 'case-authoring:blocker',
+      kind: 'BLOCKER',
+      layer: 'CASE_AUTHORING',
+      title: input.authoring.cases.reason ?? 'Case authoring is blocked.',
+      sourceType: 'scaffoldReadiness.caseGeneration',
+      sourceId: 'case-authoring-blocked',
+      consequences: ['Case authoring'],
+    });
+  }
+
+  return [...new Map(items.map((item) => [item.key, item])).values()];
 }

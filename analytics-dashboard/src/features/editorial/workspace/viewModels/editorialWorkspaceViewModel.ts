@@ -304,11 +304,12 @@ function buildDiagnosisHealth(
         id: 'curriculum',
         label: 'Curriculum realization',
         value: formatLabel(semanticState.curriculum.state),
-        detail: `${semanticState.curriculum.educationGaps} education gap(s) - ${semanticState.curriculum.caseGaps} case gap(s)`,
+        detail: curriculumHealthDetail(semanticState),
         tone:
           semanticState.curriculum.state === 'ADEQUATE'
             ? 'success'
-            : semanticState.curriculum.state === 'NOT_STARTED'
+            : semanticState.curriculum.state === 'NOT_AUTHORED' ||
+                semanticState.curriculum.state === 'NOT_ASSESSED'
               ? 'neutral'
               : 'warning',
       },
@@ -367,6 +368,17 @@ function buildDiagnosisHealth(
       },
     ],
   };
+}
+
+function curriculumHealthDetail(semanticState: WorkspaceSemanticState): string {
+  return [
+    semanticState.curriculum.educationState === 'NOT_AUTHORED'
+      ? 'Education not authored'
+      : `${semanticState.curriculum.educationGaps} recorded education gap${semanticState.curriculum.educationGaps === 1 ? '' : 's'}`,
+    semanticState.curriculum.caseState === 'NOT_AUTHORED'
+      ? 'Cases not authored'
+      : `${semanticState.curriculum.caseGaps} recorded case gap${semanticState.curriculum.caseGaps === 1 ? '' : 's'}`,
+  ].join(' - ');
 }
 
 function buildCoverageMatrix(

@@ -523,6 +523,142 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
   });
 
+  it('keeps Teaching Plan ready while downstream curriculum and case authoring remain scoped', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: true,
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+            teachingRules: {
+              requiredObligations: [],
+              satisfiedObligations: [],
+              unsatisfiedObligations: [],
+              authoritativeRuleIds: ['rule-1'],
+              advisoryWarnings: [],
+              blockers: [],
+            },
+            warnings: ['Difficulty band is not assigned'],
+          },
+          scaffold: {
+            ready: true,
+            stage: 'SCAFFOLD_READY',
+            warnings: ['Difficulty band is not assigned'],
+            summary: 'Scaffold ready.',
+          },
+          educationGeneration: {
+            ready: true,
+            stage: 'EDUCATION_GENERATION_READY',
+            summary: 'Education generation ready.',
+          },
+          caseGeneration: {
+            ready: false,
+            stage: 'CASE_GENERATION_READY',
+            blockers: ['Diagnosis must be marked generatable'],
+            summary: 'Case generation blocked.',
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 1,
+            active: 0,
+            approved: 1,
+            candidates: 0,
+            needsReview: 0,
+            critical: 1,
+          },
+          items: [teachingRule('APPROVED')],
+        },
+        coverageGaps: [
+          {
+            teachingRuleId: 'rule-review-1',
+            title: 'Required distinction lacks case coverage',
+            missingEducation: false,
+            missingCases: true,
+            missingGraph: false,
+            severity: 'warning',
+            recommendedAction: 'Create a case exercising the distinction.',
+            targetTab: 'cases',
+          },
+        ],
+      }),
+    );
+
+    assert.match(viewModel.teaching.verdict, /Teaching Plan is ready/);
+    assert.doesNotMatch(viewModel.teaching.verdict, /reviewable, but coverage/);
+    assert.equal(viewModel.teaching.tone, 'success');
+    assert.equal(viewModel.teaching.teachingPlan.summary.teachingPlan, 'ready');
+    assert.equal(viewModel.teaching.teachingPlan.summary.caseAuthoring, 'Blocked');
+    assert.equal(
+      viewModel.teaching.teachingPlan.nextAction.label,
+      'Begin Education authoring',
+    );
+  });
+
+  it('deduplicates repeated coverage queue items without merging teaching rule review', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        coverageGaps: [
+          {
+            teachingRuleId: 'rule-review-1',
+            title: 'Required distinction lacks case coverage',
+            missingEducation: false,
+            missingCases: true,
+            missingGraph: false,
+            severity: 'warning',
+            recommendedAction: 'Create a case exercising the distinction.',
+            targetTab: 'cases',
+          },
+          {
+            teachingRuleId: 'rule-review-1',
+            title: 'Required distinction lacks case coverage',
+            missingEducation: false,
+            missingCases: true,
+            missingGraph: false,
+            severity: 'warning',
+            recommendedAction: 'Create a case exercising the distinction.',
+            targetTab: 'cases',
+          },
+        ],
+        teachingRules: {
+          summary: {
+            total: 1,
+            active: 0,
+            approved: 0,
+            candidates: 0,
+            needsReview: 1,
+            critical: 1,
+          },
+          items: [teachingRule('NEEDS_REVIEW')],
+        },
+      }),
+    );
+
+    assert.equal(
+      viewModel.reviewQueue.items.filter((item) => item.kind === 'coverage_gap')
+        .length,
+      1,
+    );
+    assert.equal(
+      viewModel.reviewQueue.items.filter((item) => item.kind === 'teaching_rule')
+        .length,
+      1,
+    );
+  });
+
   it('exposes missing Editorial Brief as the first Teaching board with generation action', () => {
     const viewModel = buildEditorialWorkflowViewModel(
       baseWorkspace({

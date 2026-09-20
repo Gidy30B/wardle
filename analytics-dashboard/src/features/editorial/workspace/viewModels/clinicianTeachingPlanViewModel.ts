@@ -415,28 +415,50 @@ function curriculumRealization(
     education:
       workspace.education.id === null
         ? 'Not authored'
-        : semanticState.curriculum.educationGaps
+        : semanticState.curriculum.educationState === 'NOT_ASSESSED'
+          ? 'Not assessed'
+          : semanticState.curriculum.educationGaps
           ? 'Gaps present'
           : 'Represented',
     cases:
       workspace.cases.summary.total === 0
         ? 'Not authored'
-        : semanticState.curriculum.caseGaps
+        : semanticState.curriculum.caseState === 'NOT_ASSESSED'
+          ? 'Not assessed'
+          : semanticState.curriculum.caseGaps
           ? 'Gaps present'
           : 'Represented',
     learningGoals: `${representedLearningGoals ?? 0}/${totalLearningGoals} represented`,
     requiredDistinctions: `${exercisedRequiredDistinctions}/${distinctions.length} exercised`,
-    detail:
-      semanticState.curriculum.state === 'NOT_STARTED'
-        ? 'Curriculum has not been realized yet.'
-        : `${semanticState.curriculum.educationGaps} education gap(s), ${semanticState.curriculum.caseGaps} case gap(s).`,
+    detail: curriculumRealizationDetail(semanticState),
     tone:
       semanticState.curriculum.state === 'ADEQUATE'
         ? 'success'
-        : semanticState.curriculum.state === 'NOT_STARTED'
+        : semanticState.curriculum.state === 'NOT_AUTHORED' ||
+            semanticState.curriculum.state === 'NOT_ASSESSED'
           ? 'neutral'
           : 'warning',
   };
+}
+
+function curriculumRealizationDetail(
+  semanticState: WorkspaceSemanticState,
+): string {
+  if (semanticState.curriculum.state === 'NOT_AUTHORED') {
+    return 'Curriculum has not been realized yet.';
+  }
+  if (semanticState.curriculum.state === 'NOT_ASSESSED') {
+    return 'Curriculum exists but coverage has not been assessed yet.';
+  }
+
+  return [
+    semanticState.curriculum.educationState === 'NOT_AUTHORED'
+      ? 'Education not authored'
+      : `${semanticState.curriculum.educationGaps} recorded education gap${semanticState.curriculum.educationGaps === 1 ? '' : 's'}`,
+    semanticState.curriculum.caseState === 'NOT_AUTHORED'
+      ? 'Cases not authored'
+      : `${semanticState.curriculum.caseGaps} recorded case gap${semanticState.curriculum.caseGaps === 1 ? '' : 's'}`,
+  ].join('; ');
 }
 
 function buildRegistryLabelIndex(workspace: DiagnosisEditorialWorkspace) {
@@ -727,6 +749,7 @@ function curriculumLabel(state: WorkspaceSemanticState['curriculum']['state']) {
   if (state === 'ADEQUATE') return 'Adequate';
   if (state === 'GAPS_PRESENT') return 'Gaps present';
   if (state === 'PARTIALLY_COVERED') return 'Partially covered';
+  if (state === 'NOT_ASSESSED') return 'Not assessed';
   return 'Not yet realized';
 }
 

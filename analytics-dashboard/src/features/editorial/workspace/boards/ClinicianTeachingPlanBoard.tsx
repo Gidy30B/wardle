@@ -448,13 +448,16 @@ function GovernanceDetails({
   title: string;
   rows: Array<{ label: string; value: string }>;
 }) {
+  const visibleRows = rows.filter(hasVisibleGovernanceValue);
+  if (!visibleRows.length) return null;
+
   return (
     <details className="mt-3 rounded-md border border-white/10 bg-white/[0.02] p-3">
       <summary className="cursor-pointer text-xs font-semibold text-slate-300">
         {title}
       </summary>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {rows.map((row) => (
+        {visibleRows.map((row) => (
           <div key={row.label}>
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
               {row.label}
@@ -465,6 +468,15 @@ function GovernanceDetails({
       </div>
     </details>
   );
+}
+
+export function hasVisibleGovernanceValue(row: {
+  label: string;
+  value: string;
+}) {
+  const normalized = row.value.trim().toLowerCase();
+  if (!normalized) return false;
+  return !['none', 'unknown', 'not projected', 'n/a'].includes(normalized);
 }
 
 function coverageTone(value: string): ClinicianTone {
