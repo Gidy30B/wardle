@@ -54,6 +54,10 @@ import {
   buildClinicianTeachingPlanViewModel,
   type ClinicianTeachingPlanViewModel,
 } from './clinicianTeachingPlanViewModel.ts';
+import {
+  buildWorkspacePresentationModeViewModel,
+  type WorkspacePresentationModeViewModel,
+} from './workspacePresentationModeViewModel.ts';
 import type {
   WorkspaceBoardId,
   WorkspaceWorkflowId,
@@ -385,6 +389,7 @@ export type EditorialBriefQualityFindingViewModel = {
 };
 
 export type TeachingWorkflowViewModel = WorkflowSectionViewModel & {
+  presentation: WorkspacePresentationModeViewModel;
   teachingPlan: ClinicianTeachingPlanViewModel;
   editorialBrief: EditorialBriefBoardViewModel;
   curriculumCoverage: CurriculumCoverageBoardViewModel;
@@ -505,6 +510,7 @@ export type EditorialWorkflowViewModel = {
   cases: CasesWorkflowViewModel;
   content: ContentWorkflowViewModel;
   publish: PublishWorkflowViewModel;
+  presentation: WorkspacePresentationModeViewModel;
   workflows: Record<WorkspaceWorkflowId, WorkflowSectionViewModel>;
 };
 
@@ -561,6 +567,10 @@ export function buildEditorialWorkflowViewModel(
     workspace,
     semanticState,
   );
+  const presentation = buildWorkspacePresentationModeViewModel({
+    workspace,
+    semanticState,
+  });
   const editorialBriefBoard = buildEditorialBriefBoard(workspace);
   const teachingRulesBoard = buildTeachingRulesBoard(
     workspace,
@@ -651,10 +661,20 @@ export function buildEditorialWorkflowViewModel(
 
   const teaching = buildWorkflowSection({
     id: 'teaching',
-    label: 'Teaching Plan',
-    question: 'Current governed teaching intent',
-    verdict: buildTeachingVerdict(semanticState),
-    detail: `Teaching Plan ${clinicianTeachingPlan.summary.teachingPlan}; curriculum ${clinicianTeachingPlan.summary.curriculum}; case authoring ${clinicianTeachingPlan.summary.caseAuthoring}.`,
+    label:
+      presentation.mode === 'POPULATION' ? 'Build Teaching Plan' : 'Teaching Plan',
+    question:
+      presentation.mode === 'POPULATION'
+        ? 'Identity, learning priorities, teaching points, and review'
+        : 'Current governed teaching intent',
+    verdict:
+      presentation.mode === 'POPULATION'
+        ? presentation.modeSummary
+        : buildTeachingVerdict(semanticState),
+    detail:
+      presentation.mode === 'POPULATION'
+        ? `Next action: ${presentation.primaryAction.label}.`
+        : `Teaching Plan ${clinicianTeachingPlan.summary.teachingPlan}; curriculum ${clinicianTeachingPlan.summary.curriculum}; case authoring ${clinicianTeachingPlan.summary.caseAuthoring}.`,
     tone:
       semanticState.teachingPlan.state === 'BLOCKED'
         ? 'danger'
@@ -665,13 +685,23 @@ export function buildEditorialWorkflowViewModel(
     boards: [
       {
         ...editorialBriefBoard,
-        label: 'Teaching Plan',
-        question: 'Current governed teaching intent',
-        verdict: clinicianTeachingPlan.summary.teachingPlan,
+        label:
+          presentation.mode === 'POPULATION'
+            ? 'Build Teaching Plan'
+            : 'Teaching Plan',
+        question:
+          presentation.mode === 'POPULATION'
+            ? 'Scaffold progression'
+            : 'Current governed teaching intent',
+        verdict:
+          presentation.mode === 'POPULATION'
+            ? presentation.primaryAction.label
+            : clinicianTeachingPlan.summary.teachingPlan,
       },
       teachingRulesBoard,
       curriculumCoverageBoard,
     ],
+    presentation,
     teachingPlan: clinicianTeachingPlan,
     editorialBrief: editorialBriefBoard,
     curriculumCoverage: curriculumCoverageBoard,
@@ -805,6 +835,7 @@ export function buildEditorialWorkflowViewModel(
     cases,
     content,
     publish,
+    presentation,
     workflows: {
       reviewQueue,
       overview,

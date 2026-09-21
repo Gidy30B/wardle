@@ -3,6 +3,11 @@ import { ClinicianTeachingPlanBoard } from '../boards/ClinicianTeachingPlanBoard
 import { EditorialBriefBoard } from '../boards/EditorialBriefBoard.tsx';
 import { TeachingRulesBoard } from '../boards/TeachingRulesBoard.tsx';
 import { BoardVerdict, toneToBadge } from '../components/BoardVerdict.tsx';
+import {
+  CompactPanel,
+  EditorialRow,
+  StatusStrip,
+} from '../EditorialPrimitives.tsx';
 import type { WorkspaceWorkflowComponentProps } from '../WorkspaceWorkflowRegistry.ts';
 import type { WorkspaceBoardId } from '../viewModels/workflowNavigationViewModel.ts';
 import StatusBadge from '../../../../components/ui/StatusBadge';
@@ -54,7 +59,13 @@ export function TeachingWorkflow({
             onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
           />
         ) : (
-          <ClinicianTeachingPlanBoard plan={workflow.teachingPlan} />
+          <>
+            {workflow.presentation.mode === 'POPULATION' ? (
+              <PopulationTeachingPlanBoard workflow={workflow} />
+            ) : (
+              <ClinicianTeachingPlanBoard plan={workflow.teachingPlan} />
+            )}
+          </>
         )
       ) : activeBoard === 'teachingRules' ? (
         <TeachingRulesBoard
@@ -67,6 +78,130 @@ export function TeachingWorkflow({
       ) : (
         <CurriculumCoverageBoard board={workflow.curriculumCoverage} />
       )}
+    </div>
+  );
+}
+
+function PopulationTeachingPlanBoard({
+  workflow,
+}: {
+  workflow: WorkspaceWorkflowComponentProps['viewModel']['teaching'];
+}) {
+  const { presentation, teachingPlan } = workflow;
+
+  return (
+    <div className="space-y-4">
+      <CompactPanel
+        title={presentation.population.title}
+        subtitle={presentation.modeSummary}
+        action={
+          <StatusBadge
+            status={presentation.modeLabel}
+            tone="info"
+            className="px-2 py-1 text-[10px]"
+          />
+        }
+      >
+        <StatusStrip
+          items={presentation.population.stages.map((stage) => ({
+            label: stage.label,
+            value: stage.status,
+            tone: stage.tone,
+          }))}
+        />
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          {presentation.population.stages.map((stage) => (
+            <EditorialRow
+              key={stage.id}
+              title={stage.label}
+              subtitle={`${stage.ownerCue}: ${stage.detail}`}
+              tone={stage.tone}
+              action={
+                <StatusBadge
+                  status={stage.status}
+                  tone={stage.tone === 'danger' ? 'danger' : stage.tone}
+                  className="px-2 py-1 text-[10px]"
+                />
+              }
+            />
+          ))}
+        </div>
+      </CompactPanel>
+
+      <CompactPanel
+        title="Next governed action"
+        subtitle={presentation.primaryAction.reason}
+      >
+        <div className="rounded-lg border border-[var(--color-teal-border)] bg-[var(--color-teal-bg)] p-3">
+          <p className="text-sm font-semibold text-slate-100">
+            {presentation.primaryAction.label}
+          </p>
+          <p className="mt-1 text-xs text-slate-300">
+            This action describes the next workflow step; authority still comes
+            only from governed backend review and approval.
+          </p>
+        </div>
+      </CompactPanel>
+
+      <CompactPanel
+        title="Downstream availability"
+        subtitle="Downstream authoring is staged behind Teaching Plan readiness."
+      >
+        <div className="grid gap-3 lg:grid-cols-2">
+          {presentation.population.downstream.map((item) => (
+            <EditorialRow
+              key={item.id}
+              title={item.label}
+              subtitle={`${item.status}: ${item.detail}`}
+            />
+          ))}
+        </div>
+      </CompactPanel>
+
+      <CompactPanel
+        title="Differentials during population"
+        subtitle="Required distinctions are separated from candidate proposals."
+      >
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase text-slate-400">
+              Required distinctions
+            </p>
+            {teachingPlan.requiredDistinctions.length ? (
+              teachingPlan.requiredDistinctions.map((distinction) => (
+                <EditorialRow
+                  key={distinction.id}
+                  title={distinction.label}
+                  subtitle={`${distinction.teachingStatusLabel}: ${distinction.curriculumNote}`}
+                />
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">
+                No required distinctions have been established yet.
+              </p>
+            )}
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase text-slate-400">
+              Proposed differentials
+            </p>
+            {teachingPlan.proposedDifferentials.length ? (
+              teachingPlan.proposedDifferentials.map((proposal) => (
+                <EditorialRow
+                  key={proposal.id}
+                  title={proposal.label}
+                  subtitle={`${proposal.lifecycleLabel}: ${proposal.detail}`}
+                />
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">
+                Proposed differentials will remain candidate material until
+                reviewed and linked.
+              </p>
+            )}
+          </div>
+        </div>
+      </CompactPanel>
     </div>
   );
 }

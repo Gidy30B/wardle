@@ -11,11 +11,11 @@ import {
 } from './workflowNavigationViewModel.ts';
 
 describe('workflowNavigationViewModel', () => {
-  it('defaults to the review queue when no workflow is selected', () => {
+  it('defaults to Teaching Plan when no workflow is selected', () => {
     const viewModel = buildWorkflowNavigationViewModel({});
 
-    assert.equal(viewModel.activeWorkflowId, 'reviewQueue');
-    assert.equal(viewModel.activeBoardId, null);
+    assert.equal(viewModel.activeWorkflowId, 'teaching');
+    assert.equal(viewModel.activeBoardId, 'editorialBrief');
     assert.deepEqual(
       viewModel.items.map((item) => item.id),
       [

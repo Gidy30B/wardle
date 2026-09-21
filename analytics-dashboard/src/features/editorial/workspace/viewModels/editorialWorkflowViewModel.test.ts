@@ -804,6 +804,421 @@ describe('buildEditorialWorkflowViewModel', () => {
     );
   });
 
+  it('presents registry-only diagnoses in Population mode with Teaching Plan first', () => {
+    const viewModel = buildEditorialWorkflowViewModel(baseWorkspace());
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(viewModel.teaching.label, 'Build Teaching Plan');
+    assert.equal(viewModel.presentation.navigation[0]?.id, 'teaching');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'identity',
+      )?.status,
+      'Established',
+    );
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Not prepared',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Prepare learning priorities',
+    );
+    assert.equal(
+      viewModel.presentation.population.downstream.find(
+        (item) => item.id === 'curriculum',
+      )?.status,
+      'Not applicable yet',
+    );
+  });
+
+  it('keeps candidate Editorial Brief material in Population review state', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({ reviewStatus: 'PENDING_REVIEW' }),
+        ]),
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Prepared for review',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Review learning priorities',
+    );
+  });
+
+  it('treats applied but non-authoritative Brief material as review work', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            brief: {
+              present: true,
+              authoritative: false,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'STATUS_ONLY',
+              blockers: [],
+            },
+          },
+        }),
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Needs clinical review',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Approve current learning priorities',
+    );
+  });
+
+  it('does not let authoritative Brief alone unlock maintenance mode', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+          },
+        }),
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'clinicalTeachingPoints',
+      )?.status,
+      'Not prepared',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Prepare clinical teaching points',
+    );
+  });
+
+  it('surfaces candidate Teaching Rules as Population review work', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 2,
+            active: 0,
+            approved: 0,
+            candidates: 2,
+            needsReview: 0,
+            critical: 2,
+          },
+          items: [teachingRule('CANDIDATE'), teachingRule('CANDIDATE')],
+        },
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'clinicalTeachingPoints',
+      )?.status,
+      'Candidate teaching points prepared',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Review clinical teaching points',
+    );
+  });
+
+  it('prioritizes unsatisfied required distinctions before downstream authoring', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+            teachingRules: {
+              requiredObligations: [
+                {
+                  key: 'mimic-migraine',
+                  source: 'editorial_brief.requiredMimicIds',
+                  artifactType: 'DiagnosisRegistry',
+                  artifactId: 'mimic-1',
+                  index: 0,
+                  reason: 'No authoritative teaching rule covers Migraine.',
+                },
+              ],
+              satisfiedObligations: [],
+              unsatisfiedObligations: [
+                {
+                  key: 'mimic-migraine',
+                  source: 'editorial_brief.requiredMimicIds',
+                  artifactType: 'DiagnosisRegistry',
+                  artifactId: 'mimic-1',
+                  index: 0,
+                  reason: 'No authoritative teaching rule covers Migraine.',
+                },
+              ],
+              authoritativeRuleIds: ['rule-review-1'],
+              advisoryWarnings: [],
+              blockers: [
+                {
+                  code: 'REQUIRED_MIMIC_NOT_COVERED',
+                  artifactType: 'DiagnosisRegistry',
+                  artifactId: 'mimic-1',
+                  reason: 'Required mimic Migraine is not covered.',
+                },
+              ],
+            },
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 1,
+            active: 0,
+            approved: 1,
+            candidates: 0,
+            needsReview: 0,
+            critical: 1,
+          },
+          items: [teachingRule('APPROVED')],
+        },
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'clinicalReview',
+      )?.status,
+      'Blocking issue',
+    );
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Add required clinical distinction',
+    );
+  });
+
+  it('enters Maintenance mode only after scaffold readiness is established', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+          requiredMimicIds: [
+            {
+              diagnosisRegistryId: 'mimic-1',
+              displayLabel: 'Migraine',
+            },
+          ],
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: true,
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+            teachingRules: {
+              requiredObligations: [],
+              satisfiedObligations: [],
+              unsatisfiedObligations: [],
+              authoritativeRuleIds: ['rule-review-1'],
+              advisoryWarnings: [],
+              blockers: [],
+            },
+          },
+          scaffold: {
+            ready: true,
+            stage: 'SCAFFOLD_READY',
+            summary: 'Scaffold ready.',
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 1,
+            active: 0,
+            approved: 1,
+            candidates: 0,
+            needsReview: 0,
+            critical: 1,
+          },
+          items: [teachingRule('APPROVED')],
+        },
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'MAINTENANCE');
+    assert.equal(viewModel.teaching.label, 'Teaching Plan');
+    assert.equal(viewModel.presentation.navigation[0]?.label, 'Teaching Plan');
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'authoring',
+      )?.status,
+      'Authoring available',
+    );
+  });
+
+  it('keeps mature revision candidates secondary to governed maintenance state', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            id: 'brief-candidate-revision',
+            reviewStatus: 'PENDING_REVIEW',
+            baseBriefVersion: 3,
+            currentBriefVersion: 3,
+          }),
+        ]),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: true,
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+            teachingRules: {
+              requiredObligations: [],
+              satisfiedObligations: [],
+              unsatisfiedObligations: [],
+              authoritativeRuleIds: ['rule-review-1'],
+              advisoryWarnings: [],
+              blockers: [],
+            },
+          },
+          scaffold: {
+            ready: true,
+            stage: 'SCAFFOLD_READY',
+            summary: 'Scaffold ready.',
+          },
+        }),
+        teachingRules: {
+          summary: {
+            total: 1,
+            active: 0,
+            approved: 1,
+            candidates: 0,
+            needsReview: 0,
+            critical: 1,
+          },
+          items: [teachingRule('APPROVED')],
+        },
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'MAINTENANCE');
+    assert.equal(viewModel.teaching.teachingPlan.history.candidateCount, 1);
+    assert.equal(
+      viewModel.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Approved',
+    );
+  });
+
+  it('does not classify candidate counts alone as maintenance authority', () => {
+    const candidates = Array.from({ length: 5 }, () =>
+      teachingRule('CANDIDATE'),
+    );
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        teachingRules: {
+          summary: {
+            total: candidates.length,
+            active: 0,
+            approved: 0,
+            candidates: candidates.length,
+            needsReview: 0,
+            critical: candidates.length,
+          },
+          items: candidates,
+        },
+      }),
+    );
+
+    assert.equal(viewModel.presentation.mode, 'POPULATION');
+    assert.equal(
+      viewModel.presentation.primaryAction.label,
+      'Prepare learning priorities',
+    );
+  });
+
   it('exposes governed Brief review when APPROVED material lacks exact approval', () => {
     const viewModel = buildEditorialWorkflowViewModel(
       baseWorkspace({

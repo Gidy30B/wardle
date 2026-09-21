@@ -197,7 +197,7 @@ export function resolveWorkflowId(
     return LEGACY_TAB_TARGETS[legacyTabParam].workflowId;
   }
 
-  return 'reviewQueue';
+  return 'teaching';
 }
 
 export function resolveBoardId(

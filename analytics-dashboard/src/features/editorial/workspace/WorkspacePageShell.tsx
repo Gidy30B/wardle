@@ -85,6 +85,13 @@ export function WorkspacePageShell({
       ) as Record<WorkspaceWorkflowId, WorkflowTone>,
     [viewModel],
   );
+  const presentationNavigation = useMemo(
+    () => ({
+      ...navigation,
+      items: viewModel.presentation.navigation,
+    }),
+    [navigation, viewModel.presentation.navigation],
+  );
 
   const workflowHealth = useMemo(
     () =>
@@ -117,7 +124,7 @@ export function WorkspacePageShell({
     <div className="space-y-0">
       <WorkspaceHeader workspace={workspace} />
       <WorkspaceWorkflowNav
-        navigation={navigation}
+        navigation={presentationNavigation}
         workflowTones={workflowTones}
         onWorkflowChange={onWorkflowChange}
       />
