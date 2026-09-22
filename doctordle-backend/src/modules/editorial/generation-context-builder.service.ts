@@ -18,6 +18,10 @@ import {
   type EducationGenerationContract,
   type EducationGenerationContractTeachingRule,
 } from '../education/education-generation-contract.service';
+import {
+  EducationBlueprintService,
+  type EducationBlueprint,
+} from '../education/education-blueprint.service';
 
 export type GenerationPurpose = 'education' | 'case' | 'difficulty' | 'graph';
 
@@ -43,6 +47,7 @@ export type GenerationContext = {
   managementAnchors: string[];
   requiredTeachingUnits: TeachingUnit[];
   educationGenerationContract: EducationGenerationContract | null;
+  educationBlueprint: EducationBlueprint | null;
   suggestedManifestations: ManifestationOption[];
   editorialBrief: EditorialBriefContext | null;
   difficultyStrategy: DifficultyStrategy;
@@ -57,6 +62,8 @@ export type GenerationContext = {
     hasEditorialBrief: boolean;
     authoritativeTeachingRuleCount: number;
     requiredDistinctionCount: number;
+    educationBlueprintRequirementCount: number;
+    educationBlueprintUnresolvedRequirementCount: number;
   };
 };
 
@@ -69,6 +76,7 @@ export class GenerationContextBuilder {
     private readonly diagnosisCurriculumProviderService: DiagnosisCurriculumProviderService = new DiagnosisCurriculumProviderService(),
     private readonly diagnosisEditorialBriefService?: DiagnosisEditorialBriefService,
     private readonly educationGenerationContractService?: EducationGenerationContractService,
+    private readonly educationBlueprintService?: EducationBlueprintService,
   ) {}
 
   async build(input: {
@@ -91,6 +99,10 @@ export class GenerationContextBuilder {
             input.diagnosisRegistryId,
           )) ?? null)
         : null;
+    const educationBlueprint = educationGenerationContract
+      ? (this.educationBlueprintService?.build(educationGenerationContract) ??
+        null)
+      : null;
     const difficultyStrategy = this.buildDifficultyStrategy({
       projection,
       rules: teachingRules,
@@ -176,6 +188,7 @@ export class GenerationContextBuilder {
       managementAnchors: this.limit(projection.managementAnchors, 8),
       requiredTeachingUnits,
       educationGenerationContract,
+      educationBlueprint,
       editorialBrief,
       suggestedManifestations: this.limit(
         this.diagnosisCurriculumProviderService.getManifestationOptions({
@@ -237,6 +250,10 @@ export class GenerationContextBuilder {
             .authoritativeTeachingRuleCount ?? 0,
         requiredDistinctionCount:
           educationGenerationContract?.telemetry.requiredDistinctionCount ?? 0,
+        educationBlueprintRequirementCount:
+          educationBlueprint?.telemetry.totalRequirementCount ?? 0,
+        educationBlueprintUnresolvedRequirementCount:
+          educationBlueprint?.telemetry.unresolvedRequirementCount ?? 0,
       },
     };
 

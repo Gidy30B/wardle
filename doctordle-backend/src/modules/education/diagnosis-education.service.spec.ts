@@ -2103,6 +2103,55 @@ describe('EducationSchemaContractService generation prompt contract', () => {
           cautions: ['Do not invent unsupported discriminator detail.'],
         },
       },
+      educationBlueprint: {
+        sourceFingerprint: 'fingerprint',
+        allocationVersion: 'education-blueprint-allocation.v1',
+        blueprintFingerprint: 'blueprint-fingerprint',
+        telemetry: {
+          totalRequirementCount: 2,
+          allocatedRequirementCount: 2,
+          unresolvedRequirementCount: 0,
+          requiredDistinctionCount: 1,
+          multiSectionRequirementCount: 0,
+          sectionRequirementCounts: {
+            differentials: 1,
+          },
+        },
+        sections: [
+          {
+            section: 'differentials',
+            requirementKeys: [
+              'required-distinction:71e19421-85d3-4eca-a325-f1c53b3fcd5e:rule-rickets:rule-rickets-rev-1',
+            ],
+          },
+        ],
+        requirements: [
+          {
+            requirementKey:
+              'required-distinction:71e19421-85d3-4eca-a325-f1c53b3fcd5e:rule-rickets:rule-rickets-rev-1',
+            category: 'required_distinction',
+            group: 'structured_teaching_object',
+            label: 'Nutritional Vitamin D Deficiency Rickets',
+            source: {
+              type: 'required_distinction',
+              id: 'rule-rickets',
+              revisionId: 'rule-rickets-rev-1',
+              sourceFingerprint: 'fingerprint',
+            },
+            targetSections: ['differentials'],
+            primarySection: 'differentials',
+            relatedDiagnosisRegistryId:
+              '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+            relatedDiagnosisName:
+              'Nutritional Vitamin D Deficiency Rickets',
+            linkedRequirementKeys: [
+              'teaching-rule:rule-rickets:rule-rickets-rev-1',
+            ],
+            warnings: [],
+          },
+        ],
+        unresolvedRequirements: [],
+      },
     });
 
     expect(compact.authoritativeTeachingPlan).toEqual(
@@ -2120,5 +2169,18 @@ describe('EducationSchemaContractService generation prompt contract', () => {
     expect(
       compact.authoritativeTeachingPlan?.teachingPoints[0]?.title,
     ).toContain('Nutritional Vitamin D Deficiency Rickets');
+    expect(compact.educationBlueprint).toEqual(
+      expect.objectContaining({
+        blueprintFingerprint: 'blueprint-fingerprint',
+        requirements: [
+          expect.objectContaining({
+            category: 'required_distinction',
+            primarySection: 'differentials',
+            relatedDiagnosisRegistryId:
+              '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+          }),
+        ],
+      }),
+    );
   });
 });

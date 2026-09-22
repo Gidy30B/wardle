@@ -1070,6 +1070,11 @@ export class DiagnosisEducationService {
             generationContext.sourceSummary.authoritativeTeachingRuleCount,
           requiredDistinctionCount:
             generationContext.sourceSummary.requiredDistinctionCount,
+          educationBlueprintRequirementCount:
+            generationContext.sourceSummary.educationBlueprintRequirementCount,
+          educationBlueprintUnresolvedRequirementCount:
+            generationContext.sourceSummary
+              .educationBlueprintUnresolvedRequirementCount,
           governedTeachingRulesPresent:
             generationContext.sourceSummary.governedTeachingRulesPresent,
           legacyKnowledgeGuidancePresent:
@@ -1119,6 +1124,7 @@ export class DiagnosisEducationService {
               'Do not repeat concepts; if repeated, add label, mechanism, action, trap, or separator. Avoid synonym duplicates such as RLQ tenderness/right lower quadrant tenderness.',
               'Use compactGenerationContext for expected signs, scores, investigations, mimics, pitfalls, management anchors, and critical teaching units unless clinically irrelevant.',
               'Treat compactGenerationContext.authoritativeTeachingPlan as the governed Teaching Plan; optional cases, graph facts, legacy rules, and reasoning paths may enrich but must not replace it.',
+              'Use compactGenerationContext.educationBlueprint as deterministic section allocation guidance derived from the Teaching Plan; it is not separate authority.',
               'Cover every critical requiredTeachingUnit for education. Explain its rationale, discriminator, and operational implication; do not merely mention the term.',
               'When authoritativeTeachingPlan.requiredDistinctions is present, include those diagnosis distinctions structurally in differentials without inventing unsupported detail.',
               'Differentials must compare explicitly using language such as unlike, rather than, favors, argues against, or distinguishes, with title as diagnosis, content as whyConfused, discriminator as keySeparator, and trapAvoided as classicTrap.',

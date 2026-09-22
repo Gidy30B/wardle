@@ -275,6 +275,9 @@ export class EducationSchemaContractService {
       authoritativeTeachingPlan: this.compactAuthoritativeTeachingPlan(
         context.educationGenerationContract,
       ),
+      educationBlueprint: this.compactEducationBlueprint(
+        context.educationBlueprint,
+      ),
       learningGoals: this.asArray(context.learningGoals).slice(0, 5),
       requiredTeachingUnits,
       expectedNamedSigns: this.asArray(context.mustInclude).slice(0, 8),
@@ -335,6 +338,53 @@ export class EducationSchemaContractService {
         cautions: this.asArray(this.asObject(contract.constraints).cautions)
           .slice(0, 6),
       },
+    };
+  }
+
+  private compactEducationBlueprint(value: unknown) {
+    const blueprint = this.asObject(value);
+    if (!Object.keys(blueprint).length) {
+      return null;
+    }
+
+    return {
+      sourceFingerprint: blueprint.sourceFingerprint,
+      allocationVersion: blueprint.allocationVersion,
+      blueprintFingerprint: blueprint.blueprintFingerprint,
+      telemetry: blueprint.telemetry,
+      sections: this.asArray(blueprint.sections)
+        .map((section) => this.asObject(section))
+        .filter((section) => this.asArray(section.requirementKeys).length > 0)
+        .map((section) => ({
+          section: section.section,
+          requirementKeys: this.asArray(section.requirementKeys).slice(0, 12),
+        })),
+      requirements: this.asArray(blueprint.requirements)
+        .map((requirement) => this.asObject(requirement))
+        .slice(0, 24)
+        .map((requirement) => ({
+          requirementKey: requirement.requirementKey,
+          category: requirement.category,
+          group: requirement.group,
+          label: requirement.label,
+          source: requirement.source,
+          targetSections: requirement.targetSections,
+          primarySection: requirement.primarySection,
+          relatedDiagnosisRegistryId: requirement.relatedDiagnosisRegistryId,
+          relatedDiagnosisName: requirement.relatedDiagnosisName,
+          linkedRequirementKeys: requirement.linkedRequirementKeys,
+          warnings: requirement.warnings,
+        })),
+      unresolvedRequirements: this.asArray(blueprint.unresolvedRequirements)
+        .map((requirement) => this.asObject(requirement))
+        .slice(0, 12)
+        .map((requirement) => ({
+          requirementKey: requirement.requirementKey,
+          category: requirement.category,
+          label: requirement.label,
+          source: requirement.source,
+          warnings: requirement.warnings,
+        })),
     };
   }
 

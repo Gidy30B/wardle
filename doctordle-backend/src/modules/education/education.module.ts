@@ -32,6 +32,7 @@ import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-
 import { EditorialBriefDraftQualityValidator } from './editorial-brief-draft-quality-validator.service';
 import { DiagnosisEducationCandidateService } from './diagnosis-education-candidate.service';
 import { DiagnosisEducationGovernanceService } from './diagnosis-education-governance.service';
+import { EducationBlueprintService } from './education-blueprint.service';
 import { EducationGenerationContractService } from './education-generation-contract.service';
 import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/diagnosis-registry-lifecycle-policy.service';
 
@@ -42,6 +43,7 @@ import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/d
     DiagnosisEducationService,
     DiagnosisEducationCandidateService,
     DiagnosisEducationGovernanceService,
+    EducationBlueprintService,
     EducationGenerationContractService,
     EditorialIntentProjectionService,
     GenerationContextBuilder,
@@ -73,6 +75,7 @@ import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/d
     DiagnosisEducationService,
     DiagnosisEducationCandidateService,
     DiagnosisEducationGovernanceService,
+    EducationBlueprintService,
     EducationGenerationContractService,
     EducationKnowledgeRulesService,
     EducationTeachingRulesService,
