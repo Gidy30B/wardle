@@ -1066,6 +1066,19 @@ export class DiagnosisEducationService {
           learningGoalCount: generationContext.learningGoals.length,
           mimicCount: generationContext.mimics.length,
           discriminatorCount: generationContext.discriminators.length,
+          authoritativeTeachingRuleCount:
+            generationContext.sourceSummary.authoritativeTeachingRuleCount,
+          requiredDistinctionCount:
+            generationContext.sourceSummary.requiredDistinctionCount,
+          governedTeachingRulesPresent:
+            generationContext.sourceSummary.governedTeachingRulesPresent,
+          legacyKnowledgeGuidancePresent:
+            generationContext.sourceSummary.legacyKnowledgeGuidancePresent,
+          reasoningPathPresent: Boolean(reasoningContext?.reasoningPathId),
+          graphContextPresent: generationContext.sourceSummary.hasGraphFacts,
+          existingEducationPresent: generationContext.sourceSummary.hasEducation,
+          existingCaseCount:
+            this.asArray((registry as Record<string, unknown>).cases).length,
           sourceSummary: generationContext.sourceSummary,
           constrained: reasoningContext?.constrained ?? false,
           reasoningPathId: reasoningContext?.reasoningPathId ?? null,
@@ -1105,7 +1118,9 @@ export class DiagnosisEducationService {
               'Before returning JSON, mentally assign each teaching concept to exactly one primary section; write a compact clinical handbook page, not a repeated essay.',
               'Do not repeat concepts; if repeated, add label, mechanism, action, trap, or separator. Avoid synonym duplicates such as RLQ tenderness/right lower quadrant tenderness.',
               'Use compactGenerationContext for expected signs, scores, investigations, mimics, pitfalls, management anchors, and critical teaching units unless clinically irrelevant.',
+              'Treat compactGenerationContext.authoritativeTeachingPlan as the governed Teaching Plan; optional cases, graph facts, legacy rules, and reasoning paths may enrich but must not replace it.',
               'Cover every critical requiredTeachingUnit for education. Explain its rationale, discriminator, and operational implication; do not merely mention the term.',
+              'When authoritativeTeachingPlan.requiredDistinctions is present, include those diagnosis distinctions structurally in differentials without inventing unsupported detail.',
               'Differentials must compare explicitly using language such as unlike, rather than, favors, argues against, or distinguishes, with title as diagnosis, content as whyConfused, discriminator as keySeparator, and trapAvoided as classicTrap.',
               'Recall prompts must test reasoning or discrimination, not trivia.',
               'Do not include drug doses, patient-specific advice, or unsupported guideline claims.',

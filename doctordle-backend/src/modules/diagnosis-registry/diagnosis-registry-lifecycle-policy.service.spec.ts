@@ -75,6 +75,7 @@ function buildRegistry(overrides: Record<string, unknown> = {}) {
       ...defaultBriefMaterial,
       reviewDecisions: [
         {
+          id: 'brief-approval-1',
           decision: 'APPROVE',
           briefVersion: 1,
           materialHashAtDecision: defaultBriefMaterialHash,
@@ -94,10 +95,12 @@ function buildRegistry(overrides: Record<string, unknown> = {}) {
         currentRevision: {
           id: 'rule-1-revision-1',
           teachingRuleId: 'rule-1',
+          revisionNumber: 1,
           ...defaultRuleMaterial,
           materialHash: defaultRuleMaterialHash,
           reviewDecisions: [
             {
+              id: 'rule-approval-1',
               decision: 'APPROVE',
               materialHashAtDecision: defaultRuleMaterialHash,
             },
@@ -192,10 +195,12 @@ function governedRule(overrides: Record<string, unknown> = {}) {
     currentRevision: {
       id: revisionId,
       teachingRuleId: id,
+      revisionNumber: Number(overrides.revisionNumber ?? 1),
       ...material,
       materialHash: String(overrides.materialHash ?? materialHash),
       reviewDecisions: [
         {
+          id: String(overrides.approvalDecisionId ?? `${id}-approval-1`),
           decision,
           materialHashAtDecision: String(
             overrides.materialHashAtDecision ?? materialHash,
@@ -718,6 +723,83 @@ describe('DiagnosisRegistryLifecyclePolicyService', () => {
     expect(readiness.educationGeneration.ready).toBe(true);
     expect(readiness.caseGeneration.ready).toBe(false);
     expect(readiness.caseGeneration.missing).toContain('isGeneratable');
+  });
+
+  it('exposes only exact-current scaffold authority with provenance for education generation', async () => {
+    const mimicId = 'nutritional-vitamin-d-deficiency-rickets';
+    const briefMaterial = {
+      ...defaultBriefMaterial,
+      summary: 'OI requires discrimination from nutritional rickets.',
+      requiredMimicIds: [mimicId],
+    };
+    const exactRule = governedRule({
+      id: 'rule-oi-rickets',
+      category: 'differential_concept',
+      importance: 'critical',
+      requiredDifferentials: [{ diagnosisRegistryId: mimicId }],
+      approvalDecisionId: 'rule-oi-rickets-approval',
+    });
+    const statusOnlyRule = {
+      ...governedRule({ id: 'rule-status-only', status: 'APPROVED' }),
+      currentRevisionId: undefined,
+      currentRevision: undefined,
+    };
+    const staleRule = governedRule({
+      id: 'rule-stale',
+      materialHashAtDecision: 'old-material-hash',
+    });
+    const prisma = buildPrisma(
+      buildRegistry({
+        id: 'cb48ad24-e2f8-4a1d-88a8-ee8581b37d2d',
+        canonicalName: 'Osteogenesis Imperfecta',
+        canonicalNormalized: 'osteogenesis_imperfecta',
+        displayLabel: 'Osteogenesis Imperfecta',
+        status: DiagnosisRegistryStatus.ACTIVE,
+        active: true,
+        editorialBrief: {
+          id: 'brief-oi',
+          status: 'APPROVED',
+          version: 3,
+          ...briefMaterial,
+          reviewDecisions: [
+            {
+              id: 'brief-oi-approval',
+              decision: 'APPROVE',
+              briefVersion: 3,
+              materialHashAtDecision:
+                buildDiagnosisEditorialBriefMaterialHash(briefMaterial),
+            },
+          ],
+        },
+        teachingRules: [exactRule, statusOnlyRule, staleRule],
+      }),
+    );
+    const service = new DiagnosisRegistryLifecyclePolicyService(
+      prisma as never,
+    );
+
+    const contract = await service.getAuthoritativeScaffoldContract(
+      'cb48ad24-e2f8-4a1d-88a8-ee8581b37d2d',
+    );
+
+    expect(contract.editorialBrief).toEqual(
+      expect.objectContaining({
+        id: 'brief-oi',
+        version: 3,
+        approvalDecisionId: 'brief-oi-approval',
+      }),
+    );
+    expect(contract.teachingRules).toHaveLength(1);
+    expect(contract.teachingRules[0]).toEqual(
+      expect.objectContaining({
+        ruleId: 'rule-oi-rickets',
+        revisionId: 'rule-oi-rickets-revision-1',
+        approvalDecisionId: 'rule-oi-rickets-approval',
+        requiredDifferentials: [{ diagnosisRegistryId: mimicId }],
+      }),
+    );
+    expect(contract.satisfiedObligations).toHaveLength(1);
+    expect(contract.unsatisfiedObligations).toHaveLength(0);
   });
 
   it.each([

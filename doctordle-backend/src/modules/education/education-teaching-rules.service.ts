@@ -22,7 +22,10 @@ export type TeachingUnit = {
   appliesToEducation: boolean;
   appliesToCaseGeneration: boolean;
   avoidTooEarly?: string[];
-  source?: 'persisted_teaching_rule' | 'legacy_teaching_rules';
+  source?:
+    | 'persisted_teaching_rule'
+    | 'legacy_teaching_rules'
+    | 'governed_teaching_plan';
 };
 
 export type ManifestationOption = {

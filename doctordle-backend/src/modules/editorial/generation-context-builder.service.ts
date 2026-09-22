@@ -13,6 +13,11 @@ import {
   DiagnosisEditorialBriefService,
   type EditorialBriefContext,
 } from '../education/diagnosis-editorial-brief.service';
+import {
+  EducationGenerationContractService,
+  type EducationGenerationContract,
+  type EducationGenerationContractTeachingRule,
+} from '../education/education-generation-contract.service';
 
 export type GenerationPurpose = 'education' | 'case' | 'difficulty' | 'graph';
 
@@ -37,6 +42,7 @@ export type GenerationContext = {
   scoringSystems: string[];
   managementAnchors: string[];
   requiredTeachingUnits: TeachingUnit[];
+  educationGenerationContract: EducationGenerationContract | null;
   suggestedManifestations: ManifestationOption[];
   editorialBrief: EditorialBriefContext | null;
   difficultyStrategy: DifficultyStrategy;
@@ -45,8 +51,12 @@ export type GenerationContext = {
     hasEducation: boolean;
     hasCases: boolean;
     hasRules: boolean;
+    governedTeachingRulesPresent: boolean;
+    legacyKnowledgeGuidancePresent: boolean;
     hasGraphFacts: boolean;
     hasEditorialBrief: boolean;
+    authoritativeTeachingRuleCount: number;
+    requiredDistinctionCount: number;
   };
 };
 
@@ -58,6 +68,7 @@ export class GenerationContextBuilder {
     private readonly editorialIntentProjectionService: EditorialIntentProjectionService,
     private readonly diagnosisCurriculumProviderService: DiagnosisCurriculumProviderService = new DiagnosisCurriculumProviderService(),
     private readonly diagnosisEditorialBriefService?: DiagnosisEditorialBriefService,
+    private readonly educationGenerationContractService?: EducationGenerationContractService,
   ) {}
 
   async build(input: {
@@ -74,6 +85,12 @@ export class GenerationContextBuilder {
       await this.diagnosisEditorialBriefService?.getApprovedBriefContext(
         input.diagnosisRegistryId,
       ) ?? null;
+    const educationGenerationContract =
+      input.purpose === 'education'
+        ? ((await this.educationGenerationContractService?.compile(
+            input.diagnosisRegistryId,
+          )) ?? null)
+        : null;
     const difficultyStrategy = this.buildDifficultyStrategy({
       projection,
       rules: teachingRules,
@@ -81,11 +98,20 @@ export class GenerationContextBuilder {
       editorialBrief,
     });
     const requiredTeachingUnits = this.limit(
-      (teachingRules?.teachingUnits ?? []).filter((unit) =>
-        input.purpose === 'case'
-          ? unit.appliesToCaseGeneration
-          : unit.appliesToEducation,
-      ),
+      this.mergeTeachingUnits([
+        ...(educationGenerationContract?.teachingPoints
+          .filter((point) =>
+            input.purpose === 'case'
+              ? point.appliesToCaseGeneration
+              : point.appliesToEducation,
+          )
+          .map((point) => this.contractTeachingUnit(point)) ?? []),
+        ...(teachingRules?.teachingUnits ?? []).filter((unit) =>
+          input.purpose === 'case'
+            ? unit.appliesToCaseGeneration
+            : unit.appliesToEducation,
+        ),
+      ]),
       input.purpose === 'case' ? 8 : 16,
     );
 
@@ -94,6 +120,7 @@ export class GenerationContextBuilder {
       conciseClinicalContext: this.buildClinicalContext(projection),
       learningGoals: this.limit(
         [
+          ...(educationGenerationContract?.learningGoals ?? []),
           ...(editorialBrief?.learningGoals ?? []),
           ...projection.learningGoals,
         ],
@@ -116,13 +143,31 @@ export class GenerationContextBuilder {
         ],
         8,
       ),
-      mimics: this.buildMimics(projection),
+      mimics: this.mergeMimics([
+        ...(educationGenerationContract?.requiredDistinctions.map(
+          (distinction) => ({
+            diagnosis: distinction.diagnosisName,
+          }),
+        ) ?? []),
+        ...this.buildMimics(projection),
+      ]),
       discriminators: this.limit(
-        projection.keyDiscriminators.map((item) => ({
-          finding: item.finding,
-          discriminatesFrom: item.targetDiagnosis,
-          rationale: item.rationale,
-        })),
+        [
+          ...(educationGenerationContract?.requiredDistinctions.map(
+            (distinction) => ({
+              finding:
+                'Governed Teaching Plan requires this distinction to be taught.',
+              discriminatesFrom: distinction.diagnosisName,
+              rationale:
+                'Required by exact-current approved Teaching Rule authority.',
+            }),
+          ) ?? []),
+          ...projection.keyDiscriminators.map((item) => ({
+            finding: item.finding,
+            discriminatesFrom: item.targetDiagnosis,
+            rationale: item.rationale,
+          })),
+        ],
         10,
       ),
       pitfalls: this.limit(projection.pitfallsToTeach, 10),
@@ -130,6 +175,7 @@ export class GenerationContextBuilder {
       scoringSystems: this.limit(projection.requiredScoringSystems, 6),
       managementAnchors: this.limit(projection.managementAnchors, 8),
       requiredTeachingUnits,
+      educationGenerationContract,
       editorialBrief,
       suggestedManifestations: this.limit(
         this.diagnosisCurriculumProviderService.getManifestationOptions({
@@ -165,6 +211,9 @@ export class GenerationContextBuilder {
           [
             ...projection.difficultyGuidance.keepAliveDifferentials,
             ...(editorialBrief?.requiredMimicIds ?? []),
+            ...(educationGenerationContract?.constraints.requiredMimics.map(
+              (mimic) => mimic.diagnosisName,
+            ) ?? []),
           ],
           8,
         ),
@@ -172,9 +221,22 @@ export class GenerationContextBuilder {
       sourceSummary: {
         hasEducation: projection.completeness.hasEducation,
         hasCases: projection.completeness.hasCases,
-        hasRules: projection.completeness.hasRules,
+        hasRules:
+          Boolean(educationGenerationContract?.telemetry
+            .governedTeachingRulesPresent) || projection.completeness.hasRules,
+        governedTeachingRulesPresent: Boolean(
+          educationGenerationContract?.telemetry.governedTeachingRulesPresent,
+        ),
+        legacyKnowledgeGuidancePresent: projection.completeness.hasRules,
         hasGraphFacts: projection.completeness.hasGraphFacts,
-        hasEditorialBrief: Boolean(editorialBrief),
+        hasEditorialBrief:
+          Boolean(educationGenerationContract?.authority.editorialBrief) ||
+          Boolean(editorialBrief),
+        authoritativeTeachingRuleCount:
+          educationGenerationContract?.telemetry
+            .authoritativeTeachingRuleCount ?? 0,
+        requiredDistinctionCount:
+          educationGenerationContract?.telemetry.requiredDistinctionCount ?? 0,
       },
     };
 
@@ -267,6 +329,72 @@ export class GenerationContextBuilder {
           : {}),
       };
     });
+  }
+
+  private contractTeachingUnit(
+    point: EducationGenerationContractTeachingRule,
+  ): TeachingUnit {
+    return {
+      id: point.stableKey ?? point.ruleId,
+      label: point.title,
+      category: this.toTeachingUnitCategory(point.type),
+      importance: this.toTeachingUnitImportance(point.importance),
+      rationale: point.rationale ?? '',
+      acceptableManifestations: point.acceptableManifestations,
+      appliesToEducation: point.appliesToEducation,
+      appliesToCaseGeneration: point.appliesToCaseGeneration,
+      source: 'governed_teaching_plan',
+    };
+  }
+
+  private mergeTeachingUnits(units: TeachingUnit[]): TeachingUnit[] {
+    const seen = new Set<string>();
+    return units.filter((unit) => {
+      const key = this.normalize(unit.id || unit.label);
+      if (!key || seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  }
+
+  private mergeMimics(
+    mimics: GenerationContext['mimics'],
+  ): GenerationContext['mimics'] {
+    const seen = new Set<string>();
+    return this.limit(
+      mimics.filter((mimic) => {
+        const key = this.normalize(mimic.diagnosis);
+        if (!key || seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      }),
+      8,
+    );
+  }
+
+  private toTeachingUnitCategory(value: string): TeachingUnit['category'] {
+    const normalized = value as TeachingUnit['category'];
+    return [
+      'differential_concept',
+      'finding_concept',
+      'exam_mechanism',
+      'investigation_concept',
+      'pitfall_concept',
+      'management_concept',
+      'recall_concept',
+    ].includes(normalized)
+      ? normalized
+      : 'recall_concept';
+  }
+
+  private toTeachingUnitImportance(value: string): TeachingUnit['importance'] {
+    return value === 'critical' || value === 'high' || value === 'supporting'
+      ? value
+      : 'supporting';
   }
 
   private limit<T>(values: T[], count: number): T[] {

@@ -272,6 +272,9 @@ export class EducationSchemaContractService {
     return {
       diagnosis: context.diagnosis,
       conciseClinicalContext: context.conciseClinicalContext,
+      authoritativeTeachingPlan: this.compactAuthoritativeTeachingPlan(
+        context.educationGenerationContract,
+      ),
       learningGoals: this.asArray(context.learningGoals).slice(0, 5),
       requiredTeachingUnits,
       expectedNamedSigns: this.asArray(context.mustInclude).slice(0, 8),
@@ -298,6 +301,40 @@ export class EducationSchemaContractService {
         0,
         8,
       ),
+    };
+  }
+
+  private compactAuthoritativeTeachingPlan(value: unknown) {
+    const contract = this.asObject(value);
+    if (!Object.keys(contract).length) {
+      return null;
+    }
+    return {
+      sourceFingerprint: contract.sourceFingerprint,
+      learningGoals: this.asArray(contract.learningGoals).slice(0, 5),
+      teachingPoints: this.asArray(contract.teachingPoints)
+        .map((point) => this.asObject(point))
+        .slice(0, 10)
+        .map((point) => ({
+          title: point.title,
+          type: point.type,
+          importance: point.importance,
+          rationale: point.rationale,
+          acceptableManifestations: this.asArray(
+            point.acceptableManifestations,
+          ).slice(0, 3),
+        })),
+      requiredDistinctions: this.asArray(contract.requiredDistinctions)
+        .map((distinction) => this.asObject(distinction))
+        .slice(0, 8)
+        .map((distinction) => ({
+          diagnosisRegistryId: distinction.diagnosisRegistryId,
+          diagnosisName: distinction.diagnosisName,
+        })),
+      constraints: {
+        cautions: this.asArray(this.asObject(contract.constraints).cautions)
+          .slice(0, 6),
+      },
     };
   }
 

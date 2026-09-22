@@ -67,6 +67,7 @@ type RegistryLifecycleRow = {
     educationGuidance: Prisma.JsonValue | null;
     graphGuidance: Prisma.JsonValue | null;
     reviewDecisions: Array<{
+      id?: string;
       decision: string;
       briefVersion: number;
       materialHashAtDecision: string;
@@ -84,6 +85,7 @@ type RegistryLifecycleRow = {
     currentRevision?: {
       id: string;
       teachingRuleId: string;
+      revisionNumber?: number | null;
       title: string;
       category: string;
       importance: string;
@@ -100,6 +102,7 @@ type RegistryLifecycleRow = {
       source: string;
       materialHash: string;
       reviewDecisions: Array<{
+        id?: string;
         decision: string;
         materialHashAtDecision: string;
       }>;
@@ -250,6 +253,62 @@ export type ScaffoldAuthorityContract = {
   warnings: string[];
 };
 
+export type AuthoritativeScaffoldEditorialBrief = {
+  id: string;
+  version: number;
+  materialHash: string;
+  approvalDecisionId: string;
+  summary: string;
+  learningGoals: Prisma.JsonValue;
+  requiredTeachingRuleIds: Prisma.JsonValue;
+  requiredMimicIds: Prisma.JsonValue | null;
+  requiredPitfalls: Prisma.JsonValue | null;
+  keyInvestigations: Prisma.JsonValue | null;
+  managementAnchors: Prisma.JsonValue | null;
+  difficultyGuidance: Prisma.JsonValue | null;
+  caseGenerationGuidance: Prisma.JsonValue | null;
+  educationGuidance: Prisma.JsonValue | null;
+  graphGuidance: Prisma.JsonValue | null;
+};
+
+export type AuthoritativeScaffoldTeachingRule = {
+  ruleId: string;
+  stableKey: string | null;
+  revisionId: string;
+  revisionNumber?: number | null;
+  materialHash: string;
+  approvalDecisionId: string;
+  title: string;
+  category: string;
+  importance: string;
+  rationale: string | null;
+  acceptableManifestations: Prisma.JsonValue | null;
+  requiredDifferentials: Prisma.JsonValue | null;
+  expectedEvidence: Prisma.JsonValue | null;
+  difficultyHints: Prisma.JsonValue | null;
+  sourceConcepts: Prisma.JsonValue | null;
+  avoidTooEarly: boolean;
+  appliesToEducation: boolean;
+  appliesToCaseGeneration: boolean;
+  appliesToGraph: boolean;
+  source: string;
+};
+
+export type AuthoritativeScaffoldContract = {
+  diagnosis: {
+    diagnosisRegistryId: string;
+    displayLabel: string;
+    canonicalName: string;
+  };
+  ready: boolean;
+  readiness: ScaffoldReadinessReport;
+  editorialBrief: AuthoritativeScaffoldEditorialBrief | null;
+  teachingRules: AuthoritativeScaffoldTeachingRule[];
+  requiredObligations: ScaffoldTeachingRuleObligation[];
+  satisfiedObligations: ScaffoldTeachingRuleObligation[];
+  unsatisfiedObligations: ScaffoldTeachingRuleObligation[];
+};
+
 export type ScaffoldReadinessReport = {
   diagnosisRegistryId: string;
   metadata: ScaffoldReadinessEvaluation;
@@ -316,6 +375,43 @@ export class DiagnosisRegistryLifecyclePolicyService {
   ): Promise<ScaffoldReadinessReport> {
     const registry = await this.loadRegistry(diagnosisRegistryId);
     return this.buildScaffoldReadiness(registry);
+  }
+
+  async getAuthoritativeScaffoldContract(
+    diagnosisRegistryId: string,
+  ): Promise<AuthoritativeScaffoldContract> {
+    const registry = await this.loadRegistry(diagnosisRegistryId);
+    const readiness = this.buildScaffoldReadiness(registry);
+    const editorialBrief = this.authoritativeBriefMaterial(registry);
+    const authoritativeRuleIds = new Set(
+      readiness.authority.teachingRules.authoritativeRuleIds,
+    );
+    const teachingRules = (registry.teachingRules ?? [])
+      .filter((rule) => authoritativeRuleIds.has(rule.id))
+      .map((rule) => this.authoritativeTeachingRuleMaterial(rule))
+      .filter(
+        (
+          rule,
+        ): rule is AuthoritativeScaffoldTeachingRule => rule !== null,
+      );
+
+    return {
+      diagnosis: {
+        diagnosisRegistryId: registry.id,
+        displayLabel: registry.displayLabel,
+        canonicalName: registry.canonicalName,
+      },
+      ready: readiness.authority.ready,
+      readiness,
+      editorialBrief,
+      teachingRules,
+      requiredObligations:
+        readiness.authority.teachingRules.requiredObligations,
+      satisfiedObligations:
+        readiness.authority.teachingRules.satisfiedObligations,
+      unsatisfiedObligations:
+        readiness.authority.teachingRules.unsatisfiedObligations,
+    };
   }
 
   async assertBootstrapReady(diagnosisRegistryId: string) {
@@ -799,6 +895,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
             graphGuidance: true,
             reviewDecisions: {
               select: {
+                id: true,
                 decision: true,
                 briefVersion: true,
                 materialHashAtDecision: true,
@@ -820,6 +917,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
               select: {
                 id: true,
                 teachingRuleId: true,
+                revisionNumber: true,
                 title: true,
                 category: true,
                 importance: true,
@@ -837,6 +935,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
                 materialHash: true,
                 reviewDecisions: {
                   select: {
+                    id: true,
                     decision: true,
                     materialHashAtDecision: true,
                   },
@@ -936,6 +1035,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
             graphGuidance: true,
             reviewDecisions: {
               select: {
+                id: true,
                 decision: true,
                 briefVersion: true,
                 materialHashAtDecision: true,
@@ -957,6 +1057,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
               select: {
                 id: true,
                 teachingRuleId: true,
+                revisionNumber: true,
                 title: true,
                 category: true,
                 importance: true,
@@ -974,6 +1075,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
                 materialHash: true,
                 reviewDecisions: {
                   select: {
+                    id: true,
                     decision: true,
                     materialHashAtDecision: true,
                   },
@@ -1419,12 +1521,7 @@ export class DiagnosisRegistryLifecyclePolicyService {
 
     const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
     const reviewDecisions = brief.reviewDecisions ?? [];
-    const exactApproval = reviewDecisions.some(
-      (decision) =>
-        decision.decision === 'APPROVE' &&
-        decision.briefVersion === brief.version &&
-        decision.materialHashAtDecision === materialHash,
-    );
+    const exactApproval = this.exactBriefApprovalDecision(brief, materialHash);
     if (exactApproval) {
       return {
         present: true,
@@ -1724,7 +1821,92 @@ export class DiagnosisRegistryLifecyclePolicyService {
       return false;
     }
 
-    return rule.currentRevision.reviewDecisions.some(
+    return Boolean(this.exactTeachingRuleApprovalDecision(rule));
+  }
+
+  private authoritativeBriefMaterial(
+    registry: RegistryLifecycleRow,
+  ): AuthoritativeScaffoldEditorialBrief | null {
+    const brief = registry.editorialBrief;
+    if (!brief) {
+      return null;
+    }
+    const materialHash = buildDiagnosisEditorialBriefMaterialHash(brief);
+    const approvalDecision = this.exactBriefApprovalDecision(
+      brief,
+      materialHash,
+    );
+    if (!approvalDecision?.id) {
+      return null;
+    }
+    return {
+      id: brief.id,
+      version: brief.version,
+      materialHash,
+      approvalDecisionId: approvalDecision.id,
+      summary: brief.summary,
+      learningGoals: brief.learningGoals,
+      requiredTeachingRuleIds: brief.requiredTeachingRuleIds,
+      requiredMimicIds: brief.requiredMimicIds,
+      requiredPitfalls: brief.requiredPitfalls,
+      keyInvestigations: brief.keyInvestigations,
+      managementAnchors: brief.managementAnchors,
+      difficultyGuidance: brief.difficultyGuidance,
+      caseGenerationGuidance: brief.caseGenerationGuidance,
+      educationGuidance: brief.educationGuidance,
+      graphGuidance: brief.graphGuidance,
+    };
+  }
+
+  private authoritativeTeachingRuleMaterial(
+    rule: RegistryLifecycleRow['teachingRules'][number],
+  ): AuthoritativeScaffoldTeachingRule | null {
+    const currentRevision = rule.currentRevision;
+    const approvalDecision = this.exactTeachingRuleApprovalDecision(rule);
+    if (!currentRevision || !approvalDecision?.id) {
+      return null;
+    }
+
+    return {
+      ruleId: rule.id,
+      stableKey: rule.stableKey ?? null,
+      revisionId: currentRevision.id,
+      revisionNumber: currentRevision.revisionNumber ?? null,
+      materialHash: currentRevision.materialHash,
+      approvalDecisionId: approvalDecision.id,
+      title: currentRevision.title,
+      category: currentRevision.category,
+      importance: currentRevision.importance,
+      rationale: currentRevision.rationale,
+      acceptableManifestations: currentRevision.acceptableManifestations,
+      requiredDifferentials: currentRevision.requiredDifferentials,
+      expectedEvidence: currentRevision.expectedEvidence,
+      difficultyHints: currentRevision.difficultyHints,
+      sourceConcepts: currentRevision.sourceConcepts,
+      avoidTooEarly: currentRevision.avoidTooEarly,
+      appliesToEducation: currentRevision.appliesToEducation,
+      appliesToCaseGeneration: currentRevision.appliesToCaseGeneration,
+      appliesToGraph: currentRevision.appliesToGraph,
+      source: currentRevision.source,
+    };
+  }
+
+  private exactBriefApprovalDecision(
+    brief: NonNullable<RegistryLifecycleRow['editorialBrief']>,
+    materialHash: string,
+  ) {
+    return (brief.reviewDecisions ?? []).find(
+      (decision) =>
+        decision.decision === 'APPROVE' &&
+        decision.briefVersion === brief.version &&
+        decision.materialHashAtDecision === materialHash,
+    );
+  }
+
+  private exactTeachingRuleApprovalDecision(
+    rule: RegistryLifecycleRow['teachingRules'][number],
+  ) {
+    return rule.currentRevision?.reviewDecisions.find(
       (decision) =>
         decision.decision === 'APPROVE' &&
         decision.materialHashAtDecision === rule.currentRevision?.materialHash,

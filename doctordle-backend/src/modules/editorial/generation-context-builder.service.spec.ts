@@ -59,20 +59,28 @@ function buildProjection(
   };
 }
 
-function buildService(projection = buildProjection()) {
+function buildService(
+  projection = buildProjection(),
+  educationGenerationContract: unknown = null,
+) {
   const projectionService = {
     build: jest.fn().mockResolvedValue(projection),
   };
   const editorialBriefService = {
     getApprovedBriefContext: jest.fn().mockResolvedValue(null),
   };
+  const educationGenerationContractService = {
+    compile: jest.fn().mockResolvedValue(educationGenerationContract),
+  };
   return {
     projectionService,
     editorialBriefService,
+    educationGenerationContractService,
     service: new GenerationContextBuilder(
       projectionService as never,
       undefined,
       editorialBriefService as never,
+      educationGenerationContractService as never,
     ),
   };
 }
@@ -281,6 +289,124 @@ describe('GenerationContextBuilder', () => {
       expect.arrayContaining([
         expect.objectContaining({
           manifestation: 'deep labored breathing',
+        }),
+      ]),
+    );
+  });
+
+  it('uses governed education contract rules and distinctions even without optional enrichment', async () => {
+    const { service } = buildService(
+      buildProjection({
+        requiredMimics: [],
+        keyDiscriminators: [],
+        completeness: {
+          hasRules: false,
+          hasEducation: false,
+          hasCases: false,
+          hasGraphFacts: false,
+          missing: ['rules', 'published_education', 'approved_or_published_cases', 'graph_facts'],
+        },
+      }),
+      {
+        authority: {
+          editorialBrief: {
+            id: 'brief-oi',
+            version: 3,
+            materialHash: 'brief-hash-v3',
+            approvalDecisionId: 'brief-approval-v3',
+          },
+          teachingRules: [
+            {
+              ruleId: 'rule-rickets',
+              revisionId: 'rule-rickets-rev-1',
+              materialHash: 'rule-hash',
+              approvalDecisionId: 'rule-approval',
+              type: 'differential_concept',
+            },
+          ],
+        },
+        learningGoals: ['Distinguish OI from rickets.'],
+        teachingPoints: [
+          {
+            ruleId: 'rule-rickets',
+            stableKey: 'rickets-distinction',
+            revisionId: 'rule-rickets-rev-1',
+            revisionNumber: 1,
+            materialHash: 'rule-hash',
+            approvalDecisionId: 'rule-approval',
+            type: 'differential_concept',
+            title: 'Differentiate rickets from OI',
+            rationale: 'Required by exact-current Teaching Plan.',
+            importance: 'critical',
+            acceptableManifestations: [],
+            requiredDifferentials: [
+              {
+                diagnosisRegistryId: 'rickets-id',
+                diagnosisName: 'Nutritional Vitamin D Deficiency Rickets',
+                sourceRuleId: 'rule-rickets',
+                sourceRuleRevisionId: 'rule-rickets-rev-1',
+              },
+            ],
+            expectedEvidence: {},
+            difficultyHints: {},
+            appliesToEducation: true,
+            appliesToCaseGeneration: true,
+          },
+        ],
+        requiredDistinctions: [
+          {
+            diagnosisRegistryId: 'rickets-id',
+            diagnosisName: 'Nutritional Vitamin D Deficiency Rickets',
+            sourceRuleId: 'rule-rickets',
+            sourceRuleRevisionId: 'rule-rickets-rev-1',
+          },
+        ],
+        constraints: {
+          cautions: [],
+          requiredMimics: [
+            {
+              diagnosisRegistryId: 'rickets-id',
+              diagnosisName: 'Nutritional Vitamin D Deficiency Rickets',
+              source: 'editorial_brief.requiredMimicIds',
+              teachingRuleSatisfied: true,
+            },
+          ],
+        },
+        telemetry: {
+          authoritativeTeachingRuleCount: 1,
+          requiredDistinctionCount: 1,
+          governedTeachingRulesPresent: true,
+          exactCurrentBriefPresent: true,
+        },
+        sourceFingerprint: 'fingerprint',
+      },
+    );
+
+    const context = await service.build({
+      diagnosisRegistryId: 'registry-1',
+      purpose: 'education',
+    });
+
+    expect(context.sourceSummary.hasRules).toBe(true);
+    expect(context.sourceSummary.governedTeachingRulesPresent).toBe(true);
+    expect(context.sourceSummary.legacyKnowledgeGuidancePresent).toBe(false);
+    expect(context.sourceSummary.authoritativeTeachingRuleCount).toBe(1);
+    expect(context.sourceSummary.requiredDistinctionCount).toBe(1);
+    expect(context.mimics.map((mimic) => mimic.diagnosis)).toContain(
+      'Nutritional Vitamin D Deficiency Rickets',
+    );
+    expect(context.discriminators).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          discriminatesFrom: 'Nutritional Vitamin D Deficiency Rickets',
+        }),
+      ]),
+    );
+    expect(context.requiredTeachingUnits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'rickets-distinction',
+          source: 'governed_teaching_plan',
         }),
       ]),
     );

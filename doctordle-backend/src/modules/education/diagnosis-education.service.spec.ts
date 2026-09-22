@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { resetEnvCacheForTests } from '../../core/config/env.validation';
 import { DiagnosisEducationService } from './diagnosis-education.service';
+import { EducationSchemaContractService } from './education-schema-contract.service';
 
 const requiredEnv = {
   DATABASE_URL: 'postgres://example',
@@ -2060,5 +2061,64 @@ describe('DiagnosisEducationService', () => {
     );
     expect(tx.diagnosisEducation.updateMany).not.toHaveBeenCalled();
     expect(tx.diagnosisEducationRevision.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('EducationSchemaContractService generation prompt contract', () => {
+  it('keeps authoritative Teaching Plan separate from optional generation context', () => {
+    const service = new EducationSchemaContractService();
+
+    const compact = service.compactGenerationContext({
+      diagnosis: { displayLabel: 'Osteogenesis Imperfecta' },
+      conciseClinicalContext: 'OI clinical context.',
+      learningGoals: ['Distinguish OI from rickets.'],
+      requiredTeachingUnits: [],
+      mustInclude: [],
+      scoringSystems: [],
+      investigations: [],
+      mimics: [],
+      discriminators: [],
+      pitfalls: [],
+      managementAnchors: [],
+      educationGenerationContract: {
+        sourceFingerprint: 'fingerprint',
+        learningGoals: ['Distinguish OI from rickets.'],
+        teachingPoints: [
+          {
+            title:
+              'Differentiating Nutritional Vitamin D Deficiency Rickets from OI',
+            type: 'differential_concept',
+            importance: 'critical',
+            rationale: 'Required by exact-current approved Teaching Rule.',
+            acceptableManifestations: [],
+          },
+        ],
+        requiredDistinctions: [
+          {
+            diagnosisRegistryId: '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+            diagnosisName: 'Nutritional Vitamin D Deficiency Rickets',
+          },
+        ],
+        constraints: {
+          cautions: ['Do not invent unsupported discriminator detail.'],
+        },
+      },
+    });
+
+    expect(compact.authoritativeTeachingPlan).toEqual(
+      expect.objectContaining({
+        sourceFingerprint: 'fingerprint',
+        requiredDistinctions: [
+          {
+            diagnosisRegistryId:
+              '71e19421-85d3-4eca-a325-f1c53b3fcd5e',
+            diagnosisName: 'Nutritional Vitamin D Deficiency Rickets',
+          },
+        ],
+      }),
+    );
+    expect(
+      compact.authoritativeTeachingPlan?.teachingPoints[0]?.title,
+    ).toContain('Nutritional Vitamin D Deficiency Rickets');
   });
 });
