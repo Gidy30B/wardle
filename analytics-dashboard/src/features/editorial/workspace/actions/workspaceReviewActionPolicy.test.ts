@@ -471,6 +471,9 @@ test('unsafe workflow operations are never surfaced', () => {
 });
 
 test('education regeneration remains workflow-safe while preserving confirmation and permission gates', () => {
+  assert.equal(isActionSafeForWorkflowShell('education.generate'), true);
+  assert.equal(canRunWorkspaceAction('education.generate', SENIOR_ACCESS), true);
+  assert.equal(requiresConfirmation('education.generate'), false);
   assert.equal(isActionSafeForWorkflowShell('education.regenerateSection'), true);
   assert.equal(canRunWorkspaceAction('education.regenerateSection', SENIOR_ACCESS), true);
   assert.equal(requiresConfirmation('education.regenerateSection'), true);

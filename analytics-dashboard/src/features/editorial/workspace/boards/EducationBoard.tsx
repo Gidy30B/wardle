@@ -1,6 +1,8 @@
 import { CompactPanel } from '../EditorialPrimitives.tsx';
 import { BoardEmptyState } from '../components/BoardEmptyState.tsx';
 import { BoardVerdict } from '../components/BoardVerdict.tsx';
+import { canRunWorkspaceAction } from '../actions/workspaceActionRegistry.ts';
+import { getWorkspaceActionPendingKey } from '../actions/workspaceReviewActionPolicy.ts';
 import { ContentCoverageRow } from '../components/ContentCoverageRow.tsx';
 import { ContentTeachingRiskCard } from '../components/ContentTeachingRiskCard.tsx';
 import { EducationCoverageCard } from '../components/EducationCoverageCard.tsx';
@@ -28,6 +30,19 @@ export function EducationBoard({
   activePacketTarget?: WorkspacePacketTarget | null;
   onRunAction: WorkspaceActionRequestHandler;
 }) {
+  const generate = board.generationAction;
+  const generatePendingKey = getWorkspaceActionPendingKey(
+    'education.generate',
+    'education',
+  );
+  const generatePending = pendingAction === generatePendingKey;
+  const canGenerate = canRunWorkspaceAction('education.generate', actionAccess);
+  const generateDisabled =
+    !generate?.enabled || !canGenerate || generatePending;
+  const generateDisabledReason =
+    generate?.disabledReason ??
+    (!canGenerate ? 'Editorial access is required to generate Education.' : null);
+
   return (
     <div className="space-y-4">
       <BoardVerdict
@@ -58,6 +73,23 @@ export function EducationBoard({
           ))}
         </div>
       </CompactPanel>
+
+      {generate ? (
+        <CompactPanel
+          title="Education authoring"
+          subtitle="Whole Education generation creates a candidate for human review; it does not approve or publish learner content."
+        >
+          <button
+            type="button"
+            disabled={generateDisabled}
+            title={generateDisabled ? generateDisabledReason ?? undefined : undefined}
+            onClick={() => onRunAction('education.generate', {}, 'education')}
+            className="rounded-md border border-[var(--color-navy-border)] bg-white/5 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-[var(--color-teal)] hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {generatePending ? 'Generating...' : generate.label}
+          </button>
+        </CompactPanel>
+      ) : null}
 
       <CompactPanel title="Learner content section coverage">
         {board.sections.length ? (

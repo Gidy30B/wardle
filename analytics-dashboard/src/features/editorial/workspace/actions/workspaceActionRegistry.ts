@@ -335,6 +335,17 @@ export const WORKSPACE_ACTION_REGISTRY: Record<
     failureMessage: 'Unable to generate claim repair draft.',
     sourceWorkflows: ['content', 'publish', 'reviewQueue'],
   }),
+  'education.generate': descriptor({
+    id: 'education.generate',
+    domain: 'education',
+    intent: 'generate',
+    label: 'Generate education draft',
+    description: 'Generate a whole learner-facing Education candidate.',
+    requiredAccess: 'editorial',
+    successMessage: 'Education candidate generated for review.',
+    failureMessage: 'Unable to generate Education candidate.',
+    sourceWorkflows: ['content'],
+  }),
   'education.regenerateSection': descriptor({
     id: 'education.regenerateSection',
     domain: 'education',

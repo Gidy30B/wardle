@@ -93,6 +93,7 @@ const WORKFLOW_SAFE_ACTIONS = new Set<WorkspaceActionId>([
   'caseRevision.approve',
   'publication.authorizeRevision',
   'education.repairUnsupportedClaim',
+  'education.generate',
   'education.regenerateSection',
 ]);
 

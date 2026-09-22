@@ -84,6 +84,7 @@ export type WorkspaceActionId =
   | 'clueRevision.apply'
   | 'clueRevision.update'
   | 'education.repairUnsupportedClaim'
+  | 'education.generate'
   | 'education.regenerateSection'
   | 'education.review'
   | 'educationRevision.approve'

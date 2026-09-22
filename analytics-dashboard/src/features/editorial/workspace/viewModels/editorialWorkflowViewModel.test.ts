@@ -206,9 +206,34 @@ describe('buildEditorialWorkflowViewModel', () => {
   });
 
   it('returns a safe empty Content model', () => {
-    const viewModel = buildEditorialWorkflowViewModel(baseWorkspace());
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        availableActions: [
+          {
+            id: 'generate-education',
+            label: 'Generate education draft',
+            permission: 'editor',
+            targetTab: 'education',
+            enabled: true,
+            disabledReason: null,
+            targetEndpoint: '/api/admin/education/diagnoses/dx-1/generate',
+          },
+        ],
+      }),
+    );
 
     assert.equal(viewModel.content.education.sections.length, 1);
+    assert.equal(viewModel.content.tone, 'warning');
+    assert.match(viewModel.content.verdict, /not been authored/i);
+    assert.equal(viewModel.content.education.tone, 'warning');
+    assert.equal(
+      viewModel.content.education.sections[0]?.status,
+      'not_authored',
+    );
+    assert.equal(
+      viewModel.content.education.generationAction?.actionId,
+      'education.generate',
+    );
     assert.equal(viewModel.content.scoringSystems.scoringSystems.length, 0);
     assert.equal(viewModel.content.mnemonics.mnemonics.length, 0);
     assert.equal(viewModel.content.recallPrompts.recallPrompts.length, 0);

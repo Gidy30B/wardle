@@ -189,6 +189,7 @@ function buildEducationSections(params: {
   coverage: ContentCoverageRowViewModel[];
 }): EducationCoverageCardViewModel[] {
   const { workspace, knowledge, coverage } = params;
+  const hasEducation = Boolean(workspace.education.id);
   const sectionHealth = workspace.education.sectionHealth;
   const sections =
     sectionHealth.length > 0
@@ -205,17 +206,25 @@ function buildEducationSections(params: {
     const discriminatorCoverageCount = coverage.filter(
       (row) => row.kind === 'discriminator' && row.educationCovered,
     ).length;
+    const authored = hasEducation;
     const hasBlocker =
       section.blockers.length > 0 ||
       unsupportedClaims.some((claim) => claim.blocksPublication);
-    const hasWarning = section.warnings.length > 0 || unsupportedClaims.length > 0;
+    const hasWarning =
+      !authored || section.warnings.length > 0 || unsupportedClaims.length > 0;
 
     return {
       id: `education-section:${section.section}`,
       educationVersion: workspace.education.version,
       section: section.section,
       label: labelize(section.section),
-      status: hasBlocker ? 'blocked' : hasWarning ? 'needs_review' : 'reviewable',
+      status: !authored
+        ? 'not_authored'
+        : hasBlocker
+          ? 'blocked'
+          : hasWarning
+            ? 'needs_review'
+            : 'reviewable',
       tone: hasBlocker ? 'danger' : hasWarning ? 'warning' : 'success',
       regenerationRecommended: section.regenerationRecommended,
       score: section.score,
@@ -238,15 +247,14 @@ function emptyEducationSectionHealth(
       score: workspace.education.qualityScore,
       coverageScore: null,
       patternComplianceScore: null,
-      blockers:
-        workspace.education.status === 'missing'
-          ? ['Education content is missing.']
-          : workspace.education.blockers,
-      warnings: workspace.education.warnings,
+      blockers: workspace.education.id ? workspace.education.blockers : [],
+      warnings: workspace.education.id
+        ? workspace.education.warnings
+        : ['Learner-facing Education has not been authored yet.'],
       regenerationRecommended: false,
       reason:
-        workspace.education.status === 'missing'
-          ? 'No education section health has been projected yet.'
+        !workspace.education.id
+          ? 'No governed Education artifact exists yet.'
           : null,
     },
   ];

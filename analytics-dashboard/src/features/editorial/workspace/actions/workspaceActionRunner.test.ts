@@ -144,6 +144,7 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     clueRevision: recordCall,
     caseDraft: recordCall,
     claimRepair: recordCall,
+    education: recordCall,
     editorialBriefCandidate: recordCall,
   };
   const context = makeContext({
@@ -177,6 +178,7 @@ test('runner dispatches expanded safe review actions and refreshes each success'
     ],
     ['editorialBriefCandidate.reject', { candidateId: 'candidate-1', note: 'Reject.' }],
     ['education.repairUnsupportedClaim', { claimId: 'claim-1' }],
+    ['education.generate', {}],
   ] as const;
 
   for (const [actionId, payload] of actions) {

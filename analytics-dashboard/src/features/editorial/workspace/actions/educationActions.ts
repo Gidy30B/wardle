@@ -1,4 +1,5 @@
 import {
+  generateDiagnosisEducationDraft,
   regenerateDiagnosisEducationSection,
   repairUnsupportedClaimDraft,
   reviewDiagnosisEducationForAdmin,
@@ -24,6 +25,16 @@ export const runEducationAction: WorkspaceActionExecutor = (
       return repairUnsupportedClaimDraft(context.client, context.diagnosisRegistryId, {
         claimId: requireClaimId(actionPayload),
       });
+    }
+    case 'education.generate': {
+      const actionPayload = payload as EducationActionPayload;
+      return generateDiagnosisEducationDraft(
+        context.client,
+        context.diagnosisRegistryId,
+        typeof actionPayload.expectedVersion === 'number'
+          ? { expectedVersion: actionPayload.expectedVersion }
+          : undefined,
+      );
     }
     case 'education.regenerateSection': {
       const actionPayload = payload as EducationActionPayload;

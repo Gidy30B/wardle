@@ -237,7 +237,10 @@ export type TeachingRulesBoardViewModel = WorkflowBoardSummary & {
 };
 
 export type WorkspaceScaffoldActionViewModel = {
-  actionId: 'editorialBrief.generate' | 'teachingRule.generateCandidates';
+  actionId:
+    | 'editorialBrief.generate'
+    | 'teachingRule.generateCandidates'
+    | 'education.generate';
   label: string;
   enabled: boolean;
   disabledReason: string | null;
@@ -470,6 +473,7 @@ export type EducationBoardViewModel = WorkflowBoardSummary & {
   teachingRisks: ContentTeachingRiskViewModel[];
   candidatePackets: EducationCandidatePacketViewModel[];
   revisionPacket: EducationRevisionPacketViewModel | null;
+  generationAction: WorkspaceScaffoldActionViewModel | null;
   standingSummary: ReturnType<
     typeof buildEducationWorkPackets
   >['standingSummary'];
@@ -771,9 +775,10 @@ export function buildEditorialWorkflowViewModel(
     question: 'Learner-facing content review',
     verdict: buildContentVerdict(contentCoverage),
     detail: `${contentCoverage.education.length} education section(s), ${contentCoverage.scoringSystems.length} scoring system(s), ${contentCoverage.recallPrompts.length} recall prompt(s).`,
-    tone: contentCoverage.blockers.length
+    tone: contentCoverage.blockers.length || educationBoard.tone === 'danger'
       ? 'danger'
-      : contentCoverage.teachingRisks.length > 0
+      : contentCoverage.teachingRisks.length > 0 ||
+          educationBoard.tone === 'warning'
         ? 'warning'
         : 'success',
     reviewItems: [
@@ -1967,7 +1972,11 @@ function buildEducationBoard(
     verdict: contentCoverage.education.length
       ? `${contentCoverage.education.length} education section projection(s); ${workspace.education.status} status.`
       : 'No education content has been projected yet.',
-    tone: blockers ? 'danger' : warnings ? 'warning' : 'success',
+    tone: blockers
+      ? 'danger'
+      : warnings || !workspace.education.id
+        ? 'warning'
+        : 'success',
     itemCount: contentCoverage.education.length,
     sections: contentCoverage.education,
     coverage: contentCoverage.coverage,
@@ -1976,6 +1985,11 @@ function buildEducationBoard(
     ),
     candidatePackets,
     revisionPacket,
+    generationAction: actionFromWorkspace(
+      workspace,
+      'generate-education',
+      'education.generate',
+    ),
     standingSummary,
   };
 }
@@ -2055,6 +2069,9 @@ function buildRecallPromptsBoard(
 function buildContentVerdict(
   contentCoverage: ContentCoverageViewModel,
 ): string {
+  const missingEducation = contentCoverage.education.some(
+    (section) => section.status === 'not_authored',
+  );
   const blockingClaims = contentCoverage.teachingRisks.filter(
     (risk) =>
       risk.title === 'Unsupported education claim' &&
@@ -2072,6 +2089,10 @@ function buildContentVerdict(
   const recallIssues = contentCoverage.teachingRisks.filter(
     (risk) => risk.targetBoard === 'recallPrompts',
   ).length;
+
+  if (missingEducation) {
+    return 'Learner-facing Education has not been authored yet.';
+  }
 
   if (blockingClaims > 0) {
     return `${blockingClaims} unsupported education claim(s) block safe content review.`;
