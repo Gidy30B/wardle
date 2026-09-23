@@ -99,23 +99,8 @@ function blueprint(generationContract = contract()): EducationBlueprint {
 
 function education(overrides: Record<string, unknown> = {}) {
   return {
-    summary: {
-      definition: 'OI is an inherited bone fragility condition.',
-      highYieldTakeaway: 'Bone fragility with fracture risk.',
-    },
-    clinicalPattern: [
-      {
-        id: 'fragility',
-        type: 'PATTERN_RECOGNITION',
-        title: 'Fragility pattern',
-        content: 'Recurrent low-impact fractures suggest inherited bone fragility.',
-        whyItMatters: 'This pattern separates OI from ordinary trauma.',
-        discriminator: null,
-        managementImplication: null,
-        escalationImplication: null,
-        trapAvoided: null,
-      },
-    ],
+    summary: {},
+    clinicalPattern: [],
     keySymptoms: [],
     keySigns: [],
     examPearls: [],
@@ -222,6 +207,55 @@ describe('EducationArtifactValidationService', () => {
     ).toBe(true);
   });
 
+  it('blocks non-empty content in a section with zero Blueprint requirements', () => {
+    const generationContract = contract();
+    const educationArtifact = education({
+      scoringSystems: [
+        {
+          id: 'alvarado-score',
+          name: 'Alvarado score',
+          use: 'Risk stratifies suspected appendicitis using MANTRELS.',
+          components: ['Migration', 'Anorexia', 'Nausea'],
+          caution: 'Not applicable to OI.',
+        },
+      ],
+    });
+    const report = service.validate({
+      generationContract,
+      blueprint: blueprint(generationContract),
+      coverageReport: coverageReport(generationContract, educationArtifact),
+      education: educationArtifact,
+    });
+
+    expect(report.validationStatus).toBe('BLOCKED');
+    expect(report.deterministicFindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          category: 'UNALLOCATED_SECTION_CONTENT',
+          severity: 'MAJOR',
+          section: 'scoringSystems',
+          repairable: true,
+        }),
+      ]),
+    );
+  });
+
+  it('does not block canonical empty unallocated sections', () => {
+    const generationContract = contract();
+    const educationArtifact = education({ scoringSystems: [] });
+    const report = service.validate({
+      generationContract,
+      blueprint: blueprint(generationContract),
+      coverageReport: coverageReport(generationContract, educationArtifact),
+      education: educationArtifact,
+    });
+
+    expect(
+      report.deterministicFindings.some(
+        (finding) => finding.category === 'UNALLOCATED_SECTION_CONTENT',
+      ),
+    ).toBe(false);
+  });
   it('parses valid structured critic findings', () => {
     const parsed = service.parseClinicalReviewResponse(
       JSON.stringify({

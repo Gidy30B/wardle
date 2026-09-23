@@ -650,21 +650,64 @@ function buildGenerationContextForEducation() {
     },
     sourceFingerprint: 'test-contract-fingerprint',
   };
+  const plannedSectionRequirements = [
+    ['summary', 'Inflammation'],
+    ['clinicalPattern', 'appendicitis'],
+    ['keySymptoms', 'Anorexia'],
+    ['keySigns', 'Rovsing'],
+    ['examPearls', 'Rovsing'],
+    ['scoringSystems', 'Alvarado'],
+    ['investigations', 'CBC'],
+    ['differentials', 'gastroenteritis'],
+    ['management', 'surgical assessment'],
+    ['complications', 'perforation'],
+    ['pitfalls', 'Normal WBC'],
+  ] as const;
   const educationBlueprint = {
     diagnosis: educationGenerationContract.diagnosis,
     sourceFingerprint: 'test-contract-fingerprint',
     allocationVersion: 'education-blueprint-allocation.v1',
     blueprintFingerprint: 'test-blueprint-fingerprint',
-    requirements: [],
-    sections: [],
+    requirements: plannedSectionRequirements.map(([section, label]) => ({
+      requirementKey: `test-requirement:${section}`,
+      source: {
+        type: 'editorial_brief_learning_goal',
+        id: 'test-brief',
+        revisionId: '1',
+        sourceFingerprint: 'test-contract-fingerprint',
+      },
+      category: 'test_requirement',
+      group: 'core_explanatory_content',
+      label,
+      governedContent: {
+        acceptableManifestations:
+          section === 'examPearls'
+            ? ['Rovsing sign', 'Kussmaul respirations']
+            : [label],
+      },
+      targetSections: [section],
+      primarySection: section,
+      secondarySections: [],
+      required: true,
+      realizationMode: 'single_section',
+      linkedRequirementKeys: [],
+      warnings: [],
+    })),
+    sections: plannedSectionRequirements.map(([section]) => ({
+      section,
+      requirementKeys: [`test-requirement:${section}`],
+      required: true,
+    })),
     unresolvedRequirements: [],
     telemetry: {
-      totalRequirementCount: 0,
-      allocatedRequirementCount: 0,
+      totalRequirementCount: plannedSectionRequirements.length,
+      allocatedRequirementCount: plannedSectionRequirements.length,
       unresolvedRequirementCount: 0,
       requiredDistinctionCount: 0,
       multiSectionRequirementCount: 0,
-      sectionRequirementCounts: {},
+      sectionRequirementCounts: Object.fromEntries(
+        plannedSectionRequirements.map(([section]) => [section, 1]),
+      ),
     },
   };
 
@@ -724,7 +767,7 @@ function buildGenerationContextForEducation() {
       hasEditorialBrief: false,
       authoritativeTeachingRuleCount: 0,
       requiredDistinctionCount: 0,
-      educationBlueprintRequirementCount: 0,
+      educationBlueprintRequirementCount: plannedSectionRequirements.length,
       educationBlueprintUnresolvedRequirementCount: 0,
     },
   };
@@ -1619,6 +1662,27 @@ describe('DiagnosisEducationService', () => {
       ...generationContext.educationBlueprint,
       requirements: [
         {
+          requirementKey: 'test-requirement:summary',
+          source: {
+            type: 'editorial_brief_learning_goal',
+            id: 'test-brief',
+            revisionId: '1',
+            sourceFingerprint:
+              generationContext.educationGenerationContract.sourceFingerprint,
+          },
+          category: 'test_requirement',
+          group: 'core_explanatory_content',
+          label: 'Inflammation',
+          governedContent: { acceptableManifestations: ['Inflammation'] },
+          targetSections: ['summary'],
+          primarySection: 'summary',
+          secondarySections: [],
+          required: true,
+          realizationMode: 'single_section',
+          linkedRequirementKeys: [],
+          warnings: [],
+        },
+        {
           requirementKey: 'teaching-rule:rule-dxa:rule-dxa-rev',
           source: {
             type: 'teaching_rule',
@@ -1646,6 +1710,11 @@ describe('DiagnosisEducationService', () => {
       ],
       sections: [
         {
+          section: 'summary',
+          requirementKeys: ['test-requirement:summary'],
+          required: true,
+        },
+        {
           section: 'investigations',
           requirementKeys: ['teaching-rule:rule-dxa:rule-dxa-rev'],
           required: true,
@@ -1653,11 +1722,12 @@ describe('DiagnosisEducationService', () => {
       ],
       telemetry: {
         ...generationContext.educationBlueprint.telemetry,
-        totalRequirementCount: 1,
-        allocatedRequirementCount: 1,
+        totalRequirementCount: 2,
+        allocatedRequirementCount: 2,
         sectionRequirementCounts: {
           ...generationContext.educationBlueprint.telemetry
             .sectionRequirementCounts,
+          summary: 1,
           investigations: 1,
         },
       },

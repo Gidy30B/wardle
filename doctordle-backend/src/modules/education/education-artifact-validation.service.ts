@@ -184,6 +184,7 @@ export class EducationArtifactValidationService {
   ): EducationArtifactFinding[] {
     return [
       ...this.sectionIntegrityFindings(input),
+      ...this.unallocatedSectionContentFindings(input),
       ...this.duplicateStructuredItemFindings(input.education),
       ...this.requiredDistinctionFindings(input),
       ...this.derivedLearningAidFindings(input.education),
@@ -191,6 +192,35 @@ export class EducationArtifactValidationService {
     ];
   }
 
+  private unallocatedSectionContentFindings(
+    input: EducationArtifactValidationInput,
+  ): EducationArtifactFinding[] {
+    const findings: EducationArtifactFinding[] = [];
+    for (const section of SUBSTANTIVE_SECTIONS) {
+      const plannedRequirementCount = input.blueprint.requirements.filter(
+        (requirement) => requirement.targetSections.includes(section),
+      ).length;
+      if (
+        plannedRequirementCount === 0 &&
+        !this.isEmptySubstantiveContent(input.education[section])
+      ) {
+        findings.push(
+          this.finding({
+            id: `deterministic:unallocated-section-content:${section}`,
+            category: 'UNALLOCATED_SECTION_CONTENT',
+            severity: 'MAJOR',
+            section,
+            description: `${section} contains learner-facing content even though the Education Blueprint allocated no requirements to that section.`,
+            evidence: [this.truncate(this.text(input.education[section]))],
+            recommendedAction:
+              'Clear the section to its canonical empty representation unless a governed Blueprint requirement is allocated to it.',
+            repairable: true,
+          }),
+        );
+      }
+    }
+    return findings;
+  }
   private sectionIntegrityFindings(
     input: EducationArtifactValidationInput,
   ): EducationArtifactFinding[] {

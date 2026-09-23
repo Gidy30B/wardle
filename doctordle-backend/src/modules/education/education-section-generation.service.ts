@@ -35,6 +35,9 @@ export type EducationSectionGenerationResult = {
 export type EducationSectionGenerationTelemetry = {
   totalPlannedSectionCount: number;
   generatedSectionCount: number;
+  modelGeneratedSectionCount: number;
+  skippedUnallocatedSectionCount: number;
+  skippedUnallocatedSections: EducationSectionId[];
   failedSection: EducationSectionId | null;
   sectionDurationsMs: Partial<Record<EducationSectionId, number>>;
   sectionRequirementCounts: Partial<Record<EducationSectionId, number>>;
@@ -91,15 +94,29 @@ export class EducationSectionGenerationService {
     const sectionDurationsMs: Partial<Record<EducationSectionId, number>> = {};
     const sectionRequirementCounts: Partial<Record<EducationSectionId, number>> =
       {};
+    const skippedUnallocatedSections: EducationSectionId[] = [];
+    let modelGeneratedSectionCount = 0;
     let failedSection: EducationSectionId | null = null;
 
     for (const section of substantiveSections) {
+      const sectionPlan = this.sectionPlan(input.blueprint, section);
+      if (sectionPlan.length === 0) {
+        const result = this.skippedUnallocatedSectionResult(input, section);
+        draft[section] = result.content;
+        sectionResults.push(result);
+        sectionDurationsMs[section] = result.provenance.durationMs;
+        sectionRequirementCounts[section] = result.requirementKeys.length;
+        skippedUnallocatedSections.push(section);
+        continue;
+      }
+
       try {
         const result = await this.generateSection(input, section, draft);
         draft[section] = result.content;
         sectionResults.push(result);
         sectionDurationsMs[section] = result.provenance.durationMs;
         sectionRequirementCounts[section] = result.requirementKeys.length;
+        modelGeneratedSectionCount += 1;
       } catch (error) {
         failedSection = section;
         throw error;
@@ -117,6 +134,7 @@ export class EducationSectionGenerationService {
       sectionDurationsMs.recallPrompts = recallResult.provenance.durationMs;
       sectionRequirementCounts.recallPrompts =
         recallResult.requirementKeys.length;
+      modelGeneratedSectionCount += 1;
     } catch (error) {
       failedSection = 'recallPrompts';
       throw error;
@@ -133,6 +151,9 @@ export class EducationSectionGenerationService {
       telemetry: {
         totalPlannedSectionCount: plannedSections.length,
         generatedSectionCount: sectionResults.length,
+        modelGeneratedSectionCount,
+        skippedUnallocatedSectionCount: skippedUnallocatedSections.length,
+        skippedUnallocatedSections,
         failedSection,
         sectionDurationsMs,
         sectionRequirementCounts,
@@ -285,6 +306,44 @@ export class EducationSectionGenerationService {
     };
   }
 
+  private skippedUnallocatedSectionResult(
+    input: EducationSectionGenerationInput,
+    section: EducationSectionId,
+  ): EducationSectionGenerationResult {
+    return {
+      section,
+      content: this.canonicalEmptySection(input.wholeEducationSchema, section),
+      requirementKeys: [],
+      warnings: ['no_blueprint_requirements_for_section'],
+      provenance: {
+        section,
+        requirementKeys: [],
+        contractFingerprint: input.generationContract.sourceFingerprint,
+        blueprintFingerprint: input.blueprint.blueprintFingerprint,
+        model: input.model,
+        promptVersion: input.promptVersion,
+        schemaVersion: 'diagnosis_education_draft.section.v1',
+        generatedAt: new Date().toISOString(),
+        durationMs: 0,
+        warnings: ['no_blueprint_requirements_for_section'],
+      },
+    };
+  }
+
+  private canonicalEmptySection(
+    wholeSchema: EducationSectionGenerationInput['wholeEducationSchema'],
+    section: EducationSectionId,
+  ): unknown {
+    const sectionSchema = wholeSchema.properties?.[section] as
+      | { type?: unknown }
+      | undefined;
+    if (!sectionSchema) {
+      throw new BadRequestException(
+        `No canonical Education schema is available for ${section}`,
+      );
+    }
+    return sectionSchema.type === 'object' ? {} : [];
+  }
   private sectionPlan(
     blueprint: EducationBlueprint,
     section: EducationSectionId,

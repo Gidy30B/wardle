@@ -270,7 +270,7 @@ describe('EducationSectionGenerationService', () => {
         references: [],
       }),
     );
-    expect(createCompletion).toHaveBeenCalledTimes(12);
+    expect(createCompletion).toHaveBeenCalledTimes(7);
     expect(result.sectionResults.map((item) => item.section)).toContain(
       'references',
     );
@@ -286,6 +286,42 @@ describe('EducationSectionGenerationService', () => {
     );
   });
 
+  it('emits canonical empty content and skips OpenAI for unallocated substantive sections', async () => {
+    const service = new EducationSectionGenerationService();
+    const generatedSections: EducationSectionId[] = [];
+    const createCompletion = jest.fn(async (_request, section) => {
+      generatedSections.push(section);
+      return {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ [section]: sectionPayloads[section] }),
+            },
+          },
+        ],
+      };
+    });
+
+    const result = await service.generate(input({ createCompletion }));
+
+    expect(result.draft.scoringSystems).toEqual([]);
+    expect(result.draft.keySymptoms).toEqual([]);
+    expect(result.draft.keySigns).toEqual([]);
+    expect(result.draft.examPearls).toEqual([]);
+    expect(generatedSections).not.toContain('scoringSystems');
+    expect(JSON.stringify(result.draft.scoringSystems)).not.toMatch(
+      /Alvarado|MANTRELS|appendicitis/i,
+    );
+    expect(
+      result.sectionResults.find((item) => item.section === 'scoringSystems'),
+    ).toEqual(
+      expect.objectContaining({
+        requirementKeys: [],
+        warnings: ['no_blueprint_requirements_for_section'],
+        content: [],
+      }),
+    );
+  });
   it('passes shared contract and blueprint fingerprints to every generated section', async () => {
     const service = new EducationSectionGenerationService();
     const createCompletion = jest.fn(async (request, section) => {
@@ -309,7 +345,7 @@ describe('EducationSectionGenerationService', () => {
 
     await service.generate(input({ createCompletion }));
 
-    expect(createCompletion).toHaveBeenCalledTimes(12);
+    expect(createCompletion).toHaveBeenCalledTimes(7);
   });
 
   it('sends only section-allocated requirements and marks primary versus secondary realization', async () => {

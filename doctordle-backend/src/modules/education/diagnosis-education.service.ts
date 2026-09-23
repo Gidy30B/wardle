@@ -1452,17 +1452,26 @@ export class DiagnosisEducationService {
     const repairStartedAt = Date.now();
     let repairedEducation: Record<string, unknown> = { ...input.education };
     for (const section of repairedSections) {
+      const sectionFindings = repairableBlockingFindings.filter(
+        (finding) =>
+          finding.section === section || finding.relatedSections.includes(section),
+      );
+      if (
+        this.sectionHasNoBlueprintRequirements(
+          input.generationContext.educationBlueprint,
+          section,
+        )
+      ) {
+        repairedEducation[section] = this.canonicalEmptyEducationSection(section);
+        continue;
+      }
       repairedEducation[section] = await this.repairEducationSection({
         diagnosisRegistryId: input.diagnosisRegistryId,
         section,
         generationContext: input.generationContext,
         coverageReport: input.coverageReport,
         education: repairedEducation,
-        findings: repairableBlockingFindings.filter(
-          (finding) =>
-            finding.section === section ||
-            finding.relatedSections.includes(section),
-        ),
+        findings: sectionFindings,
       });
     }
 
@@ -1651,6 +1660,24 @@ export class DiagnosisEducationService {
     );
   }
 
+  private sectionHasNoBlueprintRequirements(
+    blueprint: EducationBlueprint,
+    section: EducationSectionId,
+  ): boolean {
+    if (section === 'recallPrompts' || section === 'references') {
+      return false;
+    }
+    return !blueprint.requirements.some((requirement) =>
+      requirement.targetSections.includes(section),
+    );
+  }
+
+  private canonicalEmptyEducationSection(section: EducationSectionId): unknown {
+    const sectionSchema = DIAGNOSIS_EDUCATION_DRAFT_SCHEMA.properties[section] as
+      | { type?: unknown }
+      | undefined;
+    return sectionSchema?.type === 'object' ? {} : [];
+  }
   private async repairEducationSection(input: {
     diagnosisRegistryId: string;
     section: EducationSectionId;
