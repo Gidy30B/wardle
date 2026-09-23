@@ -512,11 +512,26 @@ function setMockOpenAiCreate(
   service: DiagnosisEducationService,
   create: jest.Mock,
 ) {
+  const wrappedCreate = jest.fn().mockImplementation((request, options) => {
+    const message = request.messages?.find(
+      (item: { role: string }) => item.role === 'user',
+    );
+    const body =
+      typeof message?.content === 'string'
+        ? (JSON.parse(message.content) as Record<string, unknown>)
+        : {};
+    if (body.task === 'Review assembled Education as one learner-facing artifact.') {
+      return Promise.resolve({
+        choices: [{ message: { content: JSON.stringify({ findings: [] }) } }],
+      });
+    }
+    return create(request, options);
+  });
   Object.defineProperty(service, 'openaiClient', {
     value: {
       chat: {
         completions: {
-          create,
+          create: wrappedCreate,
         },
       },
     },

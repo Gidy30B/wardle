@@ -34,7 +34,18 @@ import {
 import { ReasoningDraftValidationService } from '../admin/reasoning-draft-validation.service';
 import type { ReviewDiagnosisEducationDto } from './dto/review-diagnosis-education.dto';
 import type { UpsertDiagnosisEducationDto } from './dto/upsert-diagnosis-education.dto';
+import {
+  EducationArtifactValidationService,
+  type EducationArtifactFinding,
+  type EducationArtifactValidationReport,
+} from './education-artifact-validation.service';
+import type {
+  EducationBlueprint,
+  EducationSectionId,
+} from './education-blueprint.service';
 import { EducationCoverageValidationService } from './education-coverage-validation.service';
+import type { EducationCoverageReport } from './education-coverage-validation.service';
+import type { EducationGenerationContract } from './education-generation-contract.service';
 import { EducationDraftQualityValidator } from './education-draft-quality-validator.service';
 import { EducationEditorialPatternsService } from './education-editorial-patterns.service';
 import { EducationKnowledgeRulesService } from './education-knowledge-rules.service';
@@ -459,6 +470,7 @@ export class DiagnosisEducationService {
     ),
     private readonly educationSectionGenerationService: EducationSectionGenerationService = new EducationSectionGenerationService(),
     private readonly educationCoverageValidationService: EducationCoverageValidationService = new EducationCoverageValidationService(),
+    private readonly educationArtifactValidationService: EducationArtifactValidationService = new EducationArtifactValidationService(),
   ) {
     const env = getEnv();
     if (env.OPENAI_API_KEY) {
@@ -1137,12 +1149,12 @@ export class DiagnosisEducationService {
         normalized,
         diagnosisRegistryId,
       );
-      const validatedDraftWithMetadata = this.attachEducationGenerationMetadata(
+      let validatedDraftWithMetadata = this.attachEducationGenerationMetadata(
         validatedDraft,
         reasoningContext,
       );
       const coverageStartedAt = Date.now();
-      const coverageReport = this.educationCoverageValidationService.validate({
+      let coverageReport = this.educationCoverageValidationService.validate({
         generationContract: generationContext.educationGenerationContract,
         blueprint: generationContext.educationBlueprint,
         assembledEducation: validatedDraftWithMetadata,
@@ -1177,6 +1189,23 @@ export class DiagnosisEducationService {
           `Generated Education is missing governed curriculum requirements: ${coverageBlockingRequirementKeys.join(', ')}`,
         );
       }
+      const artifactValidationResult =
+        await this.validateEducationArtifactWithBoundedRepair({
+          diagnosisRegistryId,
+          generationContext: {
+            diagnosis: generationContext.diagnosis,
+            educationGenerationContract:
+              generationContext.educationGenerationContract,
+            educationBlueprint: generationContext.educationBlueprint,
+          },
+          education: validatedDraftWithMetadata,
+          coverageReport,
+          sectionGenerationTelemetry: sectionGeneration.telemetry,
+        });
+      validatedDraftWithMetadata = artifactValidationResult.education;
+      coverageReport = artifactValidationResult.coverageReport;
+      const artifactValidationReport =
+        artifactValidationResult.artifactValidationReport;
       this.logger.log(
         JSON.stringify({
           event: 'diagnosis_education.generate.validation_completed',
@@ -1196,6 +1225,7 @@ export class DiagnosisEducationService {
             assembled: sectionGeneration.telemetry.assembled,
             wholeSchemaValidationResult: 'passed',
           },
+          artifactValidation: artifactValidationReport.telemetry,
         }),
       );
 
@@ -1270,6 +1300,8 @@ export class DiagnosisEducationService {
             (result) => result.provenance,
           ),
           coverageReport,
+          artifactValidationReport,
+          artifactRepair: artifactValidationResult.repairTelemetry,
         },
         sourceArtifactIds: {
           reasoningPathId: reasoningContext?.reasoningPathId ?? null,
@@ -1287,6 +1319,8 @@ export class DiagnosisEducationService {
             reasoningPathId: reasoningContext?.reasoningPathId ?? null,
             sectionGeneration: sectionGeneration.telemetry,
             coverageReport,
+            artifactValidationReport,
+            artifactRepair: artifactValidationResult.repairTelemetry,
           },
         },
         generationProvider: 'openai',
@@ -1328,6 +1362,427 @@ export class DiagnosisEducationService {
       warnings: reasoningContext.warnings,
       promptConstraints: reasoningContext.promptConstraints,
     };
+  }
+
+  private async validateEducationArtifactWithBoundedRepair(input: {
+    diagnosisRegistryId: string;
+    generationContext: {
+      diagnosis: unknown;
+      educationGenerationContract: EducationGenerationContract;
+      educationBlueprint: EducationBlueprint;
+    };
+    education: ValidatedEducationDraft;
+    coverageReport: EducationCoverageReport;
+    sectionGenerationTelemetry: {
+      contractFingerprint: string;
+      blueprintFingerprint: string;
+    };
+  }): Promise<{
+    education: ValidatedEducationDraft;
+    coverageReport: EducationCoverageReport;
+    artifactValidationReport: EducationArtifactValidationReport;
+    repairTelemetry: {
+      repairAttempted: boolean;
+      repairedSections: EducationSectionId[];
+      repairCycleCount: number;
+      unresolvedBlockingFindings: string[];
+      coverageBeforeRepair: EducationCoverageReport['summary'];
+      coverageAfterRepair: EducationCoverageReport['summary'];
+      artifactValidationDurationMs: number;
+      repairDurationMs: number;
+      contractFingerprint: string;
+      blueprintFingerprint: string;
+    };
+  }> {
+    const validationStartedAt = Date.now();
+    const clinicalReviewFindings = await this.reviewEducationArtifact(input);
+    let artifactValidationReport =
+      this.educationArtifactValidationService.validate({
+        generationContract: input.generationContext.educationGenerationContract,
+        blueprint: input.generationContext.educationBlueprint,
+        coverageReport: input.coverageReport,
+        education: input.education,
+        clinicalReviewFindings,
+      });
+    let blockingFindings =
+      this.educationArtifactValidationService.blockingFindings(
+        artifactValidationReport,
+      );
+    const baseTelemetry = {
+      repairAttempted: false,
+      repairedSections: [] as EducationSectionId[],
+      repairCycleCount: 0,
+      unresolvedBlockingFindings: blockingFindings.map(
+        (finding) => finding.findingId,
+      ),
+      coverageBeforeRepair: input.coverageReport.summary,
+      coverageAfterRepair: input.coverageReport.summary,
+      artifactValidationDurationMs: Date.now() - validationStartedAt,
+      repairDurationMs: 0,
+      contractFingerprint:
+        input.generationContext.educationGenerationContract.sourceFingerprint,
+      blueprintFingerprint:
+        input.generationContext.educationBlueprint.blueprintFingerprint,
+    };
+
+    if (!blockingFindings.length) {
+      return {
+        education: input.education,
+        coverageReport: input.coverageReport,
+        artifactValidationReport,
+        repairTelemetry: baseTelemetry,
+      };
+    }
+
+    const repairableBlockingFindings =
+      this.educationArtifactValidationService.repairableBlockingFindings(
+        artifactValidationReport,
+      );
+    if (repairableBlockingFindings.length !== blockingFindings.length) {
+      throw new ConflictException(
+        `Generated Education failed whole-artifact validation: ${blockingFindings
+          .map((finding) => finding.findingId)
+          .join(', ')}`,
+      );
+    }
+
+    const repairedSections = this.repairSectionsForFindings(
+      repairableBlockingFindings,
+    );
+    const repairStartedAt = Date.now();
+    let repairedEducation: Record<string, unknown> = { ...input.education };
+    for (const section of repairedSections) {
+      repairedEducation[section] = await this.repairEducationSection({
+        diagnosisRegistryId: input.diagnosisRegistryId,
+        section,
+        generationContext: input.generationContext,
+        coverageReport: input.coverageReport,
+        education: repairedEducation,
+        findings: repairableBlockingFindings.filter(
+          (finding) =>
+            finding.section === section ||
+            finding.relatedSections.includes(section),
+        ),
+      });
+    }
+
+    const validatedRepair = this.validateGeneratedDraft(
+      this.normalizeGeneratedDraft({
+        ...repairedEducation,
+        references: this.referenceStringsForValidation(repairedEducation.references),
+      }),
+      input.diagnosisRegistryId,
+    );
+    const repairedDraftWithMetadata =
+      this.attachEducationGenerationMetadata(validatedRepair);
+    const coverageAfterRepair =
+      this.educationCoverageValidationService.validate({
+        generationContract: input.generationContext.educationGenerationContract,
+        blueprint: input.generationContext.educationBlueprint,
+        assembledEducation: repairedDraftWithMetadata,
+        expectedContractFingerprint:
+          input.sectionGenerationTelemetry.contractFingerprint,
+        expectedBlueprintFingerprint:
+          input.sectionGenerationTelemetry.blueprintFingerprint,
+      });
+    const coverageBlockingRequirementKeys =
+      this.educationCoverageValidationService.blockingRequirementKeys(
+        coverageAfterRepair,
+      );
+    if (coverageBlockingRequirementKeys.length) {
+      throw new ConflictException(
+        `Education artifact repair removed governed curriculum requirements: ${coverageBlockingRequirementKeys.join(', ')}`,
+      );
+    }
+
+    const postRepairFindings = await this.reviewEducationArtifact({
+      ...input,
+      education: repairedDraftWithMetadata,
+      coverageReport: coverageAfterRepair,
+    });
+    artifactValidationReport = this.educationArtifactValidationService.validate({
+      generationContract: input.generationContext.educationGenerationContract,
+      blueprint: input.generationContext.educationBlueprint,
+      coverageReport: coverageAfterRepair,
+      education: repairedDraftWithMetadata,
+      clinicalReviewFindings: postRepairFindings,
+    });
+    blockingFindings =
+      this.educationArtifactValidationService.blockingFindings(
+        artifactValidationReport,
+      );
+    if (blockingFindings.length) {
+      throw new ConflictException(
+        `Generated Education retained whole-artifact validation blockers after bounded repair: ${blockingFindings
+          .map((finding) => finding.findingId)
+          .join(', ')}`,
+      );
+    }
+
+    return {
+      education: repairedDraftWithMetadata,
+      coverageReport: coverageAfterRepair,
+      artifactValidationReport,
+      repairTelemetry: {
+        repairAttempted: true,
+        repairedSections,
+        repairCycleCount: 1,
+        unresolvedBlockingFindings: [],
+        coverageBeforeRepair: input.coverageReport.summary,
+        coverageAfterRepair: coverageAfterRepair.summary,
+        artifactValidationDurationMs: Date.now() - validationStartedAt,
+        repairDurationMs: Date.now() - repairStartedAt,
+        contractFingerprint:
+          input.generationContext.educationGenerationContract.sourceFingerprint,
+        blueprintFingerprint:
+          input.generationContext.educationBlueprint.blueprintFingerprint,
+      },
+    };
+  }
+
+  private async reviewEducationArtifact(input: {
+    diagnosisRegistryId: string;
+    generationContext: {
+      diagnosis: unknown;
+      educationGenerationContract: EducationGenerationContract;
+      educationBlueprint: EducationBlueprint;
+    };
+    coverageReport: EducationCoverageReport;
+    education: Record<string, unknown>;
+  }): Promise<EducationArtifactFinding[]> {
+    const completion = await this.createEducationDraftCompletion({
+      diagnosisRegistryId: input.diagnosisRegistryId,
+      request: this.buildArtifactReviewRequest(input),
+      section: 'artifact-review',
+    });
+    return this.educationArtifactValidationService.parseClinicalReviewResponse(
+      completion.choices[0]?.message?.content,
+    ).findings;
+  }
+
+  private buildArtifactReviewRequest(input: {
+    diagnosisRegistryId: string;
+    generationContext: {
+      diagnosis: unknown;
+      educationGenerationContract: EducationGenerationContract;
+      educationBlueprint: EducationBlueprint;
+    };
+    coverageReport: EducationCoverageReport;
+    education: Record<string, unknown>;
+  }): ChatCompletionCreateParamsNonStreaming {
+    return {
+      model: OPENAI_EDUCATION_MODEL,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'diagnosis_education_artifact_review',
+          strict: true,
+          schema: this.educationArtifactValidationService.reviewResponseSchema(),
+        },
+      },
+      messages: [
+        {
+          role: 'system',
+          content: [
+            'Review one assembled diagnosis Education artifact for clinical coherence, internal consistency, qualification, and safety.',
+            'Return structured findings only; do not rewrite Education.',
+            'Teaching Plan and Blueprint define curriculum obligations; do not redesign curriculum.',
+            'Model findings are review signals only and do not approve, publish, create Teaching Rules, create GraphFacts, or alter diagnosis identity.',
+          ].join(' '),
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            task: 'Review assembled Education as one learner-facing artifact.',
+            diagnosis: input.generationContext.diagnosis,
+            authoritativeTeachingPlan: {
+              sourceFingerprint:
+                input.generationContext.educationGenerationContract
+                  .sourceFingerprint,
+              teachingPoints:
+                input.generationContext.educationGenerationContract
+                  .teachingPoints,
+              requiredDistinctions:
+                input.generationContext.educationGenerationContract
+                  .requiredDistinctions,
+              constraints:
+                input.generationContext.educationGenerationContract.constraints,
+            },
+            blueprint: input.generationContext.educationBlueprint,
+            coverageReport: input.coverageReport,
+            education: input.education,
+            reviewDimensions: [
+              'clinical correctness',
+              'internal contradictions',
+              'diagnostic overstatement',
+              'investigation interpretation',
+              'treatment or management safety',
+              'inappropriate certainty',
+              'missing clinically necessary qualification',
+              'contradiction between sections',
+              'required differential consistency',
+              'duplication that impairs learning',
+              'structured-object vs prose inconsistency',
+              'recall or mnemonic unsupported claims',
+              'unsupported conclusions',
+            ],
+            constraints: [
+              'Return findings only.',
+              'Do not approve or publish content.',
+              'Do not create or alter governed authority.',
+              'Do not substitute a required distinction diagnosis identity.',
+              'Do not ask for external guideline or web validation.',
+            ],
+          }),
+        },
+      ],
+    };
+  }
+
+  private repairSectionsForFindings(
+    findings: EducationArtifactFinding[],
+  ): EducationSectionId[] {
+    const sections = findings.flatMap((finding) => [
+      ...(finding.section ? [finding.section] : []),
+      ...finding.relatedSections,
+    ]);
+    return [...new Set(sections)].filter(
+      (section) => section !== 'references',
+    );
+  }
+
+  private async repairEducationSection(input: {
+    diagnosisRegistryId: string;
+    section: EducationSectionId;
+    generationContext: {
+      diagnosis: unknown;
+      educationGenerationContract: EducationGenerationContract;
+      educationBlueprint: EducationBlueprint;
+    };
+    coverageReport: EducationCoverageReport;
+    education: Record<string, unknown>;
+    findings: EducationArtifactFinding[];
+  }): Promise<unknown> {
+    const completion = await this.createEducationDraftCompletion({
+      diagnosisRegistryId: input.diagnosisRegistryId,
+      request: this.buildArtifactRepairRequest(input),
+      section: `artifact-repair:${input.section}`,
+    });
+    return this.parseArtifactRepairResponse(
+      completion.choices[0]?.message?.content,
+      input.section,
+    );
+  }
+
+  private buildArtifactRepairRequest(input: {
+    section: EducationSectionId;
+    generationContext: {
+      diagnosis: unknown;
+      educationGenerationContract: EducationGenerationContract;
+      educationBlueprint: EducationBlueprint;
+    };
+    coverageReport: EducationCoverageReport;
+    education: Record<string, unknown>;
+    findings: EducationArtifactFinding[];
+  }): ChatCompletionCreateParamsNonStreaming {
+    const sectionSchema =
+      DIAGNOSIS_EDUCATION_DRAFT_SCHEMA.properties[input.section];
+    return {
+      model: OPENAI_EDUCATION_MODEL,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: `diagnosis_education_artifact_repair_${input.section}`,
+          strict: true,
+          schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: [input.section],
+            properties: { [input.section]: sectionSchema },
+          },
+        },
+      },
+      messages: [
+        {
+          role: 'system',
+          content: [
+            'Repair exactly one Education section for editorial draft review.',
+            'Return JSON only with the requested section key.',
+            'Correct only the identified whole-artifact validation defect.',
+            'Do not introduce new teaching objectives, fabricate references, change diagnosis identity, or alter governed authority.',
+          ].join(' '),
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            task: `Repair only ${input.section}.`,
+            outputOnly: input.section,
+            diagnosis: input.generationContext.diagnosis,
+            generationContract:
+              input.generationContext.educationGenerationContract,
+            blueprint: input.generationContext.educationBlueprint,
+            sectionRequirementKeys:
+              input.generationContext.educationBlueprint.requirements
+                .filter((requirement) =>
+                  requirement.targetSections.includes(input.section),
+                )
+                .map((requirement) => requirement.requirementKey),
+            coverageReport: input.coverageReport,
+            findings: input.findings,
+            currentEducation: input.education,
+            currentSection: input.education[input.section],
+            constraints: [
+              'Preserve governed requirements.',
+              'Correct only the identified defect.',
+              'Do not remove unrelated valid content.',
+              'Remain within the canonical section schema.',
+              'Preserve required distinction Registry identities.',
+              'Do not fabricate references.',
+              'Do not introduce claims unsupported by supplied context.',
+              'Return only repaired section content.',
+            ],
+          }),
+        },
+      ],
+    };
+  }
+
+  private parseArtifactRepairResponse(
+    content: string | null | undefined,
+    section: EducationSectionId,
+  ): unknown {
+    if (!content) {
+      throw new BadRequestException('AI returned an empty repair section');
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      throw new BadRequestException('AI returned invalid repair JSON');
+    }
+    if (
+      !this.isPlainObject(parsed) ||
+      !(section in parsed) ||
+      Object.keys(parsed).length !== 1
+    ) {
+      throw new BadRequestException(`AI returned invalid ${section} repair`);
+    }
+    return parsed[section];
+  }
+
+  private referenceStringsForValidation(value: unknown): string[] {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    return value
+      .map((item) =>
+        typeof item === 'string'
+          ? item
+          : this.isPlainObject(item)
+            ? JSON.stringify(item)
+            : '',
+      )
+      .filter((item) => item.trim().length > 0);
   }
 
   private attachEducationGenerationMetadata(
