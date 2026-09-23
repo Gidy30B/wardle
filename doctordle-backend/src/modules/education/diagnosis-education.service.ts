@@ -38,6 +38,7 @@ import { EducationDraftQualityValidator } from './education-draft-quality-valida
 import { EducationEditorialPatternsService } from './education-editorial-patterns.service';
 import { EducationKnowledgeRulesService } from './education-knowledge-rules.service';
 import { EducationSchemaContractService } from './education-schema-contract.service';
+import { EducationSectionGenerationService } from './education-section-generation.service';
 import { DiagnosisCurriculumProviderService } from './diagnosis-curriculum-provider.service';
 import {
   assertExpectedEducationVersion,
@@ -455,6 +456,7 @@ export class DiagnosisEducationService {
     private readonly lifecyclePolicy: DiagnosisRegistryLifecyclePolicyService = new DiagnosisRegistryLifecyclePolicyService(
       prisma,
     ),
+    private readonly educationSectionGenerationService: EducationSectionGenerationService = new EducationSectionGenerationService(),
   ) {
     const env = getEnv();
     if (env.OPENAI_API_KEY) {
@@ -1092,141 +1094,42 @@ export class DiagnosisEducationService {
           ],
         }),
       );
-      const request: ChatCompletionCreateParamsNonStreaming = {
-        model: OPENAI_EDUCATION_MODEL,
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: 'diagnosis_education_draft',
-            strict: true,
-            schema: DIAGNOSIS_EDUCATION_DRAFT_SCHEMA,
-          },
-        },
-        messages: [
-          {
-            role: 'system',
-            content: [
-              'You draft reviewed medical education JSON for a medical learning game.',
-              'Generate diagnosis education like a senior clinician teaching diagnostic reasoning.',
-              'Every major point must explain why it matters diagnostically, what it distinguishes, what probability it shifts, or what clinical trap it avoids.',
-              'Return a JSON object only. Do not wrap it in markdown. Do not include prose outside JSON.',
-              'Use the exact keys from the schema. Do not use alternative keys.',
-              'Use clinicalPattern, not recognitionPattern.',
-              'Use differentials, not differentialDistinguishers.',
-              'summary must be an object, not a string.',
-              'All ids must be stable kebab-case strings.',
-              'Use typed clinical cognition pearls for clinicalPattern, examPearls, investigations, differentials, management, and pitfalls.',
-              'Each typed pearl must include id, type, title, content, and whyItMatters.',
-              'Typed pearl content must be 18-45 words and no more than 2 sentences.',
-              'Every whyItMatters line must name the probability shift, discriminator, management change, risk, or trap avoided.',
-              'Follow schemaContract/editorialPatterns exactly: they use only schema-allowed fields.',
-              'Before returning JSON, mentally assign each teaching concept to exactly one primary section; write a compact clinical handbook page, not a repeated essay.',
-              'Do not repeat concepts; if repeated, add label, mechanism, action, trap, or separator. Avoid synonym duplicates such as RLQ tenderness/right lower quadrant tenderness.',
-              'Use compactGenerationContext for expected signs, scores, investigations, mimics, pitfalls, management anchors, and critical teaching units unless clinically irrelevant.',
-              'Treat compactGenerationContext.authoritativeTeachingPlan as the governed Teaching Plan; optional cases, graph facts, legacy rules, and reasoning paths may enrich but must not replace it.',
-              'Use compactGenerationContext.educationBlueprint as deterministic section allocation guidance derived from the Teaching Plan; it is not separate authority.',
-              'Cover every critical requiredTeachingUnit for education. Explain its rationale, discriminator, and operational implication; do not merely mention the term.',
-              'When authoritativeTeachingPlan.requiredDistinctions is present, include those diagnosis distinctions structurally in differentials without inventing unsupported detail.',
-              'Differentials must compare explicitly using language such as unlike, rather than, favors, argues against, or distinguishes, with title as diagnosis, content as whyConfused, discriminator as keySeparator, and trapAvoided as classicTrap.',
-              'Recall prompts must test reasoning or discrimination, not trivia.',
-              'Do not include drug doses, patient-specific advice, or unsupported guideline claims.',
-            ].join(' '),
-          },
-          {
-            role: 'user',
-            content: JSON.stringify({
-              task: 'Draft diagnosis-level high-yield education for editorial review.',
-              typedPearlContract: {
-                requiredFields: [
-                  'id',
-                  'type',
-                  'title',
-                  'content',
-                  'whyItMatters',
-                ],
-                optionalFields: [
-                  'discriminator',
-                  'managementImplication',
-                  'escalationImplication',
-                  'trapAvoided',
-                ],
-                allowedTypes: PEARL_TYPE_VALUES,
-                constraints: [
-                  '18-45 words, max 2 sentences.',
-                  'Must prevent a mistake, change management, distinguish mimics, or explain diagnostic significance.',
-                  'Avoid textbook introductions and generic urgency statements.',
-                ],
-              },
-              sectionOwnership:
-                'summary=definition/takeaway only; clinicalPattern=flow; keySigns=named signs; examPearls=mechanism; investigations=interpretation/trap; scoringSystems=scores; management=actions; pitfalls=traps; differentials title=diagnosis content=whyConfused discriminator=keySeparator trapAvoided=classicTrap.',
-              appendicitisAllocationExample:
-                'summary=appendix inflammation/takeaway; clinicalPattern=Periumbilical pain -> RLQ pain -> movement sensitivity -> focal peritonism; keySigns=McBurney/Rovsing/psoas/obturator; examPearls=mechanisms; investigations=WBC/CRP/USS/CT interpretation traps; scoringSystems=Alvarado/MANTRELS; management=action principles; pitfalls=normal early WBC/retrocecal anatomy/perforation reassurance.',
-              compactGenerationContext,
-              constrainedReasoningContext:
-                this.promptReasoningContext(reasoningContext),
-              exampleCases: this.toEducationExampleCaseSummaries(
-                this.asArray((registry as Record<string, unknown>).cases),
-                registry.displayLabel,
-              ),
-              schemaContract:
-                this.educationSchemaContractService.getPromptContract(),
-              editorialPatterns:
-                this.educationEditorialPatternsService.getPromptGuidance(),
-              diagnosis: generationContext.diagnosis,
-              diagnosisSpecificGuidance: {
-                forbiddenGenericPatterns:
-                  knowledgeGuidance?.forbiddenGenericPatterns.slice(0, 5) ?? [],
-                atomicityGuidance:
-                  knowledgeGuidance?.atomicityGuidance.slice(0, 3) ?? [],
-                discriminatorStyle:
-                  'Use unlike/rather than/favors/argues against/distinguishes.',
-              },
-              constraints: [
-                'Return JSON object only.',
-                'Do not use markdown.',
-                'Do not use recognitionPattern; use clinicalPattern.',
-                'Do not use differentialDistinguishers; use differentials.',
-                'summary must be an object with definition and highYieldTakeaway.',
-                'clinicalPattern, examPearls, investigations, differentials, management, and pitfalls must use typed pearl objects with id, type, title, content, whyItMatters.',
-                'Length limits: clinicalPattern max 3, keySigns max 4, examPearls max 4, investigations max 4, management max 4, pitfalls max 3, differentials max 5, scoringSystems max 2.',
-                'Do not repeat the same clinical concept across sections; each major concept has one primary section, and any repeat must add label, mechanism, action, trap, or separator.',
-                'Prefer named concepts such as McBurney, Rovsing, and Alvarado/MANTRELS over repeated generic synonyms.',
-                'summary is definition plus one high-yield takeaway only; no exam signs, investigations, management, or full clinical pattern.',
-                'scoringSystems must be objects with id, name, use, components, and caution.',
-                'Keep scoring systems and mnemonics in scoringSystems, not examPearls.',
-                'recallPrompts must be objects with id, type, prompt, answer, sourceSection, and difficulty.',
-                'Recall prompts must include at least one WHY_IT_MATTERS prompt.',
-                'Recall prompts should include at least one DISTINGUISH prompt when meaningful differentials exist.',
-                'Use constrainedReasoningContext to teach discriminators, escalation signals, reasoning pivots, and evidence contrasts. If constrainedReasoningContext is unconstrained, avoid adding unsupported discriminator claims.',
-                'Clinical pattern must include illness script, context, tempo, and relevant atypical presentations without detailed signs, labs, or management.',
-                'Key signs must be named/high-value bedside signs only.',
-                'Exam pearls must prioritize why exam findings matter, not validated scores or repeated signs.',
-                'Exam pearls should be 1-2 dense reasoning sentences, not paragraph prose.',
-                'Differentials must include diagnosis, whyConfused, keySeparator, and classicTrap via typed fields.',
-                'Investigations must include interpretation or trap, not generic test usefulness prose.',
-                'Management must state action principles and must not repeat the diagnostic pattern.',
-                'References must include at least two source labels when scoring systems, investigations, or management are populated.',
-                'No drug doses.',
-                'No patient-specific advice.',
-                'Management must be broad and educational.',
-                'Scoring systems and management require references before publication.',
-                'Use concise bullets suitable for mobile.',
-              ],
-            }),
-          },
-        ],
-      };
-      const completion = await this.createEducationDraftCompletion({
-        diagnosisRegistryId,
-        request,
-      });
-      const content = completion.choices[0]?.message?.content;
-      if (!content) {
-        throw new BadRequestException('AI returned an empty education draft');
-      }
-
       const validationStartedAt = Date.now();
-      const parsed = this.parseGeneratedDraft(content, diagnosisRegistryId);
+      if (
+        !generationContext.educationGenerationContract ||
+        !generationContext.educationBlueprint
+      ) {
+        throw new ConflictException(
+          'Education generation requires an authoritative Teaching Plan blueprint',
+        );
+      }
+      const sectionGeneration =
+        await this.educationSectionGenerationService.generate({
+          diagnosisRegistryId,
+          generationContract: generationContext.educationGenerationContract,
+          blueprint: generationContext.educationBlueprint,
+          compactGenerationContext,
+          constrainedReasoningContext:
+            this.promptReasoningContext(reasoningContext),
+          exampleCases: this.toEducationExampleCaseSummaries(
+            this.asArray((registry as Record<string, unknown>).cases),
+            registry.displayLabel,
+          ),
+          schemaContract: this.educationSchemaContractService.getPromptContract(),
+          editorialPatterns:
+            this.educationEditorialPatternsService.getPromptGuidance(),
+          diagnosis: generationContext.diagnosis,
+          wholeEducationSchema: DIAGNOSIS_EDUCATION_DRAFT_SCHEMA,
+          model: OPENAI_EDUCATION_MODEL,
+          promptVersion: 'diagnosis_education_section_generation.v1',
+          createCompletion: async (request, section) =>
+            this.createEducationDraftCompletion({
+              diagnosisRegistryId,
+              request,
+              section,
+            }),
+        });
+      const parsed = sectionGeneration.draft;
       const normalized = this.normalizeGeneratedDraft(parsed);
       const validatedDraft = this.validateGeneratedDraft(
         normalized,
@@ -1241,6 +1144,20 @@ export class DiagnosisEducationService {
           event: 'diagnosis_education.generate.validation_completed',
           diagnosisRegistryId,
           elapsedMs: Date.now() - validationStartedAt,
+          sectionGeneration: {
+            sectionsPlanned:
+              sectionGeneration.telemetry.totalPlannedSectionCount,
+            sectionsGenerated: sectionGeneration.telemetry.generatedSectionCount,
+            failedSection: sectionGeneration.telemetry.failedSection,
+            sectionRequirementCounts:
+              sectionGeneration.telemetry.sectionRequirementCounts,
+            contractFingerprint:
+              sectionGeneration.telemetry.contractFingerprint,
+            blueprintFingerprint:
+              sectionGeneration.telemetry.blueprintFingerprint,
+            assembled: sectionGeneration.telemetry.assembled,
+            wholeSchemaValidationResult: 'passed',
+          },
         }),
       );
 
@@ -1309,7 +1226,11 @@ export class DiagnosisEducationService {
           compactGenerationContext,
           reasoningContext: this.promptReasoningContext(reasoningContext),
           promptModel: OPENAI_EDUCATION_MODEL,
-          promptVersion: 'diagnosis_education_draft.v2',
+          promptVersion: 'diagnosis_education_section_generation.v1',
+          sectionGenerationTelemetry: sectionGeneration.telemetry,
+          sectionGenerationProvenance: sectionGeneration.sectionResults.map(
+            (result) => result.provenance,
+          ),
         },
         sourceArtifactIds: {
           reasoningPathId: reasoningContext?.reasoningPathId ?? null,
@@ -1325,12 +1246,13 @@ export class DiagnosisEducationService {
           metadata: {
             constrained: reasoningContext?.constrained ?? false,
             reasoningPathId: reasoningContext?.reasoningPathId ?? null,
+            sectionGeneration: sectionGeneration.telemetry,
           },
         },
         generationProvider: 'openai',
         generationModel: OPENAI_EDUCATION_MODEL,
         generatorVersion: 'DiagnosisEducationService.generateDraft',
-        promptVersion: 'diagnosis_education_draft.v2',
+        promptVersion: 'diagnosis_education_section_generation.v1',
         createdByUserId: userId,
       });
     } finally {
@@ -2525,6 +2447,7 @@ export class DiagnosisEducationService {
   private async createEducationDraftCompletion(input: {
     diagnosisRegistryId: string;
     request: ChatCompletionCreateParamsNonStreaming;
+    section?: string;
   }): Promise<ChatCompletion> {
     const promptMetrics = this.getEducationPromptMetrics(input.request);
     for (
@@ -2538,6 +2461,7 @@ export class DiagnosisEducationService {
         JSON.stringify({
           event: 'diagnosis_education.generate.prompt_metrics',
           diagnosisRegistryId: input.diagnosisRegistryId,
+          section: input.section ?? null,
           model: OPENAI_EDUCATION_MODEL,
           timeoutMs: OPENAI_EDUCATION_SYNC_ATTEMPT_TIMEOUT_MS,
           attempt,
@@ -2556,6 +2480,7 @@ export class DiagnosisEducationService {
           JSON.stringify({
             event: 'diagnosis_education.generate.openai_success',
             diagnosisRegistryId: input.diagnosisRegistryId,
+            section: input.section ?? null,
             model: OPENAI_EDUCATION_MODEL,
             attempt,
             elapsedMs: Date.now() - startedAt,
@@ -2567,6 +2492,7 @@ export class DiagnosisEducationService {
         const shouldRetry = this.isRetryableOpenAiConnectionError(error);
         this.logOpenAiGenerationFailure({
           diagnosisRegistryId: input.diagnosisRegistryId,
+          section: input.section,
           attempt,
           error,
           elapsedMs: Date.now() - startedAt,
@@ -2636,6 +2562,7 @@ export class DiagnosisEducationService {
 
   private logOpenAiGenerationFailure(input: {
     diagnosisRegistryId: string;
+    section?: string;
     attempt: number;
     error: unknown;
     elapsedMs: number;
@@ -2647,6 +2574,7 @@ export class DiagnosisEducationService {
       JSON.stringify({
         event: 'diagnosis_education.generate.openai_failure',
         diagnosisRegistryId: input.diagnosisRegistryId,
+        section: input.section ?? null,
         model: OPENAI_EDUCATION_MODEL,
         attempt: input.attempt,
         elapsedMs: input.elapsedMs,

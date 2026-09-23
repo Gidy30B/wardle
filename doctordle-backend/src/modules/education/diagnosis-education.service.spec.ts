@@ -523,9 +523,52 @@ function setMockOpenAiCreate(
   });
 }
 
+function buildSectionOpenAiResponse(
+  request: { messages?: Array<{ role: string; content: string }> },
+  payload: Record<string, unknown>,
+) {
+  const message = request.messages?.find((item) => item.role === 'user');
+  const body =
+    typeof message?.content === 'string'
+      ? (JSON.parse(message.content) as Record<string, unknown>)
+      : {};
+  const section = body.outputOnly;
+
+  if (typeof section === 'string' && section in payload) {
+    return {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ [section]: payload[section] }),
+          },
+        },
+      ],
+    };
+  }
+
+  return {
+    choices: [{ message: { content: JSON.stringify(payload) } }],
+  };
+}
+
 function mockOpenAiDraft(service: DiagnosisEducationService, payload: string) {
-  const create = jest.fn().mockResolvedValue({
-    choices: [{ message: { content: payload } }],
+  const parsedPayload = (() => {
+    try {
+      const parsed = JSON.parse(payload);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  })();
+  const create = jest.fn().mockImplementation((request) => {
+    if (!parsedPayload) {
+      return Promise.resolve({
+        choices: [{ message: { content: payload } }],
+      });
+    }
+    return Promise.resolve(buildSectionOpenAiResponse(request, parsedPayload));
   });
 
   setMockOpenAiCreate(service, create);
@@ -564,6 +607,112 @@ function deferred<T>() {
   });
 
   return { promise, resolve, reject };
+}
+
+function buildGenerationContextForEducation() {
+  const educationGenerationContract = {
+    diagnosis: {
+      diagnosisRegistryId: 'registry-1',
+      name: 'Appendicitis',
+      canonicalName: 'appendicitis',
+    },
+    authority: {
+      editorialBrief: null,
+      teachingRules: [],
+    },
+    learningGoals: [],
+    teachingPoints: [],
+    requiredDistinctions: [],
+    constraints: {
+      cautions: [],
+      requiredMimics: [],
+    },
+    telemetry: {
+      authoritativeTeachingRuleCount: 0,
+      requiredDistinctionCount: 0,
+      governedTeachingRulesPresent: false,
+      exactCurrentBriefPresent: false,
+    },
+    sourceFingerprint: 'test-contract-fingerprint',
+  };
+  const educationBlueprint = {
+    diagnosis: educationGenerationContract.diagnosis,
+    sourceFingerprint: 'test-contract-fingerprint',
+    allocationVersion: 'education-blueprint-allocation.v1',
+    blueprintFingerprint: 'test-blueprint-fingerprint',
+    requirements: [],
+    sections: [],
+    unresolvedRequirements: [],
+    telemetry: {
+      totalRequirementCount: 0,
+      allocatedRequirementCount: 0,
+      unresolvedRequirementCount: 0,
+      requiredDistinctionCount: 0,
+      multiSectionRequirementCount: 0,
+      sectionRequirementCounts: {},
+    },
+  };
+
+  return {
+    diagnosis: {
+      id: 'registry-1',
+      displayLabel: 'Appendicitis',
+      canonicalName: 'appendicitis',
+      specialty: 'General Surgery',
+      category: 'Inflammatory',
+      bodySystem: 'Gastrointestinal',
+      clinicalSetting: 'EMERGENCY',
+      difficultyBand: 'BASIC',
+      aliases: ['Acute appendicitis'],
+    },
+    conciseClinicalContext: 'Appendicitis | General Surgery',
+    learningGoals: [],
+    mustInclude: ['McBurney point tenderness', 'Rovsing sign'],
+    avoid: [],
+    mimics: [{ diagnosis: 'gastroenteritis' }],
+    discriminators: [
+      {
+        finding: 'Localized peritoneal signs argue against gastroenteritis.',
+        discriminatesFrom: 'gastroenteritis',
+        rationale:
+          'Unlike gastroenteritis, appendicitis causes focal peritonism.',
+      },
+    ],
+    pitfalls: ['Normal early WBC'],
+    investigations: ['CT abdomen'],
+    scoringSystems: ['Alvarado score'],
+    managementAnchors: ['surgical consultation'],
+    requiredTeachingUnits: [],
+    educationGenerationContract,
+    educationBlueprint,
+    suggestedManifestations: [],
+    editorialBrief: null,
+    difficultyStrategy: {
+      targetDifficulty: 'medium',
+      avoidTooEarly: [],
+      allowAlternativeManifestations: true,
+    },
+    difficultyGuidance: {
+      baselineDifficulty: 'BASIC',
+      targetDifficulty: null,
+      targetSolveClue: null,
+      forbiddenEarlyClues: [],
+      keepAliveDifferentials: ['gastroenteritis'],
+    },
+    sourceSummary: {
+      hasEducation: false,
+      hasCases: true,
+      hasRules: true,
+      governedTeachingRulesPresent: false,
+      legacyKnowledgeGuidancePresent: true,
+      hasGraphFacts: false,
+      hasEditorialBrief: false,
+      authoritativeTeachingRuleCount: 0,
+      requiredDistinctionCount: 0,
+      educationBlueprintRequirementCount: 0,
+      educationBlueprintUnresolvedRequirementCount: 0,
+    },
+  };
 }
 
 function buildService(overrides: { generationContextBuilder?: unknown } = {}) {
@@ -620,6 +769,10 @@ function buildService(overrides: { generationContextBuilder?: unknown } = {}) {
         handler(tx),
     ),
   };
+  const generationContextBuilder =
+    overrides.generationContextBuilder ?? {
+      build: jest.fn().mockResolvedValue(buildGenerationContextForEducation()),
+    };
 
   return {
     prisma,
@@ -630,7 +783,7 @@ function buildService(overrides: { generationContextBuilder?: unknown } = {}) {
       undefined,
       undefined,
       undefined,
-      overrides.generationContextBuilder as never,
+      generationContextBuilder as never,
       undefined,
       undefined,
       undefined,
@@ -643,6 +796,7 @@ function buildService(overrides: { generationContextBuilder?: unknown } = {}) {
     candidateService,
     candidate,
     lifecyclePolicy,
+    generationContextBuilder,
   };
 }
 
@@ -1158,7 +1312,7 @@ describe('DiagnosisEducationService', () => {
 
     await expect(
       service.generateDraft('registry-1', 'admin-1'),
-    ).rejects.toThrow('AI returned invalid education JSON');
+    ).rejects.toThrow('AI returned invalid summary JSON');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -1223,7 +1377,7 @@ describe('DiagnosisEducationService', () => {
     await service.generateDraft('registry-1', 'admin-1');
     await service.generateDraft('registry-1', 'admin-1');
 
-    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(24);
   });
 
   it('releases the same-diagnosis generation lock after failure', async () => {
@@ -1235,24 +1389,23 @@ describe('DiagnosisEducationService', () => {
       buildRegistryForGeneration(),
     );
     prisma.diagnosisEducation.findUnique.mockResolvedValue(null);
+    const validDraft = buildValidGeneratedDraft();
     const create = jest
       .fn()
       .mockResolvedValueOnce({
         choices: [{ message: { content: '{"summary":' } }],
       })
-      .mockResolvedValueOnce({
-        choices: [
-          { message: { content: JSON.stringify(buildValidGeneratedDraft()) } },
-        ],
-      });
+      .mockImplementation((request) =>
+        Promise.resolve(buildSectionOpenAiResponse(request, validDraft)),
+      );
     setMockOpenAiCreate(service, create);
 
     await expect(
       service.generateDraft('registry-1', 'admin-1'),
-    ).rejects.toThrow('AI returned invalid education JSON');
+    ).rejects.toThrow('AI returned invalid summary JSON');
     await service.generateDraft('registry-1', 'admin-1');
 
-    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(13);
   });
 
   it('retries connection-level AI generation failure then succeeds', async () => {
@@ -1264,21 +1417,20 @@ describe('DiagnosisEducationService', () => {
       buildRegistryForGeneration(),
     );
     prisma.diagnosisEducation.findUnique.mockResolvedValue(null);
+    const validDraft = buildValidGeneratedDraft();
     const create = jest
       .fn()
       .mockRejectedValueOnce(mockOpenAiError())
-      .mockResolvedValueOnce({
-        choices: [
-          { message: { content: JSON.stringify(buildValidGeneratedDraft()) } },
-        ],
-      });
+      .mockImplementation((request) =>
+        Promise.resolve(buildSectionOpenAiResponse(request, validDraft)),
+      );
     setMockOpenAiCreate(service, create);
     const retryDelay = mockRetryDelay(service);
 
     const result = await service.generateDraft('registry-1', 'admin-1');
 
     expect(result).toEqual(candidate);
-    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledTimes(13);
     expect(retryDelay).toHaveBeenCalledWith(500);
   });
 
@@ -1440,82 +1592,56 @@ describe('DiagnosisEducationService', () => {
     const request = create.mock.calls[0][0] as {
       response_format: {
         type: string;
-        json_schema?: { strict?: boolean; schema?: unknown };
+        json_schema?: {
+          strict?: boolean;
+          schema?: {
+            type?: string;
+            properties?: Record<string, unknown>;
+            required?: string[];
+            additionalProperties?: boolean;
+          };
+        };
       };
       messages: Array<{ role: string; content: string }>;
     };
     expect(request.response_format.type).toBe('json_schema');
     expect(request.response_format.json_schema?.strict).toBe(true);
+    expect(request.response_format.json_schema?.schema).toEqual(
+      expect.objectContaining({
+        type: 'object',
+        required: ['summary'],
+        additionalProperties: false,
+        properties: expect.objectContaining({
+          summary: expect.any(Object),
+        }) as unknown,
+      }),
+    );
+    expect(
+      Object.keys(
+        request.response_format.json_schema?.schema?.properties ?? {},
+      ),
+    ).toEqual(['summary']);
     expect(request.messages[0].content).toContain(
-      'Use clinicalPattern, not recognitionPattern.',
+      'Generate one diagnosis education section',
     );
-    expect(request.messages[0].content).toContain(
-      'Use differentials, not differentialDistinguishers.',
-    );
-    expect(request.messages[1].content).toContain('clinicalPattern');
-    expect(request.messages[1].content).toContain('differentials');
-    expect(request.messages[1].content).toContain('typedPearlContract');
-    expect(request.messages[0].content).toContain('schemaContract');
-    expect(request.messages[1].content).toContain('schemaContract');
-    expect(request.messages[1].content).toContain('editorialPatterns');
-    expect(request.messages[1].content).toContain('Differential comparison');
+    expect(request.messages[0].content).toContain('Education Blueprint');
+    expect(request.messages[1].content).toContain('"outputOnly":"summary"');
+    expect(request.messages[1].content).toContain('educationBlueprint');
     expect(request.messages[1].content).toContain(
-      'content names test plus expected finding',
-    );
-    expect(request.messages[1].content).toContain('diagnosisSpecificGuidance');
-    expect(request.messages[1].content).toContain('expectedNamedSigns');
-    expect(request.messages[1].content).toContain('expectedMimics');
-    expect(request.messages[1].content).toContain('expectedPitfalls');
-    expect(request.messages[1].content).toContain('expectedManagementAnchors');
-    expect(request.messages[1].content).toContain('atomicityGuidance');
-    expect(request.messages[1].content).toContain('HIGH_YIELD_DISCRIMINATOR');
-    expect(request.messages[1].content).toContain(
-      '18-45 words, max 2 sentences',
-    );
-    expect(request.messages[0].content).toContain('expected signs');
-    expect(request.messages[0].content).toContain('senior clinician');
-    expect(request.messages[0].content).toContain(
-      'why it matters diagnostically',
-    );
-    expect(request.messages[0].content).toContain('probability shift');
-    expect(request.messages[1].content).toContain(
-      'Avoid broad syndrome paragraphs',
-    );
-    expect(request.messages[0].content).toContain('not trivia');
-    expect(request.messages[0].content).toContain('Differentials must compare');
-    expect(request.messages[0].content).toContain(
-      'mentally assign each teaching concept to exactly one primary section',
-    );
-    expect(request.messages[0].content).toContain('Avoid synonym duplicates');
-    expect(request.messages[1].content).toContain('sectionOwnership');
-    expect(request.messages[1].content).toContain('clinicalPattern max 3');
-    expect(request.messages[1].content).toContain('scoringSystems max 2');
-    expect(request.messages[1].content).toContain(
-      'Periumbilical pain -> RLQ pain -> movement sensitivity -> focal peritonism',
+      'test-contract-fingerprint',
     );
     expect(request.messages[1].content).toContain(
-      'Keep scoring systems and mnemonics in scoringSystems',
+      'test-blueprint-fingerprint',
     );
-    expect(request.messages[1].content).toContain(
-      'Investigations must include interpretation or trap',
-    );
-    expect(request.messages[1].content).toContain(
-      'Management must state action principles',
-    );
+    expect(request.messages[1].content).toContain('authoritativeTeachingPlan');
+    expect(request.messages[1].content).toContain('plannedSections');
+    expect(request.messages[1].content).toContain('requirements');
     expect(request.messages[1].content).toContain('McBurney point tenderness');
-    expect(request.messages[1].content).toContain('Rovsing sign');
-    expect(request.messages[1].content).toContain('psoas sign');
-    expect(request.messages[1].content).toContain('obturator sign');
-    expect(request.messages[1].content).toContain('rebound');
-    expect(request.messages[1].content).toContain('MANTRELS');
-    expect(request.messages[1].content).toContain('WHY_IT_MATTERS');
-    expect(request.messages[1].content).toContain(
-      'Periumbilical pain migrated to RLQ',
-    );
-    expect(request.messages[1].content).toContain('Rovsing sign is present');
-    expect(request.messages[1].content).toContain('Mild leukocytosis');
     expect(request.messages[1].content).toContain(
       'Localized peritoneal signs argue against gastroenteritis.',
+    );
+    expect(request.messages[1].content).toContain(
+      'Return an object with exactly the requested section key.',
     );
     expect(request.messages[1].content).not.toContain(
       'RAW_FOURTH_CLUE_SHOULD_NOT_BE_SENT',
@@ -1523,11 +1649,6 @@ describe('DiagnosisEducationService', () => {
     expect(request.messages[1].content).not.toContain(
       'FULL_RAW_CASE_PAYLOAD_SHOULD_NOT_BE_SENT',
     );
-    expect(request.messages[1].content).not.toContain('badExamples');
-    expect(request.messages[1].content).not.toContain('sectionContracts');
-    expect(request.messages[1].content).toContain('whyConfused');
-    expect(request.messages[1].content).not.toContain('expectedFinding');
-    expect(request.messages[1].content).not.toContain('consequenceIfDelayed');
     expect(create.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         timeout: 45_000,
@@ -1540,8 +1661,10 @@ describe('DiagnosisEducationService', () => {
     process.env.OPENAI_API_KEY = 'test-key';
     process.env.AI_EDUCATION_GENERATION_ENABLED = 'true';
     resetEnvCacheForTests();
+    const context = buildGenerationContextForEducation();
     const generationContextBuilder = {
       build: jest.fn().mockResolvedValue({
+        ...context,
         diagnosis: {
           id: 'registry-1',
           displayLabel: 'Appendicitis',
@@ -1579,6 +1702,7 @@ describe('DiagnosisEducationService', () => {
           keepAliveDifferentials: ['gastroenteritis'],
         },
         sourceSummary: {
+          ...context.sourceSummary,
           hasEducation: false,
           hasCases: false,
           hasRules: true,
@@ -1857,35 +1981,41 @@ describe('DiagnosisEducationService', () => {
   });
 
   it('normalizes safe legacy AI aliases before validation', async () => {
-    process.env.OPENAI_API_KEY = 'test-key';
-    process.env.AI_EDUCATION_GENERATION_ENABLED = 'true';
-    resetEnvCacheForTests();
-    const { prisma, tx, service, candidateService } = buildService();
-    prisma.diagnosisRegistry.findUnique.mockResolvedValue(
-      buildRegistryForGeneration(),
-    );
-    prisma.diagnosisEducation.findUnique.mockResolvedValue(null);
-    tx.diagnosisEducation.create.mockResolvedValue(
-      buildEducation({
-        editorialStatus: DiagnosisEducationStatus.NEEDS_REVIEW,
-        source: DiagnosisEducationSource.AI_ASSISTED,
-        reviewedAt: null,
-        reviewedByUserId: null,
-        publishedAt: null,
+    const { service } = buildService();
+    const legacyDraft = {
+      ...buildValidGeneratedDraft({
+        summary: 'Inflammation of the appendix.',
       }),
-    );
-    mockOpenAiDraft(
-      service,
-      JSON.stringify({
-        ...buildValidGeneratedDraft({
-          summary: 'Inflammation of the appendix.',
-          clinicalPattern: undefined,
-          differentials: undefined,
-        }),
-        recognitionPattern: [
+      recognitionPattern: [
+        'Periumbilical pain migrates to the right lower quadrant',
+      ],
+      differentialDistinguishers: [
+        {
+          id: 'gastroenteritis',
+          diagnosis: 'Gastroenteritis',
+          distinguishingPoint: 'Usually has diffuse cramps and diarrhea.',
+        },
+      ],
+    };
+    delete legacyDraft.clinicalPattern;
+    delete legacyDraft.differentials;
+    const normalized = (
+      service as unknown as {
+        normalizeGeneratedDraft: (
+          draft: Record<string, unknown>,
+        ) => Record<string, unknown>;
+      }
+    ).normalizeGeneratedDraft(legacyDraft);
+
+    expect(normalized).toEqual(
+      expect.objectContaining({
+        summary: {
+          definition: 'Inflammation of the appendix.',
+        },
+        clinicalPattern: [
           'Periumbilical pain migrates to the right lower quadrant',
         ],
-        differentialDistinguishers: [
+        differentials: [
           {
             id: 'gastroenteritis',
             diagnosis: 'Gastroenteritis',
@@ -1894,29 +2024,6 @@ describe('DiagnosisEducationService', () => {
         ],
       }),
     );
-
-    await service.generateDraft('registry-1', 'admin-1');
-
-    expect(candidateService.createWholeCandidate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        proposedEducation: expect.objectContaining({
-          summary: {
-            definition: 'Inflammation of the appendix.',
-          },
-          clinicalPattern: [
-            'Periumbilical pain migrates to the right lower quadrant',
-          ],
-          differentials: [
-            {
-              id: 'gastroenteritis',
-              diagnosis: 'Gastroenteritis',
-              distinguishingPoint: 'Usually has diffuse cramps and diarrhea.',
-            },
-          ],
-        }),
-      }),
-    );
-    expect(tx.diagnosisEducation.create).not.toHaveBeenCalled();
   });
 
   it('blocks education generation before model invocation when scaffold is incomplete', async () => {
