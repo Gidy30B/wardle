@@ -13,6 +13,7 @@ import { WorkspaceProjectionService } from '../editorial/workspace-projection.se
 import { AdminEducationController } from './admin-education.controller';
 import { ReasoningPathService } from '../admin/reasoning-path.service';
 import { DiagnosisEducationService } from './diagnosis-education.service';
+import { EducationCoverageValidationService } from './education-coverage-validation.service';
 import { EducationDraftQualityValidator } from './education-draft-quality-validator.service';
 import { EducationEditorialPatternsService } from './education-editorial-patterns.service';
 import { EducationController } from './education.controller';
@@ -58,6 +59,7 @@ import { DiagnosisRegistryLifecyclePolicyService } from '../diagnosis-registry/d
     DiagnosisEditorialBriefGenerationService,
     EditorialBriefDraftQualityValidator,
     DiagnosisRegistryLifecyclePolicyService,
+    EducationCoverageValidationService,
     EducationDraftQualityValidator,
     EducationSchemaContractService,
     EducationSectionCoverageService,

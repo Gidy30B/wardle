@@ -34,6 +34,7 @@ import {
 import { ReasoningDraftValidationService } from '../admin/reasoning-draft-validation.service';
 import type { ReviewDiagnosisEducationDto } from './dto/review-diagnosis-education.dto';
 import type { UpsertDiagnosisEducationDto } from './dto/upsert-diagnosis-education.dto';
+import { EducationCoverageValidationService } from './education-coverage-validation.service';
 import { EducationDraftQualityValidator } from './education-draft-quality-validator.service';
 import { EducationEditorialPatternsService } from './education-editorial-patterns.service';
 import { EducationKnowledgeRulesService } from './education-knowledge-rules.service';
@@ -457,6 +458,7 @@ export class DiagnosisEducationService {
       prisma,
     ),
     private readonly educationSectionGenerationService: EducationSectionGenerationService = new EducationSectionGenerationService(),
+    private readonly educationCoverageValidationService: EducationCoverageValidationService = new EducationCoverageValidationService(),
   ) {
     const env = getEnv();
     if (env.OPENAI_API_KEY) {
@@ -1139,6 +1141,42 @@ export class DiagnosisEducationService {
         validatedDraft,
         reasoningContext,
       );
+      const coverageStartedAt = Date.now();
+      const coverageReport = this.educationCoverageValidationService.validate({
+        generationContract: generationContext.educationGenerationContract,
+        blueprint: generationContext.educationBlueprint,
+        assembledEducation: validatedDraftWithMetadata,
+        expectedContractFingerprint:
+          sectionGeneration.telemetry.contractFingerprint,
+        expectedBlueprintFingerprint:
+          sectionGeneration.telemetry.blueprintFingerprint,
+      });
+      const coverageBlockingRequirementKeys =
+        this.educationCoverageValidationService.blockingRequirementKeys(
+          coverageReport,
+        );
+      this.logger.log(
+        JSON.stringify({
+          event: 'diagnosis_education.generate.coverage_validation_completed',
+          diagnosisRegistryId,
+          elapsedMs: Date.now() - coverageStartedAt,
+          coverage: coverageReport.telemetry,
+        }),
+      );
+      if (coverageBlockingRequirementKeys.length) {
+        this.logger.warn(
+          JSON.stringify({
+            event: 'diagnosis_education.generate.coverage_blocked',
+            diagnosisRegistryId,
+            missingRequirementKeys: coverageBlockingRequirementKeys,
+            contractFingerprint: coverageReport.contractFingerprint,
+            blueprintFingerprint: coverageReport.blueprintFingerprint,
+          }),
+        );
+        throw new ConflictException(
+          `Generated Education is missing governed curriculum requirements: ${coverageBlockingRequirementKeys.join(', ')}`,
+        );
+      }
       this.logger.log(
         JSON.stringify({
           event: 'diagnosis_education.generate.validation_completed',
@@ -1231,6 +1269,7 @@ export class DiagnosisEducationService {
           sectionGenerationProvenance: sectionGeneration.sectionResults.map(
             (result) => result.provenance,
           ),
+          coverageReport,
         },
         sourceArtifactIds: {
           reasoningPathId: reasoningContext?.reasoningPathId ?? null,
@@ -1247,6 +1286,7 @@ export class DiagnosisEducationService {
             constrained: reasoningContext?.constrained ?? false,
             reasoningPathId: reasoningContext?.reasoningPathId ?? null,
             sectionGeneration: sectionGeneration.telemetry,
+            coverageReport,
           },
         },
         generationProvider: 'openai',

@@ -1573,6 +1573,100 @@ describe('DiagnosisEducationService', () => {
     expect(tx.diagnosisEducation.create).not.toHaveBeenCalled();
   });
 
+  it('does not persist an AI draft candidate when governed coverage is definitively missing', async () => {
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.AI_EDUCATION_GENERATION_ENABLED = 'true';
+    resetEnvCacheForTests();
+    const generationContext = buildGenerationContextForEducation();
+    generationContext.educationGenerationContract.teachingPoints = [
+      {
+        ruleId: 'rule-dxa',
+        stableKey: 'dxa-role',
+        revisionId: 'rule-dxa-rev',
+        revisionNumber: 1,
+        materialHash: 'hash-dxa',
+        approvalDecisionId: 'approval-dxa',
+        type: 'investigation_concept',
+        title: 'DXA role',
+        rationale: 'DXA provides fracture-risk context.',
+        importance: 'high',
+        acceptableManifestations: ['DXA'],
+        requiredDifferentials: [],
+        expectedEvidence: { role: 'fracture-risk context' },
+        difficultyHints: null,
+        appliesToEducation: true,
+        appliesToCaseGeneration: true,
+      },
+    ];
+    generationContext.educationGenerationContract.telemetry.authoritativeTeachingRuleCount = 1;
+    generationContext.educationGenerationContract.telemetry.governedTeachingRulesPresent = true;
+    generationContext.educationBlueprint = {
+      ...generationContext.educationBlueprint,
+      requirements: [
+        {
+          requirementKey: 'teaching-rule:rule-dxa:rule-dxa-rev',
+          source: {
+            type: 'teaching_rule',
+            id: 'rule-dxa',
+            revisionId: 'rule-dxa-rev',
+            sourceFingerprint:
+              generationContext.educationGenerationContract.sourceFingerprint,
+          },
+          category: 'investigation_concept',
+          group: 'structured_teaching_object',
+          label: 'DXA role',
+          governedContent: {
+            title: 'DXA role',
+            acceptableManifestations: ['DXA'],
+            expectedEvidence: { role: 'fracture-risk context' },
+          },
+          targetSections: ['investigations'],
+          primarySection: 'investigations',
+          secondarySections: [],
+          required: true,
+          realizationMode: 'single_section',
+          linkedRequirementKeys: [],
+          warnings: [],
+        },
+      ],
+      sections: [
+        {
+          section: 'investigations',
+          requirementKeys: ['teaching-rule:rule-dxa:rule-dxa-rev'],
+          required: true,
+        },
+      ],
+      telemetry: {
+        ...generationContext.educationBlueprint.telemetry,
+        totalRequirementCount: 1,
+        allocatedRequirementCount: 1,
+        sectionRequirementCounts: {
+          ...generationContext.educationBlueprint.telemetry
+            .sectionRequirementCounts,
+          investigations: 1,
+        },
+      },
+    };
+    const generationContextBuilder = {
+      build: jest.fn().mockResolvedValue(generationContext),
+    };
+    const { prisma, service, candidateService } = buildService({
+      generationContextBuilder,
+    });
+    prisma.diagnosisRegistry.findUnique.mockResolvedValue(
+      buildRegistryForGeneration(),
+    );
+    prisma.diagnosisEducation.findUnique.mockResolvedValue(null);
+    mockOpenAiDraft(service, JSON.stringify(buildValidGeneratedDraft()));
+
+    await expect(
+      service.generateDraft('registry-1', 'admin-1'),
+    ).rejects.toThrow(
+      'Generated Education is missing governed curriculum requirements',
+    );
+    expect(candidateService.createWholeCandidate).not.toHaveBeenCalled();
+  });
+
   it('requests the exact diagnosis education JSON schema from AI', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     process.env.AI_EDUCATION_GENERATION_ENABLED = 'true';
