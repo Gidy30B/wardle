@@ -198,6 +198,47 @@ test('runner dispatches expanded safe review actions and refreshes each success'
   assert.equal(refreshCount, actions.length);
 });
 
+test('runner executes Editorial Brief generation through the canonical route', async () => {
+  const calls: Array<{ path: string; payload: unknown }> = [];
+  let refreshed = false;
+  const client = {
+    post: async (path: string, payload?: unknown) => {
+      calls.push({ path, payload });
+      return {
+        id: 'brief-candidate-1',
+        reviewStatus: 'PENDING_REVIEW',
+        applicationStatus: 'NOT_REQUESTED',
+      };
+    },
+  } as unknown as ApiClient;
+
+  const result = await runWorkspaceAction(
+    'editorialBrief.generate',
+    {},
+    makeContext({
+      client,
+      diagnosisRegistryId: '042c4a0c-e767-438c-9ac6-0b399c11d058',
+      refreshWorkspace: async () => {
+        refreshed = true;
+      },
+    }),
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(refreshed, true);
+  assert.deepEqual(calls, [
+    {
+      path: '/admin/diagnosis-workspace/042c4a0c-e767-438c-9ac6-0b399c11d058/editorial-brief/generate',
+      payload: undefined,
+    },
+  ]);
+  assert.deepEqual(result.data, {
+    id: 'brief-candidate-1',
+    reviewStatus: 'PENDING_REVIEW',
+    applicationStatus: 'NOT_REQUESTED',
+  });
+});
+
 test('runner executes known actions and refreshes on success', async () => {
   let called = false;
   let refreshed = false;

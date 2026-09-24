@@ -1,9 +1,14 @@
+import { WandSparkles } from 'lucide-react';
+
 import { CurriculumCoverageBoard } from '../boards/CurriculumCoverageBoard.tsx';
 import { ClinicianTeachingPlanBoard } from '../boards/ClinicianTeachingPlanBoard.tsx';
 import { EditorialBriefBoard } from '../boards/EditorialBriefBoard.tsx';
 import { TeachingRulesBoard } from '../boards/TeachingRulesBoard.tsx';
+import { canRunWorkspaceAction } from '../actions/workspaceActionRegistry.ts';
+import { getWorkspaceActionPendingKey } from '../actions/workspaceReviewActionPolicy.ts';
 import { BoardVerdict, toneToBadge } from '../components/BoardVerdict.tsx';
 import {
+  Btn,
   CompactPanel,
   EditorialRow,
   StatusStrip,
@@ -61,7 +66,12 @@ export function TeachingWorkflow({
         ) : (
           <>
             {workflow.presentation.mode === 'POPULATION' ? (
-              <PopulationTeachingPlanBoard workflow={workflow} />
+              <PopulationTeachingPlanBoard
+                workflow={workflow}
+                actionAccess={actionAccess}
+                pendingAction={pendingAction}
+                onRunAction={onRunAction}
+              />
             ) : (
               <ClinicianTeachingPlanBoard plan={workflow.teachingPlan} />
             )}
@@ -84,10 +94,40 @@ export function TeachingWorkflow({
 
 function PopulationTeachingPlanBoard({
   workflow,
+  actionAccess,
+  pendingAction,
+  onRunAction,
 }: {
   workflow: WorkspaceWorkflowComponentProps['viewModel']['teaching'];
+  actionAccess: WorkspaceWorkflowComponentProps['actionAccess'];
+  pendingAction: WorkspaceWorkflowComponentProps['pendingAction'];
+  onRunAction: WorkspaceWorkflowComponentProps['onRunAction'];
 }) {
   const { presentation, teachingPlan } = workflow;
+  const briefGenerationAction = workflow.editorialBrief.generationAction;
+  const briefGenerationSubjectId = 'editorial-brief:missing';
+  const briefGenerationPending =
+    pendingAction ===
+    getWorkspaceActionPendingKey(
+      'editorialBrief.generate',
+      briefGenerationSubjectId,
+    );
+  const briefGenerationPermitted = canRunWorkspaceAction(
+    'editorialBrief.generate',
+    actionAccess,
+  );
+  const showBriefGenerationAction =
+    presentation.primaryAction.kind === 'prepare-learning-priorities' &&
+    Boolean(briefGenerationAction);
+  const briefGenerationDisabled =
+    !briefGenerationAction?.enabled ||
+    !briefGenerationPermitted ||
+    briefGenerationPending;
+  const briefGenerationDisabledReason =
+    briefGenerationAction?.disabledReason ??
+    (!briefGenerationPermitted
+      ? 'Editorial access is required to generate learning priorities.'
+      : null);
 
   return (
     <div className="space-y-4">
@@ -132,14 +172,39 @@ function PopulationTeachingPlanBoard({
         title="Next governed action"
         subtitle={presentation.primaryAction.reason}
       >
-        <div className="rounded-lg border border-[var(--color-teal-border)] bg-[var(--color-teal-bg)] p-3">
-          <p className="text-sm font-semibold text-slate-100">
-            {presentation.primaryAction.label}
-          </p>
-          <p className="mt-1 text-xs text-slate-300">
-            This action describes the next workflow step; authority still comes
-            only from governed backend review and approval.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-teal-border)] bg-[var(--color-teal-bg)] p-3">
+          <div className="min-w-56 flex-1">
+            <p className="text-sm font-semibold text-slate-100">
+              {presentation.primaryAction.label}
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              This action describes the next workflow step; authority still
+              comes only from governed backend review and approval.
+            </p>
+            {showBriefGenerationAction && briefGenerationDisabledReason ? (
+              <p className="mt-2 text-xs leading-5 text-amber-200">
+                {briefGenerationDisabledReason}
+              </p>
+            ) : null}
+          </div>
+          {showBriefGenerationAction && briefGenerationAction ? (
+            <Btn
+              variant="primary"
+              disabled={briefGenerationDisabled}
+              onClick={() =>
+                onRunAction(
+                  'editorialBrief.generate',
+                  {},
+                  briefGenerationSubjectId,
+                )
+              }
+            >
+              <WandSparkles className="h-4 w-4" aria-hidden="true" />
+              {briefGenerationPending
+                ? 'Generating...'
+                : briefGenerationAction.label}
+            </Btn>
+          ) : null}
         </div>
       </CompactPanel>
 

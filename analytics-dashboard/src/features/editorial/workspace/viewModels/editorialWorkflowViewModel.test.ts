@@ -715,12 +715,169 @@ describe('buildEditorialWorkflowViewModel', () => {
       'editorialBrief.generate',
     );
     assert.equal(
+      viewModel.teaching.editorialBrief.generationAction?.label,
+      'Generate learning priorities',
+    );
+    assert.equal(
       viewModel.teaching.editorialBrief.generationAction?.enabled,
       true,
+    );
+    assert.equal(
+      viewModel.teaching.presentation.primaryAction.kind,
+      'prepare-learning-priorities',
+    );
+    assert.equal(
+      viewModel.teaching.presentation.primaryAction.label,
+      'Prepare learning priorities',
     );
     assert.deepEqual(
       viewModel.teaching.editorialBrief.scaffoldReadiness.missing,
       ['Editorial Brief missing'],
+    );
+    assert.equal(
+      viewModel.content.education.generationAction,
+      null,
+    );
+  });
+
+  it('keeps population Brief generation candidate-first and does not project readiness', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        diagnosis: {
+          ...baseWorkspace().diagnosis,
+          id: '042c4a0c-e767-438c-9ac6-0b399c11d058',
+          displayLabel: 'Mesenteric adenitis',
+          canonicalName: 'mesenteric adenitis',
+        },
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            missing: ['Editorial Brief missing'],
+            summary: 'Editorial Brief missing.',
+            nextAction: 'Generate Editorial Brief',
+          },
+          educationGeneration: {
+            ready: false,
+            stage: 'EDUCATION_GENERATION_READY',
+            blockers: ['Approved Editorial Brief is required'],
+            summary: 'Education generation blocked.',
+          },
+          caseGeneration: {
+            ready: false,
+            stage: 'CASE_GENERATION_READY',
+            blockers: ['Approved Editorial Brief is required'],
+            summary: 'Case generation blocked.',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-editorial-brief',
+            label: 'Generate Editorial Brief',
+            targetTab: 'editorial-brief',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(viewModel.teaching.presentation.mode, 'POPULATION');
+    assert.equal(viewModel.teaching.presentation.population.title, 'Build Teaching Plan');
+    assert.equal(viewModel.teaching.teachingPlan.learningPriorities.status, 'Not started');
+    assert.equal(
+      viewModel.teaching.editorialBrief.generationAction?.actionId,
+      'editorialBrief.generate',
+    );
+    assert.equal(
+      viewModel.teaching.editorialBrief.generationAction?.label,
+      'Generate learning priorities',
+    );
+    assert.equal(viewModel.teaching.editorialBrief.scaffoldReadiness.ready, false);
+    assert.equal(viewModel.teaching.teachingRules.generationAction, null);
+    assert.equal(viewModel.content.education.generationAction, null);
+    assert.equal(viewModel.teaching.teachingPlan.authoring.education.status, 'Blocked');
+    assert.equal(viewModel.teaching.teachingPlan.authoring.cases.status, 'Blocked');
+  });
+
+  it('transitions Brief candidate presence to review instead of duplicate generation', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({ status: null, version: null }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate(),
+        ]),
+        availableActions: [
+          {
+            id: 'generate-editorial-brief',
+            label: 'Generate Editorial Brief',
+            targetTab: 'editorial-brief',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(
+      viewModel.teaching.presentation.primaryAction.kind,
+      'review-learning-priorities',
+    );
+    assert.equal(
+      viewModel.teaching.presentation.primaryAction.label,
+      'Review learning priorities',
+    );
+    assert.equal(viewModel.teaching.editorialBrief.generationAction, null);
+    assert.deepEqual(viewModel.teaching.editorialBrief.candidates[0]?.actionIds, [
+      'editorialBriefCandidate.accept',
+      'editorialBriefCandidate.requestChanges',
+      'editorialBriefCandidate.reject',
+    ]);
+  });
+
+  it('suppresses Brief generation when an authoritative Brief exists', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 3,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: true,
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-1',
+              version: 3,
+              materialHash: 'brief-hash',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+          },
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            nextAction: 'Generate Teaching Rule Candidates',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-editorial-brief',
+            label: 'Generate Editorial Brief',
+            targetTab: 'editorial-brief',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(viewModel.teaching.editorialBrief.generationAction, null);
+    assert.notEqual(
+      viewModel.teaching.presentation.primaryAction.kind,
+      'prepare-learning-priorities',
     );
   });
 

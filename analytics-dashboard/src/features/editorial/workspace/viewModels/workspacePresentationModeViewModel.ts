@@ -194,7 +194,11 @@ function learningPriorityStageState(input: {
       tone: 'success',
     };
   }
-  if (input.briefCandidate === 'PENDING_REVIEW') {
+  if (
+    input.briefCandidate === 'PENDING_REVIEW' ||
+    input.briefCandidate === 'ACCEPTED' ||
+    input.briefCandidate === 'NEEDS_CHANGES'
+  ) {
     return {
       state: 'PREPARED_FOR_REVIEW',
       status: 'Prepared for review',

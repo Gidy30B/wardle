@@ -1106,11 +1106,11 @@ function buildEditorialBriefBoard(
       missing,
       nextAction: scaffold?.nextAction ?? null,
     },
-    generationAction: actionFromWorkspace(
+    generationAction: editorialBriefGenerationAction({
       workspace,
-      'generate-editorial-brief',
-      'editorialBrief.generate',
-    ),
+      candidates,
+      exists,
+    }),
     reviewActions: needsReview
       ? [
           'editorialBrief.reviewApprove',
@@ -1133,6 +1133,39 @@ function isBriefAuthorityPresent(
   if (!authority) return false;
   const alternate = authority as { exists?: boolean };
   return authority.present === true || alternate.exists === true;
+}
+
+function editorialBriefGenerationAction(input: {
+  workspace: DiagnosisEditorialWorkspace;
+  candidates: EditorialBriefCandidatePacketViewModel[];
+  exists: boolean;
+}): WorkspaceScaffoldActionViewModel | null {
+  if (input.exists || hasActiveEditorialBriefCandidate(input.candidates)) {
+    return null;
+  }
+
+  const action = actionFromWorkspace(
+    input.workspace,
+    'generate-editorial-brief',
+    'editorialBrief.generate',
+  );
+  if (!action) return null;
+
+  return {
+    ...action,
+    label: 'Generate learning priorities',
+  };
+}
+
+function hasActiveEditorialBriefCandidate(
+  candidates: EditorialBriefCandidatePacketViewModel[],
+) {
+  return candidates.some((candidate) => {
+    if (candidate.status.application === 'SUCCESS') return true;
+    if (candidate.status.review === 'REJECTED') return false;
+    if (candidate.status.review === 'SUPERSEDED') return false;
+    return true;
+  });
 }
 
 function buildEditorialBriefCandidatePackets(
