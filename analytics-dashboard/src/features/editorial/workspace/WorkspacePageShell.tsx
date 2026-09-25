@@ -16,7 +16,6 @@ import { WorkspaceHeader } from './WorkspaceHeader.tsx';
 import { WorkspaceReviewRail } from './WorkspaceReviewRail.tsx';
 import { WorkspaceStatusStrip } from './WorkspaceStatusStrip.tsx';
 import { WORKSPACE_WORKFLOW_COMPONENTS } from './WorkspaceWorkflowRegistry.ts';
-import { WorkspaceWorkflowNav } from './WorkspaceWorkflowNav.tsx';
 import { buildEditorialWorkflowViewModel } from './viewModels/editorialWorkflowViewModel.ts';
 import type { WorkflowTone } from './viewModels/editorialWorkflowViewModel.ts';
 import type {
@@ -44,7 +43,6 @@ export function WorkspacePageShell({
   onRunAction,
   onUpdateTeachingRule,
   onSearchDiagnosisRegistry,
-  onWorkflowChange,
   onWorkflowTargetChange,
 }: {
   workspace: DiagnosisEditorialWorkspace;
@@ -61,7 +59,6 @@ export function WorkspacePageShell({
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
-  onWorkflowChange: (workflowId: WorkspaceWorkflowId) => void;
   onWorkflowTargetChange: (target: {
     workflowId: WorkspaceWorkflowId;
     boardId?: WorkspaceBoardId | null;
@@ -75,23 +72,6 @@ export function WorkspacePageShell({
   );
   const ActiveWorkflow =
     WORKSPACE_WORKFLOW_COMPONENTS[navigation.activeWorkflowId];
-
-  const workflowTones = useMemo(
-    () =>
-      Object.fromEntries(
-        (Object.keys(viewModel.workflows) as WorkspaceWorkflowId[]).map(
-          (id) => [id, viewModel.workflows[id].tone],
-        ),
-      ) as Record<WorkspaceWorkflowId, WorkflowTone>,
-    [viewModel],
-  );
-  const presentationNavigation = useMemo(
-    () => ({
-      ...navigation,
-      items: viewModel.presentation.navigation,
-    }),
-    [navigation, viewModel.presentation.navigation],
-  );
 
   const workflowHealth = useMemo(
     () =>
@@ -123,11 +103,6 @@ export function WorkspacePageShell({
   return (
     <div className="space-y-0">
       <WorkspaceHeader workspace={workspace} />
-      <WorkspaceWorkflowNav
-        navigation={presentationNavigation}
-        workflowTones={workflowTones}
-        onWorkflowChange={onWorkflowChange}
-      />
       <WorkspaceStatusStrip
         diagnosisName={viewModel.diagnosis.name}
         activeWorkflow={viewModel.workflows[navigation.activeWorkflowId]}

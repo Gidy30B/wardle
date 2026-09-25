@@ -1,10 +1,12 @@
 import { NavLink } from 'react-router-dom';
 import {
   Activity,
+  ArrowLeft,
   BarChart3,
   BookOpen,
   BrainCircuit,
   ClipboardList,
+  FileText,
   GitMerge,
   GitPullRequest,
   Home,
@@ -13,8 +15,11 @@ import {
   PenLine,
   Send,
   Sparkles,
+  Stethoscope,
   type LucideIcon,
 } from 'lucide-react';
+import type { DiagnosisWorkspaceSidebarNavigation } from './SidebarNavigationContext';
+import type { WorkspaceWorkflowId } from '../features/editorial/workspace/viewModels/workflowNavigationViewModel';
 
 const editorialNavigationItems = [
   { to: '/editorial', label: 'Editorial', icon: PenLine },
@@ -40,6 +45,7 @@ type SidebarProps = {
   onToggle: () => void;
   canAccessEditorial: boolean;
   canAccessAdminOps: boolean;
+  diagnosisNavigation?: DiagnosisWorkspaceSidebarNavigation | null;
 };
 
 function NavigationGroup({
@@ -97,6 +103,7 @@ export default function Sidebar({
   onToggle,
   canAccessEditorial,
   canAccessAdminOps,
+  diagnosisNavigation,
 }: SidebarProps) {
   const editorialItems = canAccessEditorial ? editorialNavigationItems : [];
   const administrationItems = canAccessAdminOps
@@ -137,18 +144,116 @@ export default function Sidebar({
         </div>
       </div>
 
-      <nav className="flex gap-2 overflow-x-auto px-2 py-2 md:block md:space-y-3 md:px-3 md:py-3">
-        <NavigationGroup
-          title="Editorial"
-          collapsed={collapsed}
-          items={editorialItems}
-        />
-        <NavigationGroup
-          title="Administration"
-          collapsed={collapsed}
-          items={administrationItems}
-        />
+      <nav
+        className={
+          diagnosisNavigation
+            ? 'grid grid-cols-2 gap-2 px-2 py-2 sm:grid-cols-3 md:block md:space-y-3 md:px-3 md:py-3'
+            : 'flex gap-2 overflow-x-auto px-2 py-2 md:block md:space-y-3 md:px-3 md:py-3'
+        }
+      >
+        {diagnosisNavigation ? (
+          <DiagnosisNavigation
+            collapsed={collapsed}
+            navigation={diagnosisNavigation}
+          />
+        ) : (
+          <>
+            <NavigationGroup
+              title="Editorial"
+              collapsed={collapsed}
+              items={editorialItems}
+            />
+            <NavigationGroup
+              title="Administration"
+              collapsed={collapsed}
+              items={administrationItems}
+            />
+          </>
+        )}
       </nav>
     </aside>
+  );
+}
+
+const diagnosisWorkflowIcons: Record<WorkspaceWorkflowId, LucideIcon> = {
+  reviewQueue: ClipboardList,
+  overview: Home,
+  teaching: BookOpen,
+  reasoning: BrainCircuit,
+  content: FileText,
+  cases: Stethoscope,
+  publish: Send,
+};
+
+function DiagnosisNavigation({
+  collapsed,
+  navigation,
+}: {
+  collapsed: boolean;
+  navigation: DiagnosisWorkspaceSidebarNavigation;
+}) {
+  return (
+    <div className="col-span-2 space-y-2 sm:col-span-3">
+      <NavLink
+        to="/editorial"
+        className={[
+          'flex min-w-fit items-center rounded-lg px-3 py-2 text-sm font-medium transition md:py-1.5',
+          collapsed ? 'justify-center' : 'gap-2 md:gap-3',
+          'text-slate-400 hover:bg-white/5 hover:text-slate-100',
+        ].join(' ')}
+      >
+        <ArrowLeft
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--color-navy-border)] bg-white/5 p-1.5 text-xs font-semibold"
+          aria-hidden="true"
+        />
+        {!collapsed ? (
+          <span className="whitespace-nowrap">Editorial Home</span>
+        ) : null}
+      </NavLink>
+
+      {!collapsed ? (
+        <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/5 px-3 py-3">
+          <p className="truncate text-sm font-semibold text-slate-100">
+            {navigation.diagnosisName}
+          </p>
+          {navigation.diagnosisContext ? (
+            <p className="mt-1 truncate text-xs text-slate-400">
+              {navigation.diagnosisContext}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:block md:space-y-0.5">
+        {navigation.items.map((item) => {
+          const Icon = diagnosisWorkflowIcons[item.workflowId];
+          const active = navigation.activeWorkflowId === item.workflowId;
+
+          return (
+            <button
+              key={item.workflowId}
+              type="button"
+              onClick={() => navigation.onSelectWorkflow(item.workflowId)}
+              className={[
+                'flex min-w-0 items-center rounded-lg px-3 py-2 text-left text-sm font-medium transition md:w-full md:py-1.5',
+                collapsed ? 'justify-center' : 'gap-2 md:gap-3',
+                active
+                  ? 'bg-[var(--color-teal)]/12 text-[var(--color-teal)] ring-1 ring-[var(--color-teal)]/30'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-100',
+              ].join(' ')}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--color-navy-border)] bg-white/5 p-1.5 text-xs font-semibold"
+                aria-hidden="true"
+              />
+              {!collapsed ? (
+                <span className="truncate">{item.label}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
