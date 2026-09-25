@@ -213,9 +213,9 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
 
     const result = await service.generate('registry-1');
 
-    expect(openAiCreate.mock.calls[0][0].model).toBe(
-      'gpt-4o-gpt-5.6-sol',
-    );
+    const request = openAiCreate.mock.calls[0][0];
+    expect(request.model).toBe('gpt-4o-gpt-5.6-sol');
+    expect(request).not.toHaveProperty('temperature');
     expect(result.provenance).toEqual(
       expect.objectContaining({
         provider: 'openai',

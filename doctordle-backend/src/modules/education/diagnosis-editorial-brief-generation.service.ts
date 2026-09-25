@@ -146,7 +146,6 @@ export class DiagnosisEditorialBriefGenerationService {
       );
       const completion = await this.openaiClient.chat.completions.create({
         model: this.model,
-        temperature: 0.1,
         response_format: {
           type: 'json_schema',
           json_schema: {
