@@ -3,12 +3,19 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiDraftReviewStatus, DiagnosisAliasKind } from '@prisma/client';
+import OpenAI from 'openai';
 import {
   resetEnvCacheForTests,
   validateEnv,
 } from '../../core/config/env.validation';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
 import { EditorialBriefDraftQualityValidator } from './editorial-brief-draft-quality-validator.service';
+
+jest.mock('openai', () =>
+  jest.fn().mockImplementation(() => ({
+    chat: { completions: { create: jest.fn() } },
+  })),
+);
 
 describe('DiagnosisEditorialBriefGenerationService', () => {
   const originalOpenAiKey = process.env.OPENAI_API_KEY;
@@ -31,6 +38,7 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
   } as const;
 
   afterEach(() => {
+    jest.clearAllMocks();
     if (originalOpenAiKey) {
       process.env.OPENAI_API_KEY = originalOpenAiKey;
     } else {
@@ -88,6 +96,16 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     });
     return { prisma, service, openAiCreate };
   }
+
+  it('configures the OpenAI client with a single bounded request window', () => {
+    buildService();
+
+    expect(OpenAI).toHaveBeenLastCalledWith({
+      apiKey: 'test-key',
+      timeout: 120_000,
+      maxRetries: 0,
+    });
+  });
 
   it('sends only registry identity, taxonomy, aliases, notes and active graph facts to OpenAI', async () => {
     const { service, openAiCreate } = buildService();
@@ -233,7 +251,7 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
           provider: 'openai',
           model: 'gpt-4o-gpt-5.6-sol',
           attempt: 1,
-          timeoutMs: 45000,
+          timeoutMs: 120000,
           promptCharacterCount: expect.any(Number),
           approximatePromptTokenCount: expect.any(Number),
           systemMessageLength: expect.any(Number),
@@ -245,7 +263,7 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
           provider: 'openai',
           model: 'gpt-4o-gpt-5.6-sol',
           attempt: 1,
-          timeoutMs: 45000,
+          timeoutMs: 120000,
           elapsedMs: expect.any(Number),
         }),
       ]),

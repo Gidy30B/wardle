@@ -25,7 +25,7 @@ import {
   type EditorialBriefDraftValidationResult,
 } from './editorial-brief-draft-quality-validator.service';
 
-const OPENAI_BRIEF_TIMEOUT_MS = 45_000;
+const OPENAI_BRIEF_TIMEOUT_MS = 120_000;
 const BRIEF_GENERATOR_VERSION = 'DiagnosisEditorialBriefGenerationService.v2';
 const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v2';
 const PROVIDER_FAILURE_CODE = 'BOOTSTRAP_GENERATION_FAILED';
@@ -99,7 +99,7 @@ export class DiagnosisEditorialBriefGenerationService {
       this.openaiClient = new OpenAI({
         apiKey: this.env.OPENAI_API_KEY,
         timeout: OPENAI_BRIEF_TIMEOUT_MS,
-        maxRetries: 1,
+        maxRetries: 0,
       });
     }
   }
