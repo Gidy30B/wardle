@@ -7,9 +7,13 @@ import type {
   CurriculumPlannerDiagnosis,
   CurriculumPlannerOverview,
   EditorialInboxItem,
+  DiagnosisRegistrySearchItem,
   EditorialInboxSummary,
 } from '../../api/admin.types.ts';
-import { buildEditorialHomeViewModel } from './editorialHomeViewModel.ts';
+import {
+  buildDiagnosisSearchResults,
+  buildEditorialHomeViewModel,
+} from './editorialHomeViewModel.ts';
 
 describe('editorialHomeViewModel', () => {
   it('represents diagnosis workspaces with human-readable states', () => {
@@ -135,6 +139,43 @@ describe('editorialHomeViewModel', () => {
       viewModel.metrics.some((metric) => /publish/i.test(metric.label)),
       false,
     );
+  });
+
+
+  it('builds compact diagnosis search results with label fallback, context, and target URLs', () => {
+    const rows = buildDiagnosisSearchResults([
+      diagnosisSearchItem({
+        id: 'dx-sepsis',
+        canonicalName: 'Sepsis',
+        displayLabel: 'Sepsis syndrome',
+        specialty: 'infectious_disease',
+        category: 'critical_care',
+        bodySystem: 'immune_system',
+      }),
+      diagnosisSearchItem({
+        id: 'dx-unknown',
+        canonicalName: 'Rare fever',
+        displayLabel: null,
+        specialty: null,
+        category: null,
+        bodySystem: null,
+      }),
+    ]);
+
+    assert.deepEqual(rows, [
+      {
+        id: 'dx-sepsis',
+        label: 'Sepsis syndrome',
+        context: 'Infectious Disease / Critical Care / Immune System',
+        targetUrl: '/editorial/diagnoses/dx-sepsis',
+      },
+      {
+        id: 'dx-unknown',
+        label: 'Rare fever',
+        context: '',
+        targetUrl: '/editorial/diagnoses/dx-unknown',
+      },
+    ]);
   });
 
   it('renders clean empty states in the model', () => {
@@ -274,6 +315,34 @@ function inboxItem(overrides: Partial<EditorialInboxItem> = {}): EditorialInboxI
     targetUrl: '/editorial/diagnoses/dx-1?workflow=teaching',
     recommendedAction: 'Review Editorial Brief candidate.',
     blockerReason: undefined,
+    ...overrides,
+  };
+}
+function diagnosisSearchItem(
+  overrides: Partial<DiagnosisRegistrySearchItem> = {},
+): DiagnosisRegistrySearchItem {
+  return {
+    id: 'dx-1',
+    canonicalName: 'Appendicitis',
+    displayLabel: null,
+    status: 'ACTIVE',
+    category: 'acute_abdomen',
+    specialty: 'general_surgery',
+    subspecialty: null,
+    bodySystem: 'gastrointestinal',
+    organSystem: null,
+    difficultyBand: null,
+    rarityBand: null,
+    clinicalSetting: null,
+    ageGroup: null,
+    urgencyLevel: null,
+    isPlayable: true,
+    isGeneratable: true,
+    preferredClueTypes: [],
+    excludedClueTypes: [],
+    searchPriority: 100,
+    aliasPreview: [],
+    matchSource: 'canonical',
     ...overrides,
   };
 }

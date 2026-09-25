@@ -1,6 +1,7 @@
 import type {
   CurriculumPlannerDiagnosis,
   CurriculumPlannerOverview,
+  DiagnosisRegistrySearchItem,
   EditorialInboxItem,
   EditorialInboxSummary,
   EditorialInboxSeverity,
@@ -34,6 +35,13 @@ export type EditorialHomeReviewPreviewItem = {
   reason: string;
   standing: string;
   tone: StatusBadgeTone;
+  targetUrl: string;
+};
+
+export type EditorialHomeDiagnosisSearchResult = {
+  id: string;
+  label: string;
+  context: string;
   targetUrl: string;
 };
 
@@ -104,6 +112,20 @@ export function buildHomeMetrics(
       tone: planner?.summary.highPriorityDiagnoses ? 'warning' : 'neutral',
     },
   ];
+}
+
+export function buildDiagnosisSearchResults(
+  items: DiagnosisRegistrySearchItem[],
+): EditorialHomeDiagnosisSearchResult[] {
+  return items.map((item) => ({
+    id: item.id,
+    label: item.displayLabel || item.canonicalName,
+    context: [item.specialty, item.category, item.bodySystem]
+      .filter((value): value is string => Boolean(value))
+      .map(formatLabel)
+      .join(' / '),
+    targetUrl: `/editorial/diagnoses/${item.id}`,
+  }));
 }
 
 function toDiagnosisRow(

@@ -1,6 +1,12 @@
 import { useAuth } from '@clerk/clerk-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   getCurriculumPlannerOverview,
   getEditorialInbox,
@@ -21,11 +27,11 @@ import {
   useConsoleAccess,
   type ConsoleAccessState,
 } from '../../hooks/useConsoleAccess';
-import { SpecialtyIcon } from '../specialties/specialty-icons';
 import {
+  buildDiagnosisSearchResults,
   buildEditorialHomeViewModel,
-  formatLabel,
   type EditorialHomeDiagnosisRow,
+  type EditorialHomeDiagnosisSearchResult,
   type EditorialHomeMetric,
   type EditorialHomeReviewPreviewItem,
 } from './editorialHomeViewModel';
@@ -42,10 +48,9 @@ export default function EditorialHomePage() {
   const access = useConsoleAccess();
   const { getToken } = useAuth();
   const client = useMemo(() => createApiClient(getToken), [getToken]);
+  const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
-  const [registryStatus, setRegistryStatus] =
-    useState<DiagnosisRegistrySearchItem['status']>('ACTIVE');
   const [results, setResults] = useState<DiagnosisRegistrySearchItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -76,17 +81,16 @@ export default function EditorialHomePage() {
         setSearchError(null);
         const response = await searchDiagnosisRegistry(client, {
           q: trimmed,
-          limit: 12,
-          status: registryStatus,
+          limit: 8,
         });
         if (!active) return;
         setResults(response);
         setSearched(true);
-      } catch (err) {
+      } catch {
         if (!active) return;
         setResults([]);
         setSearched(true);
-        setSearchError(err instanceof Error ? err.message : 'Search failed.');
+        setSearchError('Unable to search diagnoses');
       } finally {
         if (active) setSearching(false);
       }
@@ -97,7 +101,7 @@ export default function EditorialHomePage() {
       active = false;
       window.clearTimeout(id);
     };
-  }, [client, query, registryStatus]);
+  }, [client, query]);
 
   useEffect(() => {
     let active = true;
@@ -142,6 +146,10 @@ export default function EditorialHomePage() {
       }),
     [inboxResponse, plannerOverview],
   );
+  const searchRows = useMemo(
+    () => buildDiagnosisSearchResults(results),
+    [results],
+  );
 
   if (!access.canAccessEditorial) {
     return <AccessDenied access={access} />;
@@ -150,26 +158,35 @@ export default function EditorialHomePage() {
   return (
     <div className="space-y-5">
       <section className="rounded-lg border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-3xl">
             <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--color-teal)]">
-              Editorial Home
+              WEOS Editorial
             </p>
             <h1 className="mt-2 font-serif text-[28px] font-light italic leading-tight text-[var(--color-white-text)]">
-              {greeting(access.displayName)}
+              Editorial Home
             </h1>
             <p className="mt-2 text-sm leading-6 text-[var(--color-slate)]">
-              See diagnoses in progress, review items needing attention, and the
-              correct diagnosis workspace entry point without duplicating global
-              navigation.
+              Find the diagnosis or review task that needs attention next.
+            </p>
+            <p className="mt-1 text-xs text-[var(--color-slate)]/80">
+              {greeting(access.displayName)}
             </p>
           </div>
-          <Link
-            to="/editorial/inbox"
-            className="rounded-md border border-[var(--color-navy-border)] px-3 py-2 text-sm font-semibold text-[var(--color-white-text)] transition hover:bg-white/5"
-          >
-            Review Inbox
-          </Link>
+          <HeaderDiagnosisSearch
+            query={query}
+            results={searchRows}
+            searching={searching}
+            searched={searched}
+            searchError={searchError}
+            onQueryChange={setQuery}
+            onNavigate={(targetUrl) => {
+              setQuery('');
+              setResults([]);
+              setSearched(false);
+              navigate(targetUrl);
+            }}
+          />
         </div>
       </section>
 
@@ -186,17 +203,6 @@ export default function EditorialHomePage() {
             loading={summaryLoading}
             hasRows={homeViewModel.hasDiagnosisRows}
           />
-
-          <DiagnosisSearchCard
-            query={query}
-            registryStatus={registryStatus}
-            results={results}
-            searching={searching}
-            searched={searched}
-            searchError={searchError}
-            onQueryChange={setQuery}
-            onRegistryStatusChange={setRegistryStatus}
-          />
         </main>
 
         <aside className="space-y-5">
@@ -207,6 +213,156 @@ export default function EditorialHomePage() {
           />
         </aside>
       </div>
+    </div>
+  );
+}
+
+function HeaderDiagnosisSearch({
+  query,
+  results,
+  searching,
+  searched,
+  searchError,
+  onQueryChange,
+  onNavigate,
+}: {
+  query: string;
+  results: EditorialHomeDiagnosisSearchResult[];
+  searching: boolean;
+  searched: boolean;
+  searchError: string | null;
+  onQueryChange: (value: string) => void;
+  onNavigate: (targetUrl: string) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const trimmed = query.trim();
+  const listboxId = 'editorial-home-diagnosis-search-results';
+  const showPanel = panelOpen && trimmed.length >= 2;
+  const selectedRow = showPanel ? results[activeIndex] : null;
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (trimmed.length < 2) {
+      setPanelOpen(false);
+    }
+  }, [results, trimmed.length]);
+
+  function openSelected() {
+    if (selectedRow) {
+      onNavigate(selectedRow.targetUrl);
+      setPanelOpen(false);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      setPanelOpen(false);
+      return;
+    }
+    if (!showPanel) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((index) =>
+        results.length ? Math.min(index + 1, results.length - 1) : 0,
+      );
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      openSelected();
+    }
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative w-full lg:w-[340px]"
+      onBlur={(event) => {
+        if (!rootRef.current?.contains(event.relatedTarget as Node | null)) {
+          setPanelOpen(false);
+        }
+      }}
+    >
+      <label className="sr-only" htmlFor="editorial-home-diagnosis-search">
+        Search diagnoses
+      </label>
+      <input
+        id="editorial-home-diagnosis-search"
+        type="search"
+        role="combobox"
+        aria-controls={listboxId}
+        aria-expanded={showPanel}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          selectedRow ? `editorial-home-diagnosis-result-${selectedRow.id}` : undefined
+        }
+        value={query}
+        onChange={(event) => {
+          onQueryChange(event.target.value);
+          setPanelOpen(event.target.value.trim().length >= 2);
+        }}
+        onFocus={() => setPanelOpen(trimmed.length >= 2)}
+        onKeyDown={handleKeyDown}
+        placeholder="Search diagnoses..."
+        className="w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-2.5 text-sm text-[var(--color-white-text)] outline-none transition placeholder:text-slate-500 focus:border-[var(--color-teal)] focus:ring-2 focus:ring-[var(--color-teal)]/20"
+      />
+
+      {showPanel ? (
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute right-0 z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-md border border-[var(--color-navy-border)] bg-slate-950 shadow-xl"
+        >
+          {searching && !results.length ? (
+            <p className="px-3 py-3 text-sm text-[var(--color-slate)]">
+              Searching...
+            </p>
+          ) : searchError ? (
+            <p className="px-3 py-3 text-sm text-[var(--color-rose)]">
+              Unable to search diagnoses
+            </p>
+          ) : searched && !results.length ? (
+            <p className="px-3 py-3 text-sm text-[var(--color-slate)]">
+              No matching diagnoses
+            </p>
+          ) : (
+            results.map((result, index) => (
+              <button
+                key={result.id}
+                id={`editorial-home-diagnosis-result-${result.id}`}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setPanelOpen(false);
+                  onNavigate(result.targetUrl);
+                }}
+                className={[
+                  'block w-full border-b border-white/[0.04] px-3 py-3 text-left transition last:border-b-0',
+                  index === activeIndex
+                    ? 'bg-[var(--color-teal)]/12'
+                    : 'hover:bg-white/[0.05]',
+                ].join(' ')}
+              >
+                <span className="block truncate text-sm font-semibold text-[var(--color-white-text)]">
+                  {result.label}
+                </span>
+                {result.context ? (
+                  <span className="mt-1 block truncate text-xs text-[var(--color-slate)]">
+                    {result.context}
+                  </span>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -399,193 +555,6 @@ function ReviewPreviewRow({ item }: { item: EditorialHomeReviewPreviewItem }) {
       >
         Open item
       </Link>
-    </div>
-  );
-}
-
-function DiagnosisSearchCard({
-  query,
-  registryStatus,
-  results,
-  searching,
-  searched,
-  searchError,
-  onQueryChange,
-  onRegistryStatusChange,
-}: {
-  query: string;
-  registryStatus: DiagnosisRegistrySearchItem['status'];
-  results: DiagnosisRegistrySearchItem[];
-  searching: boolean;
-  searched: boolean;
-  searchError: string | null;
-  onQueryChange: (value: string) => void;
-  onRegistryStatusChange: (value: DiagnosisRegistrySearchItem['status']) => void;
-}) {
-  return (
-    <section className="rounded-lg border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] p-5 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-[var(--color-white-text)]">
-            Open by diagnosis
-          </p>
-          <p className="mt-1 text-sm text-[var(--color-slate)]">
-            Search canonical names, display labels, and accepted aliases.
-          </p>
-        </div>
-        {searched ? <StatusBadge status={`${results.length} results`} tone="info" /> : null}
-      </div>
-
-      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_180px]">
-        <label className="block">
-          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--color-slate)]">
-            Diagnosis finder
-          </span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search appendicitis, asthma, pulmonary embolism..."
-            className="mt-2 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-4 py-3 text-base text-[var(--color-white-text)] outline-none transition placeholder:text-slate-500 focus:border-[var(--color-teal)] focus:ring-2 focus:ring-[var(--color-teal)]/20"
-          />
-        </label>
-        <label className="block">
-          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--color-slate)]">
-            Registry status
-          </span>
-          <select
-            value={registryStatus}
-            onChange={(event) =>
-              onRegistryStatusChange(
-                event.target.value as DiagnosisRegistrySearchItem['status'],
-              )
-            }
-            className="mt-2 w-full rounded-md border border-[var(--color-navy-border)] bg-slate-950 px-3 py-3 text-sm text-[var(--color-white-text)] outline-none transition focus:border-[var(--color-teal)] focus:ring-2 focus:ring-[var(--color-teal)]/20"
-          >
-            {['ACTIVE', 'DRAFT', 'HIDDEN', 'DEPRECATED'].map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {searchError ? (
-        <div className="mt-4">
-          <ErrorState title="Search failed" message={searchError} />
-        </div>
-      ) : null}
-
-      <DiagnosisSearchResults
-        query={query}
-        results={results}
-        searching={searching}
-        searched={searched}
-      />
-    </section>
-  );
-}
-
-function DiagnosisSearchResults({
-  query,
-  results,
-  searching,
-  searched,
-}: {
-  query: string;
-  results: DiagnosisRegistrySearchItem[];
-  searching: boolean;
-  searched: boolean;
-}) {
-  const trimmed = query.trim();
-
-  if (trimmed.length < 2) {
-    return (
-      <div className="mt-4 rounded-lg border border-dashed border-[var(--color-navy-border)] bg-white/[0.03] p-5 text-sm text-[var(--color-slate)]">
-        Enter at least two characters to find a diagnosis workspace.
-      </div>
-    );
-  }
-
-  if (searching && !results.length) {
-    return (
-      <div className="mt-4 rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-5 text-sm text-[var(--color-slate)]">
-        Searching diagnosis registry...
-      </div>
-    );
-  }
-
-  if (searched && !results.length) {
-    return (
-      <div className="mt-4 rounded-lg border border-dashed border-[var(--color-navy-border)] bg-white/[0.03] p-5">
-        <p className="text-sm font-semibold text-[var(--color-white-text)]">
-          No matching diagnosis found
-        </p>
-        <p className="mt-1 text-sm text-[var(--color-slate)]">
-          Try another canonical name or alias.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-4 space-y-2">
-      {results.map((result) => (
-        <Link
-          key={result.id}
-          to={`/editorial/diagnoses/${result.id}`}
-          className="block rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] px-4 py-3 transition hover:bg-white/[0.06]"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-base font-semibold text-[var(--color-white-text)]">
-                {result.canonicalName}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2 text-sm text-[var(--color-slate)]">
-                {result.specialty ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-navy-border)] bg-slate-950 px-2.5 py-1">
-                    <SpecialtyIcon
-                      specialty={result.specialty}
-                      className="h-3.5 w-3.5"
-                    />
-                    {formatLabel(result.specialty)}
-                  </span>
-                ) : null}
-                {[result.bodySystem, result.category, result.difficultyBand]
-                  .filter(Boolean)
-                  .map((item) => (
-                    <span
-                      key={String(item)}
-                      className="rounded-full border border-[var(--color-navy-border)] bg-slate-950 px-2.5 py-1"
-                    >
-                      {formatLabel(String(item))}
-                    </span>
-                  ))}
-              </div>
-            </div>
-            <StatusBadge status={result.status} />
-          </div>
-          {result.status !== 'ACTIVE' || !result.isPlayable ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {result.status === 'DRAFT' ? (
-                <StatusBadge status="Candidate-created / draft" tone="warning" />
-              ) : null}
-              {result.status !== 'ACTIVE' ? (
-                <StatusBadge status="Not dictionary active" tone="warning" />
-              ) : null}
-              {result.status === 'ACTIVE' && !result.isPlayable ? (
-                <StatusBadge status="Dictionary active, not playable" tone="warning" />
-              ) : null}
-            </div>
-          ) : null}
-          {result.aliasPreview.length ? (
-            <p className="mt-2 text-sm text-[var(--color-slate)]">
-              Aliases: {result.aliasPreview.join(', ')}
-            </p>
-          ) : null}
-        </Link>
-      ))}
     </div>
   );
 }
