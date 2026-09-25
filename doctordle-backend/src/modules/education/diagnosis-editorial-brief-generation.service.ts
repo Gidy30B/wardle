@@ -25,7 +25,6 @@ import {
   type EditorialBriefDraftValidationResult,
 } from './editorial-brief-draft-quality-validator.service';
 
-const OPENAI_BRIEF_MODEL = 'gpt-4o-mini';
 const OPENAI_BRIEF_TIMEOUT_MS = 45_000;
 const BRIEF_GENERATOR_VERSION = 'DiagnosisEditorialBriefGenerationService.v2';
 const BRIEF_PROMPT_VERSION = 'diagnosis_editorial_brief_bootstrap.v2';
@@ -84,6 +83,9 @@ export class DiagnosisEditorialBriefGenerationService {
   private readonly logger = new Logger(
     DiagnosisEditorialBriefGenerationService.name,
   );
+  private readonly env = getEnv();
+  private readonly provider = this.env.AI_PROVIDER;
+  private readonly model = this.env.OPENAI_EDITORIAL_BRIEF_MODEL;
   private readonly openaiClient?: EditorialBriefOpenAiClient;
 
   constructor(
@@ -93,10 +95,9 @@ export class DiagnosisEditorialBriefGenerationService {
       prisma,
     ),
   ) {
-    const env = getEnv();
-    if (env.OPENAI_API_KEY) {
+    if (this.env.OPENAI_API_KEY) {
       this.openaiClient = new OpenAI({
-        apiKey: env.OPENAI_API_KEY,
+        apiKey: this.env.OPENAI_API_KEY,
         timeout: OPENAI_BRIEF_TIMEOUT_MS,
         maxRetries: 1,
       });
@@ -117,10 +118,34 @@ export class DiagnosisEditorialBriefGenerationService {
     const contextHash = this.hashJson(context);
     const generatedAt = new Date().toISOString();
     const request = this.buildPrompt(context);
+    const systemMessage = [
+      'You propose Editorial Brief drafts for a medical learning game.',
+      'Return JSON only. Do not include markdown.',
+      'Generated content is candidate educational intent, not evidence authority and not editorial approval.',
+      'Be diagnosis-specific and reason clinically from the supplied registry identity and taxonomy.',
+      'Do not invent exact medication doses, treatment durations, guideline editions, diagnostic performance statistics, or uncommon numerical thresholds.',
+    ].join(' ');
+    const requestStartedAt = Date.now();
     let raw: string;
     try {
+      this.logger.log(
+        JSON.stringify({
+          event: 'diagnosis_editorial_brief.generate.prompt_metrics',
+          diagnosisRegistryId,
+          provider: this.provider,
+          model: this.model,
+          attempt: 1,
+          timeoutMs: OPENAI_BRIEF_TIMEOUT_MS,
+          promptCharacterCount: systemMessage.length + request.length,
+          approximatePromptTokenCount: Math.ceil(
+            (systemMessage.length + request.length) / 4,
+          ),
+          systemMessageLength: systemMessage.length,
+          userMessageLength: request.length,
+        }),
+      );
       const completion = await this.openaiClient.chat.completions.create({
-        model: OPENAI_BRIEF_MODEL,
+        model: this.model,
         temperature: 0.1,
         response_format: {
           type: 'json_schema',
@@ -133,13 +158,7 @@ export class DiagnosisEditorialBriefGenerationService {
         messages: [
           {
             role: 'system',
-            content: [
-              'You propose Editorial Brief drafts for a medical learning game.',
-              'Return JSON only. Do not include markdown.',
-              'Generated content is candidate educational intent, not evidence authority and not editorial approval.',
-              'Be diagnosis-specific and reason clinically from the supplied registry identity and taxonomy.',
-              'Do not invent exact medication doses, treatment durations, guideline editions, diagnostic performance statistics, or uncommon numerical thresholds.',
-            ].join(' '),
+            content: systemMessage,
           },
           {
             role: 'user',
@@ -147,8 +166,33 @@ export class DiagnosisEditorialBriefGenerationService {
           },
         ],
       });
+      this.logger.log(
+        JSON.stringify({
+          event: 'diagnosis_editorial_brief.generate.openai_success',
+          diagnosisRegistryId,
+          provider: this.provider,
+          model: this.model,
+          attempt: 1,
+          timeoutMs: OPENAI_BRIEF_TIMEOUT_MS,
+          elapsedMs: Date.now() - requestStartedAt,
+        }),
+      );
       raw = completion.choices[0]?.message?.content ?? '';
     } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          event: 'diagnosis_editorial_brief.generate.openai_failure',
+          diagnosisRegistryId,
+          provider: this.provider,
+          model: this.model,
+          attempt: 1,
+          timeoutMs: OPENAI_BRIEF_TIMEOUT_MS,
+          elapsedMs: Date.now() - requestStartedAt,
+          retrying: false,
+          error:
+            error instanceof Error ? error.message : 'Unknown provider error',
+        }),
+      );
       throw new ServiceUnavailableException({
         code: PROVIDER_FAILURE_CODE,
         message: 'Editorial Brief bootstrap provider request failed',
@@ -181,8 +225,8 @@ export class DiagnosisEditorialBriefGenerationService {
       mimicResolution: resolved,
     });
     const provenance = {
-      provider: 'openai' as const,
-      model: OPENAI_BRIEF_MODEL,
+      provider: this.provider,
+      model: this.model,
       generatorVersion: BRIEF_GENERATOR_VERSION,
       promptVersion: BRIEF_PROMPT_VERSION,
       generatedAt,

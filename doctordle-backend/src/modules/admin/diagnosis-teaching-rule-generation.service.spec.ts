@@ -14,6 +14,8 @@ const requiredEnv = {
   CLERK_JWT_AUDIENCE: 'audience',
   NODE_ENV: 'test',
   LOG_LEVEL: 'debug',
+  AI_PROVIDER: 'openai',
+  OPENAI_EDITORIAL_BRIEF_MODEL: 'gpt-4o-gpt-5.6-sol',
   EMBEDDING_MODEL: 'text-embedding-3-small',
   SCORE_WEIGHT_EXACT: '1',
   SCORE_WEIGHT_SYNONYM: '1',

@@ -3,7 +3,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiDraftReviewStatus, DiagnosisAliasKind } from '@prisma/client';
-import { resetEnvCacheForTests } from '../../core/config/env.validation';
+import {
+  resetEnvCacheForTests,
+  validateEnv,
+} from '../../core/config/env.validation';
 import { DiagnosisEditorialBriefGenerationService } from './diagnosis-editorial-brief-generation.service';
 import { EditorialBriefDraftQualityValidator } from './editorial-brief-draft-quality-validator.service';
 
@@ -16,6 +19,8 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     CLERK_JWT_AUDIENCE: 'audience',
     NODE_ENV: 'test',
     LOG_LEVEL: 'debug',
+    AI_PROVIDER: 'openai',
+    OPENAI_EDITORIAL_BRIEF_MODEL: 'gpt-4o-gpt-5.6-sol',
     EMBEDDING_MODEL: 'text-embedding-3-small',
     SCORE_WEIGHT_EXACT: '1',
     SCORE_WEIGHT_SYNONYM: '1',
@@ -37,8 +42,9 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
   function buildService(
     providerPayload: unknown = validProviderPayload(),
     registry: ReturnType<typeof bootstrapRegistry> = bootstrapRegistry(),
+    envOverrides: Record<string, string> = {},
   ) {
-    Object.assign(process.env, requiredEnv);
+    Object.assign(process.env, requiredEnv, envOverrides);
     process.env.OPENAI_API_KEY = 'test-key';
     resetEnvCacheForTests();
     const openAiCreate = jest.fn().mockResolvedValue({
@@ -89,6 +95,7 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     await service.generate('registry-1');
 
     const request = openAiCreate.mock.calls[0][0];
+    expect(request.model).toBe('gpt-4o-gpt-5.6-sol');
     const userMessage = request.messages.find(
       (message: { role: string }) => message.role === 'user',
     );
@@ -188,11 +195,84 @@ describe('DiagnosisEditorialBriefGenerationService', () => {
     expect(result.provenance).toEqual(
       expect.objectContaining({
         provider: 'openai',
-        model: 'gpt-4o-mini',
+        model: 'gpt-4o-gpt-5.6-sol',
         diagnosisRegistryId: 'registry-1',
         promptVersion: 'diagnosis_editorial_brief_bootstrap.v2',
       }),
     );
+  });
+
+  it('uses the validated Editorial Brief model in the provider request, logs, and provenance', async () => {
+    const { service, openAiCreate } = buildService();
+    const logger = (service as unknown as {
+      logger: { log: (message: string) => void };
+    }).logger;
+    const logSpy = jest
+      .spyOn(logger, 'log')
+      .mockImplementation(() => undefined);
+
+    const result = await service.generate('registry-1');
+
+    expect(openAiCreate.mock.calls[0][0].model).toBe(
+      'gpt-4o-gpt-5.6-sol',
+    );
+    expect(result.provenance).toEqual(
+      expect.objectContaining({
+        provider: 'openai',
+        model: 'gpt-4o-gpt-5.6-sol',
+      }),
+    );
+    const structuredEvents = logSpy.mock.calls.map(([message]) =>
+      JSON.parse(message),
+    );
+    expect(structuredEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: 'diagnosis_editorial_brief.generate.prompt_metrics',
+          diagnosisRegistryId: 'registry-1',
+          provider: 'openai',
+          model: 'gpt-4o-gpt-5.6-sol',
+          attempt: 1,
+          timeoutMs: 45000,
+          promptCharacterCount: expect.any(Number),
+          approximatePromptTokenCount: expect.any(Number),
+          systemMessageLength: expect.any(Number),
+          userMessageLength: expect.any(Number),
+        }),
+        expect.objectContaining({
+          event: 'diagnosis_editorial_brief.generate.openai_success',
+          diagnosisRegistryId: 'registry-1',
+          provider: 'openai',
+          model: 'gpt-4o-gpt-5.6-sol',
+          attempt: 1,
+          timeoutMs: 45000,
+          elapsedMs: expect.any(Number),
+        }),
+      ]),
+    );
+  });
+
+  it('uses a changed Editorial Brief model from environment without source changes', async () => {
+    const { service, openAiCreate } = buildService(
+      validProviderPayload(),
+      bootstrapRegistry(),
+      { OPENAI_EDITORIAL_BRIEF_MODEL: 'gpt-4.1-mini' },
+    );
+
+    const result = await service.generate('registry-1');
+
+    expect(openAiCreate.mock.calls[0][0].model).toBe('gpt-4.1-mini');
+    expect(result.provenance.model).toBe('gpt-4.1-mini');
+  });
+
+  it('rejects unsupported AI provider configuration', () => {
+    Object.assign(process.env, requiredEnv, {
+      AI_PROVIDER: 'unsupported-provider',
+      OPENAI_EDITORIAL_BRIEF_MODEL: 'gpt-4.1-mini',
+    });
+    resetEnvCacheForTests();
+
+    expect(() => validateEnv()).toThrow(/AI_PROVIDER/);
   });
 
   it('resolves proposed mimics by accepted alias and normalized parenthetical identity without creating registry or graph artifacts', async () => {

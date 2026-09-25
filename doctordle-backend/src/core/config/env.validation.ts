@@ -27,6 +27,13 @@ const envSchema = z.object({
   CLERK_JWT_ISSUER: z.string().url(),
   CLERK_JWT_AUDIENCE: z.string().min(1),
   OPENAI_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  AI_PROVIDER: z
+    .preprocess(emptyToUndefined, z.enum(['openai']).optional())
+    .default('openai'),
+  OPENAI_EDITORIAL_BRIEF_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1),
+  ),
   HOST: z
     .preprocess(emptyToUndefined, z.string().min(1).optional())
     .default('0.0.0.0'),
