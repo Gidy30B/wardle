@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
   Activity,
-  ArrowLeft,
   BarChart3,
   BookOpen,
   BrainCircuit,
@@ -125,10 +124,10 @@ export default function Sidebar({
           ) : (
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
-                Editorial Console
+                {diagnosisNavigation ? 'Wardle Editorial' : 'Editorial Console'}
               </p>
               <h1 className="mt-1 text-lg font-semibold text-slate-100">
-                Wardle
+                {diagnosisNavigation ? 'Diagnosis Workspace' : 'Wardle'}
               </h1>
             </div>
           )}
@@ -194,36 +193,6 @@ function DiagnosisNavigation({
 }) {
   return (
     <div className="col-span-2 space-y-2 sm:col-span-3">
-      <NavLink
-        to="/editorial"
-        className={[
-          'flex min-w-fit items-center rounded-lg px-3 py-2 text-sm font-medium transition md:py-1.5',
-          collapsed ? 'justify-center' : 'gap-2 md:gap-3',
-          'text-slate-400 hover:bg-white/5 hover:text-slate-100',
-        ].join(' ')}
-      >
-        <ArrowLeft
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--color-navy-border)] bg-white/5 p-1.5 text-xs font-semibold"
-          aria-hidden="true"
-        />
-        {!collapsed ? (
-          <span className="whitespace-nowrap">Editorial Home</span>
-        ) : null}
-      </NavLink>
-
-      {!collapsed ? (
-        <div className="rounded-lg border border-[var(--color-navy-border)] bg-white/5 px-3 py-3">
-          <p className="truncate text-sm font-semibold text-slate-100">
-            {navigation.diagnosisName}
-          </p>
-          {navigation.diagnosisContext ? (
-            <p className="mt-1 truncate text-xs text-slate-400">
-              {navigation.diagnosisContext}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:block md:space-y-0.5">
         {navigation.items.map((item) => {
           const Icon = diagnosisWorkflowIcons[item.workflowId];

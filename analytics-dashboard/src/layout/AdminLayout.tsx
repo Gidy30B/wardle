@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import {
   SidebarNavigationProvider,
   type DiagnosisWorkspaceSidebarNavigation,
+  type DiagnosisWorkspaceTopbarContext,
 } from './SidebarNavigationContext';
 import Topbar from './Topbar';
 
@@ -32,12 +33,22 @@ export default function AdminLayout({
   const [collapsed, setCollapsed] = useState(false);
   const [diagnosisNavigation, setDiagnosisNavigation] =
     useState<DiagnosisWorkspaceSidebarNavigation | null>(null);
+  const [diagnosisTopbar, setDiagnosisTopbar] =
+    useState<DiagnosisWorkspaceTopbarContext | null>(null);
   const location = useLocation();
   const editorialShell = location.pathname.startsWith('/editorial');
+  const diagnosisWorkspacePath = location.pathname.startsWith(
+    '/editorial/diagnoses/',
+  );
 
   return (
     <SidebarNavigationProvider
-      value={{ diagnosisNavigation, setDiagnosisNavigation }}
+      value={{
+        diagnosisNavigation,
+        setDiagnosisNavigation,
+        diagnosisTopbar,
+        setDiagnosisTopbar,
+      }}
     >
       <div className="flex h-screen flex-col bg-[var(--color-navy)] text-slate-100 md:flex-row">
         <Sidebar
@@ -46,7 +57,7 @@ export default function AdminLayout({
           canAccessEditorial={access.canAccessEditorial}
           canAccessAdminOps={access.canAccessAdminOps}
           diagnosisNavigation={
-            location.pathname.startsWith('/editorial/diagnoses/')
+            diagnosisWorkspacePath
               ? diagnosisNavigation
               : null
           }
@@ -56,6 +67,9 @@ export default function AdminLayout({
           <Topbar
             title={title}
             subtitle={subtitle}
+            diagnosisBreadcrumb={
+              diagnosisWorkspacePath ? diagnosisTopbar : null
+            }
             displayName={user.displayName}
             email={user.email}
             role={user.role}

@@ -11,17 +11,24 @@ import type { WorkspaceWorkflowId } from '../features/editorial/workspace/viewMo
 
 export type DiagnosisWorkspaceSidebarNavigation = {
   kind: 'diagnosisWorkspace';
-  diagnosisName: string;
-  diagnosisContext: string | null;
   activeWorkflowId: WorkspaceWorkflowId;
   items: DiagnosisWorkspacePrimaryNavItem[];
   onSelectWorkflow: (workflowId: WorkspaceWorkflowId) => void;
+};
+
+export type DiagnosisWorkspaceTopbarContext = {
+  editorialTargetUrl: '/editorial';
+  diagnosisLabel: string;
 };
 
 export type SidebarNavigationContextValue = {
   diagnosisNavigation: DiagnosisWorkspaceSidebarNavigation | null;
   setDiagnosisNavigation: Dispatch<
     SetStateAction<DiagnosisWorkspaceSidebarNavigation | null>
+  >;
+  diagnosisTopbar: DiagnosisWorkspaceTopbarContext | null;
+  setDiagnosisTopbar: Dispatch<
+    SetStateAction<DiagnosisWorkspaceTopbarContext | null>
   >;
 };
 

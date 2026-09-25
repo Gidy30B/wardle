@@ -115,7 +115,10 @@ import {
   buildWorkflowNavigationViewModel,
   buildWorkflowSearchParams,
 } from "./workspace/viewModels/workflowNavigationViewModel";
-import { DIAGNOSIS_WORKSPACE_PRIMARY_NAV_ITEMS } from "./workspace/viewModels/diagnosisWorkspaceNavigation";
+import {
+  DIAGNOSIS_WORKSPACE_PRIMARY_NAV_ITEMS,
+  EDITORIAL_HOME_TARGET,
+} from "./workspace/viewModels/diagnosisWorkspaceNavigation";
 import {
   getWorkspaceActionPendingKey,
   runWorkspaceAction as runCentralizedWorkspaceAction,
@@ -132,7 +135,7 @@ import { useSidebarNavigation } from "../../layout/SidebarNavigationContext";
 export default function EditorialDiagnosisWorkspacePage() {
   const { diagnosisRegistryId } = useParams<{ diagnosisRegistryId: string }>();
   const access = useConsoleAccess();
-  const { setDiagnosisNavigation } = useSidebarNavigation();
+  const { setDiagnosisNavigation, setDiagnosisTopbar } = useSidebarNavigation();
   const { getToken } = useAuth();
   const client = useMemo(() => createApiClient(getToken), [getToken]);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -244,23 +247,9 @@ export default function EditorialDiagnosisWorkspacePage() {
     [workspace],
   );
   const diagnosisName =
-    workspace?.diagnosis.displayLabel ??
-    workspace?.diagnosis.canonicalName ??
+    workspace?.diagnosis.displayLabel?.trim() ||
+    workspace?.diagnosis.canonicalName?.trim() ||
     "Diagnosis workspace";
-  const diagnosisContext = useMemo(() => {
-    if (!workspace) {
-      return null;
-    }
-
-    return [
-      workspace.diagnosis.specialty,
-      workspace.diagnosis.category,
-      workspace.diagnosis.bodySystem,
-    ]
-      .filter((value): value is string => Boolean(value))
-      .map(formatLabel)
-      .join(" / ");
-  }, [workspace]);
   const rulesResponse = useMemo(
     () => toTeachingRulesResponse(workspace),
     [workspace],
@@ -405,6 +394,20 @@ export default function EditorialDiagnosisWorkspacePage() {
   }, [refreshWorkspace]);
 
   useEffect(() => {
+    if (!workspace) {
+      setDiagnosisTopbar(null);
+      return;
+    }
+
+    setDiagnosisTopbar({
+      editorialTargetUrl: EDITORIAL_HOME_TARGET,
+      diagnosisLabel: diagnosisName,
+    });
+
+    return () => setDiagnosisTopbar(null);
+  }, [diagnosisName, setDiagnosisTopbar, workspace]);
+
+  useEffect(() => {
     if (!workspace || !useWorkflowShell) {
       setDiagnosisNavigation(null);
       return;
@@ -412,8 +415,6 @@ export default function EditorialDiagnosisWorkspacePage() {
 
     setDiagnosisNavigation({
       kind: "diagnosisWorkspace",
-      diagnosisName,
-      diagnosisContext: diagnosisContext || null,
       activeWorkflowId: workflowNavigation.activeWorkflowId,
       items: DIAGNOSIS_WORKSPACE_PRIMARY_NAV_ITEMS,
       onSelectWorkflow: setActiveWorkflow,
@@ -421,8 +422,6 @@ export default function EditorialDiagnosisWorkspacePage() {
 
     return () => setDiagnosisNavigation(null);
   }, [
-    diagnosisContext,
-    diagnosisName,
     setActiveWorkflow,
     setDiagnosisNavigation,
     useWorkflowShell,
