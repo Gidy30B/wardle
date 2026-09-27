@@ -1,6 +1,4 @@
 import type { DiagnosisEditorialWorkspace } from '../../../api/admin';
-import { buildWorkspaceSemanticState } from './viewModels/workspaceSemanticState';
-import { buildWorkspacePresentationModeViewModel } from './viewModels/workspacePresentationModeViewModel';
 import { buildDiagnosisWorkspaceHeader } from './viewModels/diagnosisWorkspaceNavigation';
 import type { WorkspaceTab } from './workspaceTypes';
 import { WORKSPACE_TABS } from './workspaceTypes';
@@ -10,19 +8,13 @@ export function WorkspaceHeader({
 }: {
   workspace: DiagnosisEditorialWorkspace;
 }) {
-  const semanticState = buildWorkspaceSemanticState(workspace);
-  const presentation = buildWorkspacePresentationModeViewModel({
-    workspace,
-    semanticState,
-  });
   const header = buildDiagnosisWorkspaceHeader({
     diagnosis: workspace.diagnosis,
-    modeLabel: presentation.modeLabel.replace(' mode', ''),
   });
 
   return (
     <section className="border-b border-[var(--color-navy-border)] pb-5 text-white">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold uppercase sm:text-3xl">
             {header.diagnosisName}
@@ -31,9 +23,6 @@ export function WorkspaceHeader({
             <p className="mt-2 text-sm text-slate-400">{header.context}</p>
           ) : null}
         </div>
-        <span className="shrink-0 text-sm font-medium text-[var(--color-teal)]">
-          {header.modeLabel}
-        </span>
       </div>
     </section>
   );

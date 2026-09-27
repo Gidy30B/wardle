@@ -1,4 +1,4 @@
-import { Check, Search, WandSparkles } from 'lucide-react';
+import { Search, WandSparkles } from 'lucide-react';
 import { useState } from 'react';
 
 import type { DiagnosisRegistrySearchItem } from '../../../../api/admin.types.ts';
@@ -27,6 +27,7 @@ export function EditorialBriefBoard({
   selectedCandidateId,
   onRunAction,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
 }: {
   board: EditorialBriefBoardViewModel;
   actionAccess: WorkspaceActionAccess;
@@ -36,6 +37,7 @@ export function EditorialBriefBoard({
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: (input: { diagnosisRegistryId: string; candidateId: string; proposedMimicIndex: number; proposedCanonicalName?: string; proposedDisplayLabel?: string; proposedAliases?: string[] }) => Promise<{ ok: boolean; error?: string }>;
 }) {
   return (
     <div className="space-y-4">
@@ -68,6 +70,7 @@ export function EditorialBriefBoard({
         selectedCandidateId={selectedCandidateId}
         onRunAction={onRunAction}
         onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+        onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
       />
 
       <ScaffoldReadinessPanel board={board} />
@@ -82,13 +85,17 @@ export function EditorialBriefBoard({
   );
 }
 
-function BriefContent({ board }: { board: EditorialBriefBoardViewModel }) {
+export function BriefContent({
+  board,
+}: {
+  board: EditorialBriefBoardViewModel;
+}) {
   return (
     <CompactPanel
       title={
         board.needsReview
-          ? 'Governed Editorial Brief - review required'
-          : 'Governed Editorial Brief'
+          ? 'Governed Learning Priorities - review required'
+          : 'Governed Learning Priorities'
       }
       subtitle={board.summary ?? 'No summary has been recorded for this brief.'}
     >
@@ -100,7 +107,7 @@ function BriefContent({ board }: { board: EditorialBriefBoardViewModel }) {
             value={board.version === null ? 'None' : `v${board.version}`}
           />
           <BriefMetric
-            label="Generation-active"
+            label="Active for generation"
             value={board.activeForGeneration ? 'Yes' : 'No'}
           />
           <BriefMetric
@@ -111,12 +118,12 @@ function BriefContent({ board }: { board: EditorialBriefBoardViewModel }) {
 
         <div className="grid gap-3 lg:grid-cols-2">
           <BriefList
-            title="Learning goals"
+            title="Learning priorities"
             items={board.learningGoals}
             empty="No learning goals are present in the workspace projection."
           />
           <BriefList
-            title="Governed required mimics"
+            title="Required diagnostic mimics"
             items={board.requiredMimics}
             empty="Governed required mimics: 0"
           />
@@ -146,13 +153,14 @@ function BriefContent({ board }: { board: EditorialBriefBoardViewModel }) {
   );
 }
 
-function CandidateReviewArea({
+export function CandidateReviewArea({
   board,
   actionAccess,
   pendingAction,
   selectedCandidateId,
   onRunAction,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
 }: {
   board: EditorialBriefBoardViewModel;
   actionAccess: WorkspaceActionAccess;
@@ -162,6 +170,7 @@ function CandidateReviewArea({
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: (input: { diagnosisRegistryId: string; candidateId: string; proposedMimicIndex: number; proposedCanonicalName?: string; proposedDisplayLabel?: string; proposedAliases?: string[] }) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const selected =
     board.candidates.find((candidate) => candidate.id === selectedCandidateId) ??
@@ -170,11 +179,11 @@ function CandidateReviewArea({
 
   return (
     <CompactPanel
-      title="AI Editorial Brief Candidate"
+        title="Learning Priorities Candidate"
       subtitle={
         selected
-          ? 'AI-generated candidate content remains separate until accepted and applied.'
-          : 'No AI Editorial Brief candidate is available in the workspace projection.'
+          ? 'Candidate content remains separate until reviewed and applied.'
+          : 'No Learning Priorities candidate is available in the workspace projection.'
       }
       action={
         <StatusBadge
@@ -188,27 +197,28 @@ function CandidateReviewArea({
       {selected ? (
         <div className="space-y-4">
           <CandidateStatusStrip candidate={selected} />
-          <CandidateProposal candidate={selected} />
-          <CandidateMimics
-            candidate={selected}
-            pendingAction={pendingAction}
-            onRunAction={onRunAction}
-            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
-          />
-          <CandidateQuality candidate={selected} />
-          <CandidateProvenance candidate={selected} />
-          <CandidateHistory candidate={selected} />
           <WorkspaceReviewActionButtons
             actionIds={selected.actionIds}
             access={actionAccess}
             payload={{ candidateId: selected.id }}
             pendingAction={pendingAction}
             subjectId={selected.id}
-            subjectLabel="Editorial Brief candidate"
+            subjectLabel="Learning Priorities candidate"
             includeConfirmationActions
             confirmationMessage={selected.application.confirmationMessage}
             onRunAction={onRunAction}
           />
+          <CandidateProposal candidate={selected} />
+          <CandidateMimics
+            candidate={selected}
+            pendingAction={pendingAction}
+            onRunAction={onRunAction}
+            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+            onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
+          />
+          <CandidateQuality candidate={selected} />
+          <CandidateProvenance candidate={selected} />
+          <CandidateHistory candidate={selected} />
           {selected.application.failureReason ? (
             <p className="text-xs leading-5 text-amber-200">
               {selected.application.failureReason}
@@ -217,8 +227,8 @@ function CandidateReviewArea({
         </div>
       ) : (
         <p className="text-sm leading-6 text-slate-500">
-          Generate creates a candidate for human review; it does not create or
-          approve a governed Brief.
+          Generation creates a candidate for human review; it does not create or
+          approve governed Learning Priorities.
         </p>
       )}
 
@@ -252,15 +262,10 @@ function CandidateStatusStrip({
   candidate: EditorialBriefCandidatePacketViewModel;
 }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-2 sm:grid-cols-3">
       <BriefMetric label="Generation" value={candidate.status.generation} />
-      <BriefMetric
-        label="Automated assessment"
-        value={candidate.status.automatedAssessment}
-      />
-      <BriefMetric label="Candidate review" value={candidate.status.review} />
+      <BriefMetric label="Review" value={candidate.status.review} />
       <BriefMetric label="Application" value={candidate.status.application} />
-      <BriefMetric label="Governed Brief" value={candidate.status.governedBrief} />
     </div>
   );
 }
@@ -271,47 +276,46 @@ function CandidateProposal({
   candidate: EditorialBriefCandidatePacketViewModel;
 }) {
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="space-y-4">
+      <div className="grid gap-3 lg:grid-cols-2">
+      <section className="rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-4">
+        <p className="text-xs font-semibold uppercase text-slate-400">Clinical scope</p>
+        <p className="mt-2 text-sm leading-6 text-slate-200">{candidate.proposal.educationalScope ?? 'Not provided.'}</p>
+      </section>
+      <section className="rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-4">
+        <p className="text-xs font-semibold uppercase text-slate-400">Core clinical pattern</p>
+        <p className="mt-2 text-sm leading-6 text-slate-200">{candidate.proposal.coreClinicalPattern ?? 'Not provided.'}</p>
+      </section>
+      </div>
+      <PriorityList items={candidate.proposal.learningGoals} />
+      <details className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-300">Additional Clinical Detail</summary>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
       <BriefList
-        title="Educational scope"
-        items={single(candidate.proposal.educationalScope)}
-        empty="Educational scope not assessed."
-      />
+        title={`High-value findings (${candidate.proposal.highValueFindings.length})`}
+        items={candidate.proposal.highValueFindings} empty="None proposed." />
       <BriefList
-        title="Core clinical pattern"
-        items={single(candidate.proposal.coreClinicalPattern)}
-        empty="Core clinical pattern not assessed."
-      />
-      <BriefList
-        title="Learning goals"
-        items={candidate.proposal.learningGoals}
-        empty="No learning goals proposed."
-      />
-      <BriefList
-        title="High-value findings"
-        items={candidate.proposal.highValueFindings}
-        empty="No high-value findings proposed."
-      />
-      <BriefList
-        title="Investigations"
+        title={`Investigations (${candidate.proposal.investigations.length})`}
         items={candidate.proposal.investigations}
         empty="No investigations proposed."
       />
       <BriefList
-        title="Management anchors"
+        title={`Management priorities (${candidate.proposal.managementAnchors.length})`}
         items={candidate.proposal.managementAnchors}
         empty="No management anchors proposed."
       />
       <BriefList
-        title="Pitfalls"
+        title={`Common pitfalls (${candidate.proposal.pitfalls.length})`}
         items={candidate.proposal.pitfalls}
         empty="No pitfalls proposed."
       />
       <BriefList
-        title="Uncertainties"
+        title={`Clinical uncertainties (${candidate.proposal.uncertainties.length})`}
         items={candidate.proposal.uncertainties}
         empty="No uncertainties recorded."
       />
+        </div>
+      </details>
     </div>
   );
 }
@@ -321,6 +325,7 @@ function CandidateMimics({
   pendingAction,
   onRunAction,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
 }: {
   candidate: EditorialBriefCandidatePacketViewModel;
   pendingAction: string | null;
@@ -328,75 +333,44 @@ function CandidateMimics({
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: (input: { diagnosisRegistryId: string; candidateId: string; proposedMimicIndex: number; proposedCanonicalName?: string; proposedDisplayLabel?: string; proposedAliases?: string[] }) => Promise<{ ok: boolean; error?: string }>;
 }) {
   return (
-    <section className="rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-3">
+    <section className="rounded-lg border border-[var(--color-teal-border)] bg-[var(--color-teal-bg)]/35 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase text-slate-400">
-          Mimic identity proposals
+        <p className="text-sm font-semibold text-slate-100">
+          Diagnostic Mimics
         </p>
-        <span className="text-xs text-slate-500">
-          Proposed {candidate.mimicSummary.proposed} / Resolved identities{' '}
-          {candidate.mimicSummary.resolved} / Unresolved{' '}
-          {candidate.mimicSummary.unresolved}
+        <span className="text-xs text-slate-400">
+          {candidate.mimicSummary.proposed} proposed · {candidate.mimicSummary.resolved} resolved ·{' '}
+          {candidate.mimicSummary.registryCandidates} Registry candidate{candidate.mimicSummary.registryCandidates === 1 ? '' : 's'} ·{' '}
+          {candidate.mimicSummary.unresolved} unresolved
         </span>
       </div>
+      <p className="mt-2 text-xs leading-5 text-slate-400">
+        Identity resolution identifies the diagnosis; clinical relationship review remains part of Learning Priorities.
+      </p>
       {candidate.proposal.importantMimics.length ? (
-        <div className="mt-3 space-y-2">
+        <div className="mt-4 space-y-3">
           {candidate.proposal.importantMimics.map((mimic) => (
             <article
               key={mimic.id}
-              className="rounded-md border border-white/10 bg-white/[0.03] p-3"
+              className="rounded-lg border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-slate-100">
                   {mimic.proposedName}
                 </p>
                 <StatusBadge
-                  status={identityLabel(mimic)}
-                  tone={
-                    mimic.identityStatus === 'RESOLVED'
-                      ? mimic.resolutionSource === 'reviewer'
-                        ? 'success'
-                        : 'info'
-                      : 'warning'
-                  }
+                  status={mimic.presentationState.replace('_', ' ')}
+                  tone={mimicPresentationTone(mimic.presentationState)}
                 />
               </div>
-              {mimic.resolvedLabel ? (
-                <p className="mt-1 text-xs text-slate-400">
-                  Resolved to Registry: {mimic.resolvedLabel}
-                </p>
-              ) : null}
-              {mimic.reviewerResolution ? (
-                <p className="mt-1 text-xs text-teal-100/80">
-                  Reviewer resolution
-                  {mimic.reviewerResolution.decidedAt
-                    ? ` - ${formatDate(mimic.reviewerResolution.decidedAt)}`
-                    : ''}
-                  {mimic.reviewerResolution.rationale
-                    ? `: ${mimic.reviewerResolution.rationale}`
-                    : ''}
-                </p>
-              ) : null}
-              {mimic.whyConfused ? (
-                <p className="mt-2 text-sm leading-6 text-slate-300">
-                  {mimic.whyConfused}
-                </p>
-              ) : null}
-              {mimic.keyDiscriminator ? (
-                <p className="mt-1 text-sm leading-6 text-slate-400">
-                  Discriminator: {mimic.keyDiscriminator}
-                </p>
-              ) : null}
-              {mimic.suggestions.length ? (
-                <p className="mt-2 text-xs text-slate-500">
-                  Suggestions: {mimic.suggestions.join(', ')}
-                </p>
-              ) : null}
-              <p className="mt-2 text-xs text-amber-100/80">
-                Identity resolution is not clinical relationship approval.
-              </p>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <MimicReasoning label="Why it can be confused" value={mimic.whyConfused} />
+                <MimicReasoning label="Key discriminator" value={mimic.keyDiscriminator} />
+              </div>
+              <MimicIdentitySummary mimic={mimic} />
               {mimic.canResolveIdentity && onSearchDiagnosisRegistry ? (
                 <ResolveMimicIdentityForm
                   candidate={candidate}
@@ -404,6 +378,7 @@ function CandidateMimics({
                   pendingAction={pendingAction}
                   onRunAction={onRunAction}
                   onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+                  onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
                 />
               ) : null}
             </article>
@@ -418,12 +393,62 @@ function CandidateMimics({
   );
 }
 
+function MimicReasoning({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">{label}</p>
+      <p className="mt-1 text-sm leading-6 text-slate-300">{value ?? 'Not provided.'}</p>
+    </div>
+  );
+}
+
+function MimicIdentitySummary({
+  mimic,
+}: {
+  mimic: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number];
+}) {
+  if (mimic.presentationState === 'RESOLVED') {
+    return (
+      <div className="mt-3 rounded-md border border-[var(--color-green)]/25 bg-[var(--color-green)]/5 px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--color-green)]">Registry identity</p>
+        <p className="mt-1 text-sm font-medium text-slate-100">{mimic.resolvedLabel ?? mimic.resolvedDiagnosisRegistryId}</p>
+      </div>
+    );
+  }
+
+  if (mimic.presentationState === 'REGISTRY_CANDIDATE') {
+    return (
+      <div className="mt-3 rounded-md border border-sky-300/25 bg-sky-300/5 px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-sky-200">Proposed Registry identity</p>
+        <p className="mt-1 text-sm font-medium text-slate-100">{mimic.proposedName}</p>
+        <p className="mt-1 text-xs text-sky-100/80">Status: Awaiting Registry review</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-[var(--color-amber)]/25 bg-[var(--color-amber)]/5 px-3 py-2">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--color-amber)]">Registry identity</p>
+      <p className="mt-1 text-sm text-slate-200">Not resolved</p>
+    </div>
+  );
+}
+
+function mimicPresentationTone(
+  state: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number]['presentationState'],
+) {
+  if (state === 'RESOLVED') return 'success';
+  if (state === 'REGISTRY_CANDIDATE') return 'info';
+  return 'warning';
+}
+
 function ResolveMimicIdentityForm({
   candidate,
   mimic,
   pendingAction,
   onRunAction,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
 }: {
   candidate: EditorialBriefCandidatePacketViewModel;
   mimic: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number];
@@ -432,15 +457,19 @@ function ResolveMimicIdentityForm({
   onSearchDiagnosisRegistry: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: (input: { diagnosisRegistryId: string; candidateId: string; proposedMimicIndex: number; proposedCanonicalName?: string; proposedDisplayLabel?: string; proposedAliases?: string[] }) => Promise<{ ok: boolean; error?: string }>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [proposalMode, setProposalMode] = useState(false);
+  const [canonicalName, setCanonicalName] = useState(mimic.proposedName);
+  const [displayLabel, setDisplayLabel] = useState(mimic.proposedName);
+  const [aliases, setAliases] = useState('');
   const [query, setQuery] = useState(mimic.proposedName);
   const [results, setResults] = useState<DiagnosisRegistrySearchItem[]>([]);
-  const [selected, setSelected] = useState<DiagnosisRegistrySearchItem | null>(
-    null,
-  );
-  const [rationale, setRationale] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [creatingCandidate, setCreatingCandidate] = useState(false);
+  const [proposalError, setProposalError] = useState<string | null>(null);
   const subjectId = `${candidate.id}:mimic:${mimic.proposalIndex}`;
   const pendingKey = getWorkspaceActionPendingKey(
     'editorialBriefCandidate.resolveMimicIdentity',
@@ -452,7 +481,6 @@ function ResolveMimicIdentityForm({
     const trimmed = query.trim();
     if (!trimmed) {
       setResults([]);
-      setSelected(null);
       return;
     }
     setSearching(true);
@@ -460,11 +488,6 @@ function ResolveMimicIdentityForm({
     try {
       const matches = await onSearchDiagnosisRegistry(trimmed);
       setResults(matches);
-      setSelected((current) =>
-        current && matches.some((match) => match.id === current.id)
-          ? current
-          : null,
-      );
     } catch (error) {
       setSearchError(
         error instanceof Error ? error.message : 'Diagnosis search failed.',
@@ -474,28 +497,82 @@ function ResolveMimicIdentityForm({
     }
   }
 
-  function handleSubmit() {
-    if (!selected) return;
-    const label =
-      selected.displayLabel ?? selected.canonicalName ?? selected.id;
+  function handleSubmitResult(result: DiagnosisRegistrySearchItem) {
+    const label = result.displayLabel ?? result.canonicalName ?? result.id;
     onRunAction(
       'editorialBriefCandidate.resolveMimicIdentity',
       {
         candidateId: candidate.id,
         proposalIndex: mimic.proposalIndex,
-        selectedDiagnosisRegistryId: selected.id,
-        note:
-          rationale.trim() ||
-          `Resolve ${mimic.proposedName} to ${label}.`,
+        selectedDiagnosisRegistryId: result.id,
+        note: `Resolve ${mimic.proposedName} to ${label}.`,
         confirmed: true,
       },
       subjectId,
     );
   }
 
+  async function handleCreateRegistryCandidate() {
+    const proposedCanonicalName = canonicalName.trim();
+    const proposedDisplayLabel = displayLabel.trim();
+    if (!proposedCanonicalName || !proposedDisplayLabel) {
+      setProposalError(
+        'Proposed canonical diagnosis and display label are required.',
+      );
+      return;
+    }
+    if (!onCreateRegistryCandidateFromMimic || creatingCandidate) return;
+
+    setCreatingCandidate(true);
+    setProposalError(null);
+    const result = await onCreateRegistryCandidateFromMimic({
+      diagnosisRegistryId: candidate.diagnosisRegistryId,
+      candidateId: candidate.id,
+      proposedMimicIndex: mimic.proposalIndex,
+      proposedCanonicalName,
+      proposedDisplayLabel,
+      proposedAliases: aliases
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean),
+    });
+    setCreatingCandidate(false);
+    if (!result.ok) {
+      setProposalError(result.error ?? 'Registry Candidate creation failed.');
+      return;
+    }
+    setOpen(false);
+    setProposalMode(false);
+    setCanonicalName(mimic.proposedName);
+    setDisplayLabel(mimic.proposedName);
+    setAliases('');
+  }
+
   return (
-    <div className="mt-3 rounded-md border border-white/10 bg-slate-950/30 p-3">
-      <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="mt-3">
+      <Btn variant="primary" onClick={() => setOpen(true)} disabled={disabled}>
+        {mimic.presentationState === 'RESOLVED' ? 'Change identity' : 'Resolve identity'}
+      </Btn>
+      {open ? <div className="mt-3 rounded-md border border-teal-300/30 bg-slate-950/80 p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-300">Resolve diagnosis identity</p>
+      <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">Clinical context</p>
+      <p className="mt-2 text-sm font-semibold text-slate-100">{mimic.proposedName}</p>
+      <p className="mt-2 text-[11px] font-semibold uppercase text-slate-500">Why it can be confused</p>
+      <p className="text-sm text-slate-300">{mimic.whyConfused ?? 'Not provided.'}</p>
+      <p className="mt-2 text-[11px] font-semibold uppercase text-slate-500">Key discriminator</p>
+      <p className="text-sm text-slate-300">{mimic.keyDiscriminator ?? 'Not provided.'}</p>
+      {proposalMode ? <>
+      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.12em] text-slate-300">Propose Registry diagnosis</p>
+      <div className="mt-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">Original AI/source proposal</p>
+        <p className="mt-1 text-sm text-slate-200">{mimic.proposedName}</p>
+      </div>
+      <label className="mt-2 block text-xs text-slate-400">Proposed canonical diagnosis<input value={canonicalName} onChange={(event) => setCanonicalName(event.target.value)} className="mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" /></label>
+      <label className="mt-2 block text-xs text-slate-400">Display label<input value={displayLabel} onChange={(event) => setDisplayLabel(event.target.value)} className="mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" /></label>
+      <label className="mt-2 block text-xs text-slate-400">Aliases<input value={aliases} onChange={(event) => setAliases(event.target.value)} placeholder="Optional, comma-separated" className="mt-1 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100" /></label>
+      {proposalError ? <p className="mt-2 text-xs text-rose-200">{proposalError}</p> : null}
+      </> : null}
+      {!proposalMode ? <><p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">Registry identity</p><div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -506,52 +583,45 @@ function ResolveMimicIdentityForm({
           <Search className="h-3.5 w-3.5" />
           {searching ? 'Searching' : 'Search'}
         </Btn>
-      </div>
+      </div></> : null}
       {searchError ? (
         <p className="mt-2 text-xs text-rose-200">{searchError}</p>
       ) : null}
       {results.length ? (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-2 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">Search results</p>
           {results.map((result) => {
             const label =
               result.displayLabel ?? result.canonicalName ?? result.id;
-            const active = selected?.id === result.id;
             return (
-              <button
+              <div
                 key={result.id}
-                type="button"
-                onClick={() => setSelected(result)}
                 className={[
-                  'rounded-md border px-2.5 py-1.5 text-left text-xs transition',
-                  active
-                    ? 'border-teal-300/60 bg-teal-300/10 text-teal-100'
-                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]',
+                  'rounded-md border p-3 text-left text-xs transition',
+                  'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]',
                 ].join(' ')}
               >
-                {label}
-              </button>
+                <p className="font-semibold text-slate-100">{label}</p>
+                <p className="mt-1 text-slate-400">Canonical identity: {result.canonicalName}</p>
+                {result.matchSource ? <p className="mt-1 text-slate-400">Matched by: {result.matchSource}</p> : null}
+                {result.aliasPreview?.length ? <p className="mt-1 text-slate-400">Aliases: {result.aliasPreview.join(' · ')}</p> : null}
+                {result.category || result.bodySystem || result.specialty ? <p className="mt-1 text-slate-400">{[result.category, result.bodySystem, result.specialty].filter(Boolean).join(' · ')}</p> : null}
+                <p className="mt-1 text-slate-400">Status: {result.status}</p>
+                <Btn variant="primary" onClick={() => handleSubmitResult(result)} disabled={disabled}>
+                  Use this diagnosis
+                </Btn>
+              </div>
             );
           })}
         </div>
       ) : null}
-      {selected ? (
-        <textarea
-          value={rationale}
-          onChange={(event) => setRationale(event.target.value)}
-          className="mt-2 min-h-20 w-full rounded-md border border-white/10 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-300/60"
-          placeholder="Reviewer rationale"
-        />
-      ) : null}
-      <div className="mt-2 flex justify-end">
-        <Btn
-          variant="primary"
-          onClick={handleSubmit}
-          disabled={disabled || !selected}
-        >
-          <Check className="h-3.5 w-3.5" />
-          Resolve identity
-        </Btn>
+      {!proposalMode ? <div className="mt-3 flex items-center justify-between gap-2"><p className="text-xs text-slate-400">No suitable Registry diagnosis?</p><Btn onClick={() => setProposalMode(true)}>Propose new Registry diagnosis</Btn></div> : null}
+      <div className="mt-2 flex flex-wrap justify-between gap-2">
+        {onCreateRegistryCandidateFromMimic && proposalMode ? <Btn variant="primary" onClick={handleCreateRegistryCandidate} disabled={creatingCandidate}>{creatingCandidate ? 'Creating Registry candidate…' : 'Create Registry candidate'}</Btn> : null}
+        {proposalMode ? <Btn onClick={() => setProposalMode(false)} disabled={creatingCandidate}>Back to Registry search</Btn> : null}
+        <Btn onClick={() => setOpen(false)} disabled={creatingCandidate}>Close</Btn>
       </div>
+    </div> : null}
     </div>
   );
 }
@@ -675,8 +745,8 @@ function ScaffoldReadinessPanel({
 }) {
   return (
     <CompactPanel
-      title="Scaffold readiness"
-      subtitle="Backend readiness projection for Editorial Brief and Teaching Rules."
+      title="Authoring readiness"
+      subtitle="Backend readiness projection for Learning Priorities and Clinical Teaching Points."
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -702,7 +772,7 @@ function ScaffoldReadinessPanel({
   );
 }
 
-function BriefActionPanel({
+export function BriefActionPanel({
   board,
   actionAccess,
   pendingAction,
@@ -732,11 +802,11 @@ function BriefActionPanel({
     (!canGenerate ? 'Editorial access is required to generate the brief.' : null);
 
   return (
-    <CompactPanel title="Governed actions">
+    <CompactPanel title="Governed Learning Priorities">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-56 flex-1 text-sm leading-6 text-slate-400">
-          Brief generation creates a draft for human review. Brief review controls
-          scaffold use and does not publish learner-facing content.
+          Generation creates a draft for human review. Review controls use of
+          Learning Priorities and does not publish learner-facing content.
         </p>
         {generate ? (
           <Btn
@@ -823,6 +893,30 @@ function BriefList({
   );
 }
 
+function PriorityList({ items }: { items: string[] }) {
+  return (
+    <section className="rounded-lg border border-[var(--color-navy-border)] bg-white/[0.03] p-4">
+      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+        Learning Priorities ({items.length})
+      </p>
+      {items.length ? (
+        <ol className="mt-3 space-y-3">
+          {items.map((item, index) => (
+            <li key={item} className="flex gap-3 text-sm leading-6 text-slate-200">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--color-teal)]/35 text-xs font-semibold text-[var(--color-teal)]">
+                {index + 1}
+              </span>
+              <span>{item}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-3 text-sm leading-6 text-slate-500">No learning priorities proposed.</p>
+      )}
+    </section>
+  );
+}
+
 function reviewPayload(
   actionId: WorkspaceActionId | undefined,
   board: EditorialBriefBoardViewModel,
@@ -847,20 +941,6 @@ function reviewPayload(
     expectedVersion,
     note: 'Workspace Editorial Brief changes requested.',
   };
-}
-
-function single(value: string | null): string[] {
-  return value ? [value] : [];
-}
-
-function identityLabel(
-  mimic: EditorialBriefCandidatePacketViewModel['proposal']['importantMimics'][number],
-) {
-  if (mimic.resolutionSource === 'reviewer') return 'Reviewer resolved';
-  if (mimic.resolutionSource === 'automatic') return 'Automatically resolved';
-  if (mimic.identityStatus === 'AMBIGUOUS') return 'Ambiguous identity';
-  if (mimic.identityStatus === 'SELF') return 'Self proposal';
-  return 'Unresolved identity';
 }
 
 function formatDate(value: string) {

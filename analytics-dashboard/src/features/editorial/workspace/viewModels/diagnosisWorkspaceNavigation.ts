@@ -29,7 +29,7 @@ export function buildDiagnosisWorkspaceHeader(input: {
     category?: string | null;
     bodySystem?: string | null;
   };
-  modeLabel: string;
+  modeLabel?: string;
 }) {
   const diagnosisName =
     nonEmpty(input.diagnosis.displayLabel) ??
@@ -53,7 +53,7 @@ export function buildDiagnosisWorkspaceHeader(input: {
     },
     diagnosisName,
     context: context || null,
-    modeLabel: input.modeLabel,
+    modeLabel: input.modeLabel ?? null,
   };
 }
 

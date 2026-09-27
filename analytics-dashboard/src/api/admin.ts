@@ -867,6 +867,27 @@ export function generateDiagnosisEditorialBrief(
   );
 }
 
+export function createRegistryCandidateFromLearningPrioritiesMimic(
+  client: ApiClient,
+  input: {
+    diagnosisRegistryId: string;
+    candidateId: string;
+    proposedMimicIndex: number;
+    proposedCanonicalName?: string;
+    proposedDisplayLabel?: string;
+    proposedAliases?: string[];
+  },
+) {
+  return client.post<DiagnosisRegistryCandidate>(
+    `/admin/diagnosis-workspace/${input.diagnosisRegistryId}/editorial-brief-candidates/${input.candidateId}/mimics/${input.proposedMimicIndex}/create-registry-candidate`,
+    {
+      proposedCanonicalName: input.proposedCanonicalName,
+      proposedDisplayLabel: input.proposedDisplayLabel,
+      proposedAliases: input.proposedAliases,
+    },
+  );
+}
+
 export function getDiagnosisEditorialBriefCandidates(
   client: ApiClient,
   diagnosisRegistryId: string,

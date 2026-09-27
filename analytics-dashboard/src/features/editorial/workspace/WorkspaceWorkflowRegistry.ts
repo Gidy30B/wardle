@@ -34,6 +34,14 @@ export type WorkspaceWorkflowComponentProps = {
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: (input: {
+    diagnosisRegistryId: string;
+    candidateId: string;
+    proposedMimicIndex: number;
+    proposedCanonicalName?: string;
+    proposedDisplayLabel?: string;
+    proposedAliases?: string[];
+  }) => Promise<{ ok: boolean; error?: string }>;
   onNavigate?: (target: {
     workflowId: WorkspaceWorkflowId;
     boardId?: WorkspaceBoardId | null;

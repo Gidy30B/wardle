@@ -16,6 +16,7 @@ import { WorkspaceHeader } from './WorkspaceHeader.tsx';
 import { WorkspaceReviewRail } from './WorkspaceReviewRail.tsx';
 import { WorkspaceStatusStrip } from './WorkspaceStatusStrip.tsx';
 import { WORKSPACE_WORKFLOW_COMPONENTS } from './WorkspaceWorkflowRegistry.ts';
+import type { WorkspaceWorkflowComponentProps } from './WorkspaceWorkflowRegistry.ts';
 import { buildEditorialWorkflowViewModel } from './viewModels/editorialWorkflowViewModel.ts';
 import type { WorkflowTone } from './viewModels/editorialWorkflowViewModel.ts';
 import type {
@@ -43,6 +44,7 @@ export function WorkspacePageShell({
   onRunAction,
   onUpdateTeachingRule,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
   onWorkflowTargetChange,
 }: {
   workspace: DiagnosisEditorialWorkspace;
@@ -59,6 +61,7 @@ export function WorkspacePageShell({
   onSearchDiagnosisRegistry?: (
     query: string,
   ) => Promise<DiagnosisRegistrySearchItem[]>;
+  onCreateRegistryCandidateFromMimic?: WorkspaceWorkflowComponentProps['onCreateRegistryCandidateFromMimic'];
   onWorkflowTargetChange: (target: {
     workflowId: WorkspaceWorkflowId;
     boardId?: WorkspaceBoardId | null;
@@ -103,13 +106,15 @@ export function WorkspacePageShell({
   return (
     <div className="space-y-0">
       <WorkspaceHeader workspace={workspace} />
-      <WorkspaceStatusStrip
-        diagnosisName={viewModel.diagnosis.name}
-        activeWorkflow={viewModel.workflows[navigation.activeWorkflowId]}
-        blockerCount={blockerCount}
-        warningCount={warningCount}
-        workflowHealth={workflowHealth}
-      />
+      {navigation.activeWorkflowId !== 'teaching' ? (
+        <WorkspaceStatusStrip
+          diagnosisName={viewModel.diagnosis.name}
+          activeWorkflow={viewModel.workflows[navigation.activeWorkflowId]}
+          blockerCount={blockerCount}
+          warningCount={warningCount}
+          workflowHealth={workflowHealth}
+        />
+      ) : null}
 
       <div className="pt-5">
         <ActionFeedback
@@ -128,7 +133,8 @@ export function WorkspacePageShell({
             activePacketTarget={navigation.activePacketTarget}
             onRunAction={onRunAction}
             onUpdateTeachingRule={onUpdateTeachingRule}
-            onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+        onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+        onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
             onNavigate={onWorkflowTargetChange}
           />
         </main>

@@ -35,12 +35,38 @@ export type WorkspacePopulationStage = {
   tone: 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 };
 
+export type TeachingPlanStageId = 'brief' | 'rules' | 'scaffold';
+
+export type TeachingPlanStage = {
+  id: TeachingPlanStageId;
+  label: 'Learning Priorities' | 'Clinical Teaching Points' | 'Ready for Authoring';
+  status: string;
+  detail: string;
+  state: 'complete' | 'current' | 'waiting' | 'blocked' | 'ready';
+  tone: 'success' | 'warning' | 'danger' | 'neutral';
+};
+
+export type TeachingPlanFrameViewModel = {
+  status: 'Blocked' | 'In review' | 'Ready';
+  tone: 'success' | 'warning' | 'danger' | 'neutral';
+  summary: string;
+  blockerCount: number;
+  warningCount: number;
+  nextAction: {
+    kind: string;
+    label: string;
+    reason: string;
+  };
+  stages: TeachingPlanStage[];
+};
+
 export type WorkspacePresentationModeViewModel = {
   mode: WorkspacePresentationMode;
   modeLabel: string;
   modeSummary: string;
   primaryWorkflowId: WorkspaceWorkflowId;
   primaryAction: WorkspaceSemanticState['nextAction'];
+  teachingPlanFrame: TeachingPlanFrameViewModel;
   population: {
     title: string;
     stages: WorkspacePopulationStage[];
@@ -67,6 +93,11 @@ export function buildWorkspacePresentationModeViewModel(input: {
     mode === 'POPULATION'
       ? populationPrimaryAction(workspace, semanticState, stages)
       : semanticState.nextAction;
+  const teachingPlanFrame = buildTeachingPlanFrame({
+    workspace,
+    semanticState,
+    nextAction: primaryAction,
+  });
 
   return {
     mode,
@@ -77,6 +108,7 @@ export function buildWorkspacePresentationModeViewModel(input: {
         : 'Current governed Teaching Plan is established; maintain and extend it safely.',
     primaryWorkflowId: 'teaching',
     primaryAction,
+    teachingPlanFrame,
     population: {
       title: 'Build Teaching Plan',
       stages,
@@ -85,6 +117,175 @@ export function buildWorkspacePresentationModeViewModel(input: {
     navigation:
       mode === 'POPULATION' ? populationNavigation() : maintenanceNavigation(),
   };
+}
+
+export function buildTeachingPlanFrame(input: {
+  workspace: DiagnosisEditorialWorkspace;
+  semanticState: WorkspaceSemanticState;
+  nextAction?: WorkspaceSemanticState['nextAction'];
+}): TeachingPlanFrameViewModel {
+  const { workspace, semanticState } = input;
+  const nextAction = input.nextAction ?? semanticState.nextAction;
+  const candidate = latestBriefCandidate(workspace);
+  const briefApproved =
+    semanticState.learningPriorities.authoritative ||
+    workspace.scaffoldReadiness?.authority.brief.authoritative === true;
+  const rulesApproved =
+    (workspace.scaffoldReadiness?.authority.teachingRules.authoritativeRuleIds
+      .length ?? 0) > 0 &&
+    (workspace.scaffoldReadiness?.authority.teachingRules.unsatisfiedObligations
+      .length ?? 0) === 0;
+  const scaffoldReady = Boolean(
+    workspace.scaffoldReadiness?.scaffold.ready ||
+      workspace.scaffoldReadiness?.authority.ready,
+  );
+  const scaffoldBlocked =
+    (workspace.scaffoldReadiness?.metadata.blockers.length ?? 0) > 0 ||
+    (workspace.scaffoldReadiness?.scaffold.blockers.length ?? 0) > 0 ||
+    semanticState.findings.blockers.length > 0;
+  const briefStage: TeachingPlanStage = briefApproved
+    ? {
+        id: 'brief',
+        label: 'Learning Priorities',
+        status: 'Approved',
+        detail: 'Governed learning priorities are established.',
+        state: 'complete',
+        tone: 'success',
+      }
+    : candidate?.applicationStatus === 'SUCCESS'
+      ? {
+          id: 'brief',
+          label: 'Learning Priorities',
+          status: 'Awaiting approval',
+          detail: 'Candidate content is applied and awaiting governance review.',
+          state: 'current',
+          tone: 'warning',
+        }
+      : candidate?.reviewStatus === 'ACCEPTED'
+        ? {
+            id: 'brief',
+            label: 'Learning Priorities',
+            status: 'Awaiting application',
+            detail: 'Candidate review is complete; application remains separate.',
+            state: 'current',
+            tone: 'warning',
+          }
+        : candidate?.reviewStatus === 'PENDING_REVIEW' || candidate?.reviewStatus === 'NEEDS_CHANGES'
+          ? {
+              id: 'brief',
+              label: 'Learning Priorities',
+              status: 'In review',
+              detail: 'Review the candidate and resolve diagnostic mimic identities.',
+              state: 'current',
+              tone: 'warning',
+            }
+          : {
+              id: 'brief',
+              label: 'Learning Priorities',
+              status: 'Waiting',
+              detail: 'Define the learning priorities required for review.',
+              state: 'current',
+              tone: 'neutral',
+            };
+  const rulesStage: TeachingPlanStage = !briefApproved
+    ? {
+        id: 'rules',
+        label: 'Clinical Teaching Points',
+        status: 'Waiting',
+        detail: 'Requires governed Learning Priorities.',
+        state: 'waiting',
+        tone: 'neutral',
+      }
+    : semanticState.clinicalTeachingPoints.needsReviewCount > 0 ||
+        semanticState.clinicalTeachingPoints.candidateCount > 0
+      ? {
+          id: 'rules',
+          label: 'Clinical Teaching Points',
+          status: 'In review',
+          detail: 'Review the clinical teaching points required for authoring.',
+          state: 'current',
+          tone: 'warning',
+        }
+      : rulesApproved
+        ? {
+            id: 'rules',
+            label: 'Clinical Teaching Points',
+            status: 'Approved',
+            detail: 'Required clinical teaching points are governed.',
+            state: 'complete',
+            tone: 'success',
+          }
+        : {
+            id: 'rules',
+            label: 'Clinical Teaching Points',
+            status: 'Waiting',
+            detail: 'Clinical teaching points have not been prepared yet.',
+            state: 'waiting',
+            tone: 'neutral',
+          };
+  const scaffoldStage: TeachingPlanStage = scaffoldReady
+    ? {
+        id: 'scaffold',
+        label: 'Ready for Authoring',
+        status: 'Ready',
+        detail: 'Education and Clinical Case authoring can proceed.',
+        state: 'ready',
+        tone: 'success',
+      }
+    : scaffoldBlocked
+      ? {
+          id: 'scaffold',
+          label: 'Ready for Authoring',
+          status: 'Blocked',
+          detail: 'Teaching Plan is not yet ready.',
+          state: 'blocked',
+          tone: 'danger',
+        }
+      : {
+          id: 'scaffold',
+          label: 'Ready for Authoring',
+          status: 'Waiting',
+          detail: 'Teaching Plan readiness is still being established.',
+          state: 'waiting',
+          tone: 'neutral',
+        };
+  const status = semanticState.teachingPlan.state === 'READY'
+    ? 'Ready'
+    : semanticState.teachingPlan.state === 'BLOCKED'
+      ? 'Blocked'
+      : 'In review';
+
+  return {
+    status,
+    tone: status === 'Ready' ? 'success' : status === 'Blocked' ? 'danger' : 'warning',
+    summary:
+      'Define the learning priorities and clinical teaching points required before Education and Clinical Case authoring.',
+    blockerCount: semanticState.scopedCounts.teachingPlanBlockers,
+    warningCount: semanticState.scopedCounts.teachingPlanWarnings,
+    nextAction: {
+      kind: nextAction.kind,
+      label: visibleTeachingPlanActionLabel(nextAction),
+      reason: nextAction.reason,
+    },
+    stages: [briefStage, rulesStage, scaffoldStage],
+  };
+}
+
+function visibleTeachingPlanActionLabel(action: WorkspaceSemanticState['nextAction']) {
+  if (action.kind.includes('review-learning-priorities')) return 'Review Learning Priorities';
+  if (action.kind.includes('apply-learning-priorities')) return 'Apply Learning Priorities';
+  if (action.kind.includes('approve-learning-priorities')) return 'Approve Learning Priorities';
+  if (
+    action.kind.includes('review-clinical-teaching-points') ||
+    action.kind.includes('complete-clinical-teaching-point')
+  ) {
+    return 'Review Clinical Teaching Points';
+  }
+  if (action.kind.includes('resolve') && action.kind.includes('authoring')) {
+    return 'Resolve authoring readiness blockers';
+  }
+  if (action.kind === 'start-teaching-plan') return 'Build the clinical teaching plan';
+  return action.label;
 }
 
 function hasEstablishedTeachingPlan(
@@ -112,12 +313,13 @@ function buildPopulationStages(
   workspace: DiagnosisEditorialWorkspace,
   semanticState: WorkspaceSemanticState,
 ): WorkspacePopulationStage[] {
-  const briefCandidate = latestBriefCandidateStatus(workspace);
+  const briefCandidate = latestBriefCandidate(workspace);
   const hasBrief = Boolean(workspace.editorialBrief.version);
   const briefStatus = workspace.editorialBrief.status ?? null;
   const learningState = learningPriorityStageState({
     semanticState,
-    briefCandidate,
+    briefCandidateReview: briefCandidate?.reviewStatus ?? null,
+    briefCandidateApplication: briefCandidate?.applicationStatus ?? null,
     hasBrief,
     briefStatus,
   });
@@ -181,7 +383,8 @@ function buildPopulationStages(
 
 function learningPriorityStageState(input: {
   semanticState: WorkspaceSemanticState;
-  briefCandidate: string | null;
+  briefCandidateReview: string | null;
+  briefCandidateApplication: string | null;
   hasBrief: boolean;
   briefStatus: string | null;
 }): Omit<WorkspacePopulationStage, 'id' | 'label'> {
@@ -194,10 +397,18 @@ function learningPriorityStageState(input: {
       tone: 'success',
     };
   }
+  if (input.briefCandidateApplication === 'SUCCESS' && input.hasBrief) {
+    return {
+      state: 'NEEDS_REVIEW',
+      status: 'Awaiting approval',
+      detail: 'Applied learning-priority material awaits exact-current approval.',
+      ownerCue: 'Clinical editor',
+      tone: 'warning',
+    };
+  }
   if (
-    input.briefCandidate === 'PENDING_REVIEW' ||
-    input.briefCandidate === 'ACCEPTED' ||
-    input.briefCandidate === 'NEEDS_CHANGES'
+    input.briefCandidateReview === 'PENDING_REVIEW' ||
+    input.briefCandidateReview === 'NEEDS_CHANGES'
   ) {
     return {
       state: 'PREPARED_FOR_REVIEW',
@@ -205,6 +416,16 @@ function learningPriorityStageState(input: {
       detail:
         'Candidate learning priorities are prepared but do not establish authority.',
       ownerCue: 'Ready for clinical review',
+      tone: 'warning',
+    };
+  }
+  if (input.briefCandidateReview === 'ACCEPTED') {
+    return {
+      state: 'PREPARED_FOR_REVIEW',
+      status: 'Reviewed for application',
+      detail:
+        'Candidate learning priorities were reviewed and await separate controlled application.',
+      ownerCue: 'Ready for controlled application',
       tone: 'warning',
     };
   }
@@ -287,6 +508,7 @@ function reviewStageState(
   workspace: DiagnosisEditorialWorkspace,
   semanticState: WorkspaceSemanticState,
 ): Omit<WorkspacePopulationStage, 'id' | 'label'> {
+  const candidate = latestBriefCandidate(workspace);
   const unsatisfiedObligation =
     workspace.scaffoldReadiness?.authority.teachingRules
       .unsatisfiedObligations[0];
@@ -306,6 +528,40 @@ function reviewStageState(
       detail: 'Canonical readiness says the Teaching Plan is ready.',
       ownerCue: 'Governance / senior review',
       tone: 'success',
+    };
+  }
+  if (
+    candidate?.reviewStatus === 'PENDING_REVIEW' ||
+    candidate?.reviewStatus === 'NEEDS_CHANGES'
+  ) {
+    return {
+      state: 'NEEDS_REVIEW',
+      status: 'Candidate review',
+      detail: 'Candidate learning priorities require clinical review.',
+      ownerCue: 'Clinical editor',
+      tone: 'warning',
+    };
+  }
+  if (
+    candidate?.reviewStatus === 'ACCEPTED' &&
+    candidate.applicationStatus !== 'SUCCESS'
+  ) {
+    return {
+      state: 'NEEDS_REVIEW',
+      status: 'Awaiting application',
+      detail:
+        'Accepted learning priorities await separate controlled application.',
+      ownerCue: 'Editorial / knowledge steward',
+      tone: 'warning',
+    };
+  }
+  if (candidate?.applicationStatus === 'SUCCESS' && workspace.editorialBrief.version) {
+    return {
+      state: 'NEEDS_REVIEW',
+      status: 'Awaiting approval',
+      detail: 'Learning priorities await governed approval.',
+      ownerCue: 'Clinical editor',
+      tone: 'warning',
     };
   }
   if (semanticState.teachingPlan.blockers.length) {
@@ -343,6 +599,18 @@ function populationPrimaryAction(
     };
   }
   if (learning?.state === 'PREPARED_FOR_REVIEW') {
+    const candidate = latestBriefCandidate(workspace);
+    if (
+      candidate?.reviewStatus === 'ACCEPTED' &&
+      candidate.applicationStatus !== 'SUCCESS'
+    ) {
+      return {
+        kind: 'apply-learning-priorities',
+        label: 'Apply learning priorities',
+        reason:
+          'Candidate review is complete; applying remains separate from approval.',
+      };
+    }
     return {
       kind: 'review-learning-priorities',
       label: 'Review learning priorities',
@@ -529,11 +797,11 @@ function maintenanceNavigation(): WorkspaceWorkflowNavItem[] {
   ];
 }
 
-function latestBriefCandidateStatus(workspace: DiagnosisEditorialWorkspace) {
+function latestBriefCandidate(workspace: DiagnosisEditorialWorkspace) {
   return [...(workspace.editorialBriefCandidates?.items ?? [])].sort(
     (left, right) =>
       (right.generatedAt ?? '').localeCompare(left.generatedAt ?? ''),
-  )[0]?.reviewStatus ?? null;
+  )[0] ?? null;
 }
 
 function identityDetail(workspace: DiagnosisEditorialWorkspace): string {

@@ -294,6 +294,7 @@ export type EditorialBriefBoardViewModel = WorkflowBoardSummary & {
 export type EditorialBriefCandidatePacketViewModel = {
   type: 'editorialBriefCandidate';
   id: string;
+  diagnosisRegistryId: string;
   title: string;
   tone: WorkflowTone;
   status: {
@@ -330,6 +331,7 @@ export type EditorialBriefCandidatePacketViewModel = {
   mimicSummary: {
     proposed: number;
     resolved: number;
+    registryCandidates: number;
     ambiguous: number;
     unresolved: number;
     self: number;
@@ -362,6 +364,7 @@ export type EditorialBriefMimicProposalViewModel = {
   whyConfused: string | null;
   keyDiscriminator: string | null;
   identityStatus: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED' | 'SELF';
+  presentationState: 'RESOLVED' | 'REGISTRY_CANDIDATE' | 'UNRESOLVED';
   resolutionSource:
     | 'automatic'
     | 'reviewer'
@@ -370,6 +373,7 @@ export type EditorialBriefMimicProposalViewModel = {
     | 'self';
   resolvedLabel: string | null;
   resolvedDiagnosisRegistryId: string | null;
+  registryCandidateId?: string | null;
   reviewerResolution: {
     id: string;
     reviewerUserId: string | null;
@@ -1205,6 +1209,7 @@ function buildEditorialBriefCandidatePacket(
   return {
     type: 'editorialBriefCandidate',
     id: candidate.id,
+    diagnosisRegistryId: candidate.diagnosisRegistryId,
     title: `Editorial Brief Candidate ${candidate.generatedAt ? formatDate(candidate.generatedAt) : candidate.id}`,
     tone,
     status: {
@@ -1255,13 +1260,16 @@ function buildEditorialBriefCandidatePacket(
     mimicSummary: {
       proposed: mimicProposals.length,
       resolved: mimicProposals.filter(
-        (mimic) => mimic.identityStatus === 'RESOLVED',
+        (mimic) => mimic.presentationState === 'RESOLVED',
+      ).length,
+      registryCandidates: mimicProposals.filter(
+        (mimic) => mimic.presentationState === 'REGISTRY_CANDIDATE',
       ).length,
       ambiguous: mimicProposals.filter(
         (mimic) => mimic.identityStatus === 'AMBIGUOUS',
       ).length,
       unresolved: mimicProposals.filter(
-        (mimic) => mimic.identityStatus === 'UNRESOLVED',
+        (mimic) => mimic.presentationState === 'UNRESOLVED',
       ).length,
       self: mimicProposals.filter((mimic) => mimic.identityStatus === 'SELF')
         .length,
@@ -1363,6 +1371,9 @@ function editorialBriefMimicProposals(
   ];
   const fallback = recordArray(generatedDraft.importantMimics);
   const rows = candidates.length ? candidates : fallback;
+  const projections = Array.isArray((candidate as any).mimicIdentityProjection)
+    ? (candidate as any).mimicIdentityProjection
+    : [];
 
   return rows.map((row, index) => {
     const resolution = recordValue(row.resolution);
@@ -1371,13 +1382,28 @@ function editorialBriefMimicProposals(
       candidate.diagnosisRegistryId,
     );
     const reviewerResolution = reviewerResolutions.get(index);
-    const status = reviewerResolution ? 'RESOLVED' : automaticStatus;
+    const projection = projections[index] ?? {};
+    const projectedId = stringValue(projection.diagnosisRegistryId);
+    const status = reviewerResolution || projectedId
+      ? 'RESOLVED'
+      : stringValue(projection.registryCandidateId)
+        ? 'AMBIGUOUS'
+        : automaticStatus;
     const selectedRegistry = reviewerResolution?.selectedDiagnosisRegistry;
     const resolvedDiagnosisRegistryId =
       reviewerResolution?.selectedDiagnosisRegistryId ??
+      projectedId ??
       (status === 'RESOLVED'
         ? stringValue(resolution.diagnosisRegistryId)
-        : null);
+          : null);
+    const registryCandidateId =
+      stringValue(projection.registryCandidateId) ??
+      stringValue(row.registryCandidateId);
+    const presentationState = resolvedDiagnosisRegistryId
+      ? 'RESOLVED'
+      : registryCandidateId
+        ? 'REGISTRY_CANDIDATE'
+        : 'UNRESOLVED';
     const suggestions = recordArray(resolution.suggestions)
       .map(
         (suggestion) =>
@@ -1398,6 +1424,7 @@ function editorialBriefMimicProposals(
       whyConfused: stringValue(row.whyConfused),
       keyDiscriminator: stringValue(row.keyDiscriminator),
       identityStatus: status,
+      presentationState,
       resolutionSource: reviewerResolution
         ? 'reviewer'
         : automaticStatus === 'RESOLVED'
@@ -1417,6 +1444,7 @@ function editorialBriefMimicProposals(
             stringValue(resolution.diagnosisRegistryId))
           : null,
       resolvedDiagnosisRegistryId,
+      registryCandidateId,
       reviewerResolution: reviewerResolution
         ? {
             id: reviewerResolution.id,
@@ -1439,8 +1467,10 @@ function editorialBriefMimicProposals(
               .join(' - ')
           : null,
       canResolveIdentity:
-        !reviewerResolution &&
-        ['UNRESOLVED', 'AMBIGUOUS'].includes(automaticStatus) &&
+        !stringValue(projection.registryCandidateId) &&
+        (Boolean(reviewerResolution) ||
+          Boolean(projectedId) ||
+          ['UNRESOLVED', 'AMBIGUOUS'].includes(automaticStatus)) &&
         ['PENDING_REVIEW', 'NEEDS_CHANGES'].includes(candidate.reviewStatus) &&
         candidate.applicationStatus === 'NOT_REQUESTED',
     };

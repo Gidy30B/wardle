@@ -7,6 +7,7 @@ import {
   createCaseDiscriminatorAnnotation,
   createCaseLearningGoalCoverage,
   createDiagnosisEditorialBrief,
+  createRegistryCandidateFromLearningPrioritiesMimic,
   createDiagnosisTeachingRule,
   decideAiDraftRevision,
   deleteCaseEscalationAnnotation,
@@ -768,6 +769,29 @@ export default function EditorialDiagnosisWorkspacePage() {
     [client],
   );
 
+  const handleCreateRegistryCandidateFromMimic = useCallback(async (input: {
+    diagnosisRegistryId: string;
+    candidateId: string;
+    proposedMimicIndex: number;
+    proposedCanonicalName?: string;
+    proposedDisplayLabel?: string;
+    proposedAliases?: string[];
+  }) => {
+    try {
+      await createRegistryCandidateFromLearningPrioritiesMimic(client, input);
+      await refreshWorkspace();
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Registry Candidate creation failed.',
+      };
+    }
+  }, [client, refreshWorkspace]);
+
   function handleGenerateTeachingRuleCandidates() {
     if (!diagnosisRegistryId) {
       return;
@@ -1406,6 +1430,7 @@ export default function EditorialDiagnosisWorkspacePage() {
         onRunAction={handleWorkflowAction}
         onUpdateTeachingRule={handleUpdateTeachingRule}
         onSearchDiagnosisRegistry={handleSearchDiagnosisRegistry}
+        onCreateRegistryCandidateFromMimic={handleCreateRegistryCandidateFromMimic}
         onWorkflowTargetChange={setActiveWorkflowTarget}
       />
     );

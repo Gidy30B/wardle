@@ -2,16 +2,20 @@ import { WandSparkles } from 'lucide-react';
 
 import { CurriculumCoverageBoard } from '../boards/CurriculumCoverageBoard.tsx';
 import { ClinicianTeachingPlanBoard } from '../boards/ClinicianTeachingPlanBoard.tsx';
-import { EditorialBriefBoard } from '../boards/EditorialBriefBoard.tsx';
+import {
+  BriefActionPanel,
+  BriefContent,
+  CandidateReviewArea,
+  EditorialBriefBoard,
+} from '../boards/EditorialBriefBoard.tsx';
 import { TeachingRulesBoard } from '../boards/TeachingRulesBoard.tsx';
 import { canRunWorkspaceAction } from '../actions/workspaceActionRegistry.ts';
 import { getWorkspaceActionPendingKey } from '../actions/workspaceReviewActionPolicy.ts';
-import { BoardVerdict, toneToBadge } from '../components/BoardVerdict.tsx';
+import { toneToBadge } from '../components/BoardVerdict.tsx';
 import {
   Btn,
   CompactPanel,
   EditorialRow,
-  StatusStrip,
 } from '../EditorialPrimitives.tsx';
 import type { WorkspaceWorkflowComponentProps } from '../WorkspaceWorkflowRegistry.ts';
 import type { WorkspaceBoardId } from '../viewModels/workflowNavigationViewModel.ts';
@@ -26,6 +30,7 @@ export function TeachingWorkflow({
   onRunAction,
   onUpdateTeachingRule,
   onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
   onNavigate,
 }: WorkspaceWorkflowComponentProps) {
   const workflow = viewModel.teaching;
@@ -36,21 +41,10 @@ export function TeachingWorkflow({
 
   return (
     <div className="space-y-4">
-      <BoardVerdict
-        eyebrow={workflow.label}
-        question={workflow.question}
-        verdict={workflow.verdict}
-        detail={workflow.detail}
-        topConcerns={workflow.reviewItems.map((item) => item.title)}
-        tone={workflow.tone}
-      />
-
-      <LocalBoardNav
+      <TeachingPlanFrame
+        workflow={workflow}
         activeBoard={activeBoard}
-        boards={workflow.boards}
-        onSelect={(boardId) =>
-          onNavigate?.({ workflowId: 'teaching', boardId })
-        }
+        onSelect={(boardId) => onNavigate?.({ workflowId: 'teaching', boardId })}
       />
 
       {activeBoard === 'editorialBrief' ? (
@@ -62,6 +56,7 @@ export function TeachingWorkflow({
             selectedCandidateId={activePacketTarget.id}
             onRunAction={onRunAction}
             onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+            onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
           />
         ) : (
           <>
@@ -71,6 +66,8 @@ export function TeachingWorkflow({
                 actionAccess={actionAccess}
                 pendingAction={pendingAction}
                 onRunAction={onRunAction}
+                onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+                onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
               />
             ) : (
               <ClinicianTeachingPlanBoard plan={workflow.teachingPlan} />
@@ -92,18 +89,133 @@ export function TeachingWorkflow({
   );
 }
 
+function TeachingPlanFrame({
+  workflow,
+  activeBoard,
+  onSelect,
+}: {
+  workflow: WorkspaceWorkflowComponentProps['viewModel']['teaching'];
+  activeBoard: WorkspaceBoardId;
+  onSelect: (boardId: WorkspaceBoardId) => void;
+}) {
+  const frame = workflow.presentation.teachingPlanFrame;
+  const stageBoard: Record<string, WorkspaceBoardId | null> = {
+    brief: 'editorialBrief',
+    rules: 'teachingRules',
+    scaffold: null,
+  };
+
+  return (
+    <section className="rounded-xl border border-[var(--color-navy-border)] bg-[var(--color-navy-mid)] p-4 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset]">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="editorial-eyebrow">Teaching Plan</p>
+          <h2 className="mt-1 text-xl font-semibold text-slate-100">
+            Build the clinical teaching plan
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-400">{frame.summary}</p>
+        </div>
+        <StatusBadge
+          status={frame.status}
+          tone={toneToBadge(frame.tone)}
+          className="px-2 py-1 text-[10px]"
+        />
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+        {frame.blockerCount > 0 ? (
+          <span className="text-[var(--color-rose)]">
+            {frame.blockerCount} blocker{frame.blockerCount === 1 ? '' : 's'}
+          </span>
+        ) : null}
+        {frame.blockerCount > 0 && frame.warningCount > 0 ? (
+          <span className="text-slate-600" aria-hidden="true">·</span>
+        ) : null}
+        {frame.warningCount > 0 ? (
+          <span className="text-[var(--color-amber)]">
+            {frame.warningCount} warning{frame.warningCount === 1 ? '' : 's'}
+          </span>
+        ) : null}
+        {frame.blockerCount === 0 && frame.warningCount === 0 ? (
+          <span className="text-[var(--color-green)]">No blockers projected</span>
+        ) : null}
+      </div>
+
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {frame.stages.map((stage, index) => {
+          const boardId = stageBoard[stage.id];
+          const selectable = Boolean(boardId);
+          const active = boardId === activeBoard || stage.state === 'current';
+          return (
+            <button
+              key={stage.id}
+              type="button"
+              disabled={!selectable}
+              onClick={() => boardId && onSelect(boardId)}
+              className={[
+                'rounded-lg border px-3 py-3 text-left transition',
+                active
+                  ? 'border-[var(--color-teal)] bg-[var(--color-teal-bg)] shadow-[0_0_0_1px_rgba(45,212,191,0.08)]'
+                  : 'border-[var(--color-navy-border)] bg-white/[0.03]',
+                selectable ? 'hover:bg-white/[0.06]' : 'cursor-default opacity-75',
+              ].join(' ')}
+            >
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                Stage {index + 1}
+              </span>
+              <span className="mt-1 block text-sm font-semibold text-slate-100">
+                {stage.label}
+              </span>
+              <span className={`mt-1 block text-sm font-medium ${stageToneClass(stage.tone)}`}>
+                {stage.status}
+              </span>
+              <span className="mt-1 block text-xs leading-5 text-slate-400">
+                {stage.detail}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-navy-border)] pt-3 text-xs text-slate-400">
+        <span>Coverage details remain available for readiness review.</span>
+        <button
+          type="button"
+          className="font-semibold text-[var(--color-teal)] hover:text-slate-100"
+          onClick={() => onSelect('curriculumCoverage')}
+        >
+          View coverage details
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function stageToneClass(tone: 'success' | 'warning' | 'danger' | 'neutral') {
+  if (tone === 'success') return 'text-[var(--color-green)]';
+  if (tone === 'warning') return 'text-[var(--color-amber)]';
+  if (tone === 'danger') return 'text-[var(--color-rose)]';
+  return 'text-slate-400';
+}
+
 function PopulationTeachingPlanBoard({
   workflow,
   actionAccess,
   pendingAction,
   onRunAction,
+  onSearchDiagnosisRegistry,
+  onCreateRegistryCandidateFromMimic,
 }: {
   workflow: WorkspaceWorkflowComponentProps['viewModel']['teaching'];
   actionAccess: WorkspaceWorkflowComponentProps['actionAccess'];
   pendingAction: WorkspaceWorkflowComponentProps['pendingAction'];
   onRunAction: WorkspaceWorkflowComponentProps['onRunAction'];
+  onSearchDiagnosisRegistry: WorkspaceWorkflowComponentProps['onSearchDiagnosisRegistry'];
+  onCreateRegistryCandidateFromMimic?: WorkspaceWorkflowComponentProps['onCreateRegistryCandidateFromMimic'];
 }) {
-  const { presentation, teachingPlan } = workflow;
+  const { teachingPlan } = workflow;
+  const editorialBrief = workflow.editorialBrief;
+  const hasBriefCandidate = editorialBrief.candidates.length > 0;
   const briefGenerationAction = workflow.editorialBrief.generationAction;
   const briefGenerationSubjectId = 'editorial-brief:missing';
   const briefGenerationPending =
@@ -117,7 +229,7 @@ function PopulationTeachingPlanBoard({
     actionAccess,
   );
   const showBriefGenerationAction =
-    presentation.primaryAction.kind === 'prepare-learning-priorities' &&
+    workflow.presentation.primaryAction.kind === 'prepare-learning-priorities' &&
     Boolean(briefGenerationAction);
   const briefGenerationDisabled =
     !briefGenerationAction?.enabled ||
@@ -131,97 +243,42 @@ function PopulationTeachingPlanBoard({
 
   return (
     <div className="space-y-4">
-      <CompactPanel
-        title={presentation.population.title}
-        subtitle={presentation.modeSummary}
-        action={
-          <StatusBadge
-            status={presentation.modeLabel}
-            tone="info"
-            className="px-2 py-1 text-[10px]"
-          />
-        }
-      >
-        <StatusStrip
-          items={presentation.population.stages.map((stage) => ({
-            label: stage.label,
-            value: stage.status,
-            tone: stage.tone,
-          }))}
+      {hasBriefCandidate ? (
+        <CandidateReviewArea
+          board={editorialBrief}
+          actionAccess={actionAccess}
+          pendingAction={pendingAction}
+          selectedCandidateId={editorialBrief.defaultCandidateId}
+          onRunAction={onRunAction}
+          onSearchDiagnosisRegistry={onSearchDiagnosisRegistry}
+          onCreateRegistryCandidateFromMimic={onCreateRegistryCandidateFromMimic}
         />
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          {presentation.population.stages.map((stage) => (
-            <EditorialRow
-              key={stage.id}
-              title={stage.label}
-              subtitle={`${stage.ownerCue}: ${stage.detail}`}
-              tone={stage.tone}
-              action={
-                <StatusBadge
-                  status={stage.status}
-                  tone={stage.tone === 'danger' ? 'danger' : stage.tone}
-                  className="px-2 py-1 text-[10px]"
-                />
-              }
-            />
-          ))}
-        </div>
-      </CompactPanel>
+      ) : null}
 
-      <CompactPanel
-        title="Next governed action"
-        subtitle={presentation.primaryAction.reason}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-teal-border)] bg-[var(--color-teal-bg)] p-3">
-          <div className="min-w-56 flex-1">
-            <p className="text-sm font-semibold text-slate-100">
-              {presentation.primaryAction.label}
-            </p>
-            <p className="mt-1 text-xs text-slate-300">
-              This action describes the next workflow step; authority still
-              comes only from governed backend review and approval.
-            </p>
-            {showBriefGenerationAction && briefGenerationDisabledReason ? (
-              <p className="mt-2 text-xs leading-5 text-amber-200">
-                {briefGenerationDisabledReason}
-              </p>
-            ) : null}
-          </div>
-          {showBriefGenerationAction && briefGenerationAction ? (
-            <Btn
-              variant="primary"
-              disabled={briefGenerationDisabled}
-              onClick={() =>
-                onRunAction(
-                  'editorialBrief.generate',
-                  {},
-                  briefGenerationSubjectId,
-                )
-              }
-            >
-              <WandSparkles className="h-4 w-4" aria-hidden="true" />
-              {briefGenerationPending
-                ? 'Generating...'
-                : briefGenerationAction.label}
-            </Btn>
-          ) : null}
-        </div>
-      </CompactPanel>
+      {editorialBrief.exists ? (
+        <>
+          <BriefContent board={editorialBrief} />
+          <BriefActionPanel
+            board={editorialBrief}
+            actionAccess={actionAccess}
+            pendingAction={pendingAction}
+            onRunAction={onRunAction}
+          />
+        </>
+      ) : null}
 
-      <CompactPanel
-        title="Downstream availability"
-        subtitle="Downstream authoring is staged behind Teaching Plan readiness."
-      >
-        <div className="grid gap-3 lg:grid-cols-2">
-          {presentation.population.downstream.map((item) => (
-            <EditorialRow
-              key={item.id}
-              title={item.label}
-              subtitle={`${item.status}: ${item.detail}`}
-            />
-          ))}
-        </div>
-      </CompactPanel>
+      {showBriefGenerationAction && briefGenerationAction ? (
+        <CompactPanel title={briefGenerationAction.label} subtitle={briefGenerationDisabledReason ?? undefined}>
+          <Btn
+            variant="primary"
+            disabled={briefGenerationDisabled}
+            onClick={() => onRunAction('editorialBrief.generate', {}, briefGenerationSubjectId)}
+          >
+            <WandSparkles className="h-4 w-4" aria-hidden="true" />
+            {briefGenerationPending ? 'Generating...' : briefGenerationAction.label}
+          </Btn>
+        </CompactPanel>
+      ) : null}
 
       <CompactPanel
         title="Differentials during population"
@@ -267,51 +324,6 @@ function PopulationTeachingPlanBoard({
           </div>
         </div>
       </CompactPanel>
-    </div>
-  );
-}
-
-function LocalBoardNav({
-  activeBoard,
-  boards,
-  onSelect,
-}: {
-  activeBoard: WorkspaceBoardId;
-  boards: WorkspaceWorkflowComponentProps['viewModel']['teaching']['boards'];
-  onSelect: (boardId: WorkspaceBoardId) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {boards.map((board) => {
-        const active = board.id === activeBoard;
-
-        return (
-          <button
-            key={board.id}
-            type="button"
-            onClick={() => onSelect(board.id)}
-            className={[
-              'rounded-lg border px-3 py-2 text-left transition',
-              active
-                ? 'border-[var(--color-teal)] bg-[var(--color-teal-bg)]'
-                : 'border-[var(--color-navy-border)] bg-white/[0.03] hover:bg-white/[0.06]',
-            ].join(' ')}
-            aria-pressed={active}
-          >
-            <span className="block text-xs font-semibold text-slate-100">
-              {board.label}
-            </span>
-            <span className="mt-1 flex items-center gap-2 text-[10px] text-slate-400">
-              {board.itemCount} item(s)
-              <StatusBadge
-                status={board.tone}
-                tone={toneToBadge(board.tone)}
-                className="px-1.5 py-0.5 text-[9px]"
-              />
-            </span>
-          </button>
-        );
-      })}
     </div>
   );
 }

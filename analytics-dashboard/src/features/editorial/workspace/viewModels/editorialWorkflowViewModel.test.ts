@@ -805,8 +805,41 @@ describe('buildEditorialWorkflowViewModel', () => {
       baseWorkspace({
         editorialBrief: editorialBrief({ status: null, version: null }),
         editorialBriefCandidates: candidateInventory([
-          editorialBriefCandidate(),
+          editorialBriefCandidate({
+            diagnosisRegistryId: '042c4a0c-e767-438c-9ac6-0b399c11d058',
+            proposedBrief: editorialBriefCandidateProposal({
+              targetDiagnosis: 'Mesenteric adenitis',
+              educationalScope:
+                'Recognize benign mesenteric adenitis without missing surgical abdomen.',
+              coreClinicalPattern:
+                'RLQ abdominal pain after viral prodrome with a well-appearing child.',
+              learningGoals: [
+                'Separate mesenteric adenitis from appendicitis using trajectory and exam.',
+              ],
+              importantMimics: mesentericAdenitisMimicProposals(),
+            }),
+          }),
         ]),
+        scaffoldReadiness: scaffoldReadiness({
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            missing: ['Editorial Brief missing'],
+            summary: 'Editorial Brief missing.',
+          },
+          educationGeneration: {
+            ready: false,
+            stage: 'EDUCATION_GENERATION_READY',
+            blockers: ['Approved Editorial Brief is required'],
+            summary: 'Education generation blocked.',
+          },
+          caseGeneration: {
+            ready: false,
+            stage: 'CASE_GENERATION_READY',
+            blockers: ['Approved Editorial Brief is required'],
+            summary: 'Case generation blocked.',
+          },
+        }),
         availableActions: [
           {
             id: 'generate-editorial-brief',
@@ -819,6 +852,8 @@ describe('buildEditorialWorkflowViewModel', () => {
       }),
     );
 
+    const candidate = viewModel.teaching.editorialBrief.candidates[0];
+
     assert.equal(
       viewModel.teaching.presentation.primaryAction.kind,
       'review-learning-priorities',
@@ -827,12 +862,200 @@ describe('buildEditorialWorkflowViewModel', () => {
       viewModel.teaching.presentation.primaryAction.label,
       'Review learning priorities',
     );
+    assert.equal(
+      viewModel.teaching.presentation.population.stages.find(
+        (stage) => stage.id === 'clinicalReview',
+      )?.detail,
+      'Candidate learning priorities require clinical review.',
+    );
     assert.equal(viewModel.teaching.editorialBrief.generationAction, null);
-    assert.deepEqual(viewModel.teaching.editorialBrief.candidates[0]?.actionIds, [
+    assert.equal(viewModel.teaching.editorialBrief.exists, false);
+    assert.equal(viewModel.teaching.editorialBrief.scaffoldReadiness.ready, false);
+    assert.equal(viewModel.teaching.teachingRules.generationAction, null);
+    assert.equal(viewModel.content.education.generationAction, null);
+    assert.equal(viewModel.teaching.teachingPlan.authoring.education.status, 'Blocked');
+    assert.equal(viewModel.teaching.teachingPlan.authoring.cases.status, 'Blocked');
+    assert.equal(candidate?.proposal.educationalScope, 'Recognize benign mesenteric adenitis without missing surgical abdomen.');
+    assert.equal(candidate?.proposal.coreClinicalPattern, 'RLQ abdominal pain after viral prodrome with a well-appearing child.');
+    assert.deepEqual(candidate?.proposal.learningGoals, [
+      'Separate mesenteric adenitis from appendicitis using trajectory and exam.',
+    ]);
+    assert.deepEqual(candidate?.proposal.importantMimics.map((mimic) => ({
+      label: mimic.proposedName,
+      status: mimic.identityStatus,
+      source: mimic.resolutionSource,
+      resolved: mimic.resolvedLabel,
+    })), [
+      {
+        label: 'Appendicitis',
+        status: 'RESOLVED',
+        source: 'automatic',
+        resolved: 'Appendicitis',
+      },
+      {
+        label: 'Gastroenteritis',
+        status: 'UNRESOLVED',
+        source: 'unresolved',
+        resolved: null,
+      },
+      {
+        label: 'Intestinal obstruction',
+        status: 'UNRESOLVED',
+        source: 'unresolved',
+        resolved: null,
+      },
+    ]);
+    assert.equal(viewModel.teaching.teachingPlan.requiredDistinctions.length, 0);
+    assert.deepEqual(candidate?.actionIds, [
       'editorialBriefCandidate.accept',
       'editorialBriefCandidate.requestChanges',
       'editorialBriefCandidate.reject',
     ]);
+  });
+
+  it('keeps candidate review, apply, and approval as separate population states', () => {
+    const acceptedCandidate = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({ status: null, version: null }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationAllowed: true,
+            acceptedAt: '2026-01-02T00:00:00.000Z',
+          }),
+        ]),
+      }),
+    );
+
+    assert.equal(
+      acceptedCandidate.teaching.presentation.primaryAction.kind,
+      'apply-learning-priorities',
+    );
+    assert.equal(
+      acceptedCandidate.teaching.presentation.primaryAction.label,
+      'Apply learning priorities',
+    );
+    assert.deepEqual(
+      acceptedCandidate.teaching.editorialBrief.candidates[0]?.actionIds,
+      ['editorialBriefCandidate.apply'],
+    );
+    assert.equal(acceptedCandidate.teaching.editorialBrief.exists, false);
+
+    const appliedUnapproved = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'NEEDS_REVIEW',
+          version: 1,
+          activeForGeneration: false,
+        }),
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            reviewStatus: 'ACCEPTED',
+            applicationStatus: 'SUCCESS',
+            applicationAllowed: false,
+            appliedAt: '2026-01-03T00:00:00.000Z',
+            resultingBriefId: 'brief-1',
+            resultingBriefVersion: 1,
+          }),
+        ]),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            ready: false,
+            brief: {
+              present: true,
+              authoritative: false,
+              id: 'brief-1',
+              version: 1,
+              materialHash: 'brief-hash',
+              approvalBasis: 'MISSING',
+              blockers: [briefAuthorityBlocker()],
+            },
+            blockers: [briefAuthorityBlocker()],
+          },
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            blockers: ['Editorial Brief is not exact-approved'],
+          },
+        }),
+      }),
+    );
+
+    assert.equal(
+      appliedUnapproved.teaching.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Awaiting approval',
+    );
+    assert.equal(
+      appliedUnapproved.teaching.presentation.primaryAction.kind,
+      'approve-learning-priorities',
+    );
+    assert.deepEqual(appliedUnapproved.teaching.editorialBrief.reviewActions, [
+      'editorialBrief.reviewApprove',
+      'editorialBrief.requestChanges',
+      'editorialBrief.reviewReject',
+    ]);
+    assert.equal(appliedUnapproved.teaching.editorialBrief.scaffoldReadiness.ready, false);
+    assert.equal(appliedUnapproved.teaching.teachingRules.generationAction, null);
+
+    const approved = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBrief: editorialBrief({
+          status: 'APPROVED',
+          version: 2,
+          activeForGeneration: true,
+        }),
+        scaffoldReadiness: scaffoldReadiness({
+          authority: {
+            brief: {
+              present: true,
+              authoritative: true,
+              id: 'brief-2',
+              version: 2,
+              materialHash: 'brief-hash-2',
+              approvalBasis: 'EXACT_MATERIAL_APPROVE_DECISION',
+              blockers: [],
+            },
+          },
+          scaffold: {
+            ready: false,
+            stage: 'SCAFFOLD_IN_REVIEW',
+            nextAction: 'Generate Teaching Rule Candidates',
+          },
+        }),
+        availableActions: [
+          {
+            id: 'generate-teaching-rule-candidates',
+            label: 'Generate Teaching Rule Candidates',
+            targetTab: 'teaching-rules',
+            enabled: true,
+            disabledReason: null,
+          },
+        ],
+      }),
+    );
+
+    assert.equal(
+      approved.teaching.presentation.population.stages.find(
+        (stage) => stage.id === 'learningPriorities',
+      )?.status,
+      'Approved',
+    );
+    assert.equal(
+      approved.teaching.presentation.population.stages.find(
+        (stage) => stage.id === 'clinicalTeachingPoints',
+      )?.status,
+      'Not prepared',
+    );
+    assert.equal(
+      approved.teaching.presentation.primaryAction.kind,
+      'prepare-clinical-teaching-points',
+    );
+    assert.equal(
+      approved.teaching.teachingRules.generationAction?.actionId,
+      'teachingRule.generateCandidates',
+    );
   });
 
   it('suppresses Brief generation when an authoritative Brief exists', () => {
@@ -2155,7 +2378,7 @@ describe('buildEditorialWorkflowViewModel', () => {
       'editorialBriefCandidate.reject',
     ]);
     assert.equal(candidate?.mimicSummary.proposed, 2);
-    assert.equal(candidate?.mimicSummary.unresolved, 1);
+    assert.equal(candidate?.mimicSummary.unresolved, 2);
     assert.equal(candidate?.mimicSummary.ambiguous, 1);
     assert.match(candidate?.validation.findings[0]?.message ?? '', /generic/i);
     assert.match(candidate?.validation.findings[1]?.message ?? '', /alkaline/i);
@@ -2277,6 +2500,61 @@ describe('buildEditorialWorkflowViewModel', () => {
       candidate?.proposal.importantMimics[1]?.identityStatus,
       'APPROVED' as never,
     );
+  });
+
+  it('projects unresolved, Registry Candidate, and resolved mimic presentation states without losing source reasoning', () => {
+    const viewModel = buildEditorialWorkflowViewModel(
+      baseWorkspace({
+        editorialBriefCandidates: candidateInventory([
+          editorialBriefCandidate({
+            proposedBrief: editorialBriefCandidateProposal({
+              importantMimics: [
+                {
+                  proposedName: 'Unresolved mimic',
+                  whyConfused: 'Shares the presenting clinical pattern.',
+                  keyDiscriminator: 'A discriminating laboratory result.',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+                {
+                  proposedName: 'Candidate mimic',
+                  whyConfused: 'Shares an early symptom cluster.',
+                  keyDiscriminator: 'Has a distinct imaging pattern.',
+                  registryCandidateId: 'registry-candidate-1',
+                  resolution: { status: 'UNRESOLVED' },
+                },
+                {
+                  proposedName: 'Resolved mimic',
+                  whyConfused: 'Shares a diagnostic pitfall.',
+                  keyDiscriminator: 'Has a different exposure history.',
+                  registryCandidateId: 'registry-candidate-2',
+                  resolution: {
+                    status: 'RESOLVED',
+                    diagnosisRegistryId: 'registry-resolved-1',
+                    displayLabel: 'Resolved Registry Diagnosis',
+                  },
+                },
+              ],
+            }),
+          }),
+        ]),
+      }),
+    );
+    const candidate = viewModel.teaching.editorialBrief.candidates[0];
+    const [unresolved, registryCandidate, resolved] =
+      candidate?.proposal.importantMimics ?? [];
+
+    assert.equal(unresolved?.presentationState, 'UNRESOLVED');
+    assert.equal(registryCandidate?.presentationState, 'REGISTRY_CANDIDATE');
+    assert.equal(resolved?.presentationState, 'RESOLVED');
+    assert.equal(candidate?.mimicSummary.registryCandidates, 1);
+    assert.equal(candidate?.mimicSummary.resolved, 1);
+    assert.equal(candidate?.mimicSummary.unresolved, 1);
+    assert.equal(resolved?.resolvedLabel, 'Resolved Registry Diagnosis');
+    for (const mimic of [unresolved, registryCandidate, resolved]) {
+      assert.ok(mimic?.whyConfused);
+      assert.ok(mimic?.keyDiscriminator);
+      assert.ok(mimic?.proposedName);
+    }
   });
 
   it('counts accepted applied reviewer-resolved mimics from effective resolution', () => {
@@ -2808,6 +3086,49 @@ function editorialBriefCandidateProposal(
     proposedMimicResolutions: overrides.importantMimics ?? [],
     identityResolutionBoundary:
       'Resolved identity does not establish clinical relationship approval.',
+  };
+}
+
+function mesentericAdenitisMimicProposals(): JsonValue[] {
+  return [
+    {
+      proposedName: 'Appendicitis',
+      whyConfused: 'Both can present with right lower quadrant abdominal pain.',
+      keyDiscriminator:
+        'Appendicitis progresses with focal peritoneal findings and worsening toxicity.',
+      resolution: {
+        status: 'RESOLVED',
+        diagnosisRegistryId: 'appendicitis-registry-id',
+        displayLabel: 'Appendicitis',
+      },
+    },
+    {
+      proposedName: 'Gastroenteritis',
+      whyConfused: 'Abdominal pain may follow a viral syndrome.',
+      keyDiscriminator:
+        'Prominent vomiting or diarrhea supports gastroenteritis over isolated nodal inflammation.',
+      resolution: {
+        status: 'UNRESOLVED',
+      },
+    },
+    {
+      proposedName: 'Intestinal obstruction',
+      whyConfused: 'Crampy abdominal pain can overlap early presentations.',
+      keyDiscriminator:
+        'Distension, obstipation, and air-fluid levels move away from mesenteric adenitis.',
+      resolution: {
+        status: 'UNRESOLVED',
+      },
+    },
+  ];
+}
+
+function briefAuthorityBlocker() {
+  return {
+    code: 'BRIEF_NOT_EXACT_APPROVED',
+    artifactType: 'DiagnosisEditorialBrief' as const,
+    artifactId: 'brief-1',
+    reason: 'Editorial Brief is not exact-approved',
   };
 }
 
