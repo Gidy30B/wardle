@@ -4,6 +4,8 @@ import { DatabaseModule } from '../../core/db/database.module';
 import { RedisModule } from '../../core/redis/redis.module';
 import { QueueModule } from '../queue/queue.module';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { AdminGuard } from '../admin/admin.guard';
+import { AdminNotificationCampaignController } from './admin-notification-campaign.controller';
 import { FcmPushProvider } from './fcm-push.provider';
 import { InternalNotificationCampaignController } from './internal-notification-campaign.controller';
 import { InternalNotificationPushTestController } from './internal-notification-push-test.controller';
@@ -26,11 +28,13 @@ import { UserNotificationSettingsService } from './user-notification-settings.se
     NotificationsController,
     PushDeviceTokensController,
     UserNotificationSettingsController,
+    AdminNotificationCampaignController,
     InternalNotificationCampaignController,
     InternalNotificationPushTestController,
   ],
   providers: [
     FcmPushProvider,
+    AdminGuard,
     InternalApiGuard,
     NotificationCampaignScheduler,
     NotificationCampaignService,

@@ -2421,6 +2421,32 @@ export type EditorialInboxResponse = {
   items: EditorialInboxItem[];
 };
 
+export type NotificationCampaignKind =
+  | 'daily-case-alerts'
+  | 'streak-reminders'
+  | 'weekly-digest';
+
+export type NotificationCampaignPayload = {
+  dryRun: boolean;
+  limit: number;
+  date?: string;
+  weekStart?: string;
+  weekEnd?: string;
+};
+
+export type NotificationCampaignResult = {
+  campaign: string;
+  dryRun: boolean;
+  consideredCount: number;
+  eligibleCount: number;
+  enqueuedCount: number;
+  skippedCount: number;
+  date?: string;
+  dailyCaseId?: string | null;
+  weekStart?: string;
+  weekEnd?: string;
+};
+
 export type EditorialCoverageWeakness =
   | 'missing_teaching_rules'
   | 'weak_teaching_rules'

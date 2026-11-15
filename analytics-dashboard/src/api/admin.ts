@@ -77,6 +77,9 @@ import type {
   DiagnosisRegistrySearchItem,
   EditorialInboxQuery,
   EditorialInboxResponse,
+  NotificationCampaignKind,
+  NotificationCampaignPayload,
+  NotificationCampaignResult,
   EditorialCaseDetail,
   EditorialCaseRevision,
   EditorialCasesQuery,
@@ -1328,5 +1331,16 @@ export function restoreCaseRevision(
 export function markCaseReadyToPublish(client: ApiClient, caseId: string) {
   return client.post<MarkCaseReadyToPublishResult>(
     `/admin/cases/${caseId}/ready-to-publish`,
+  );
+}
+
+export function runNotificationCampaign(
+  client: ApiClient,
+  campaign: NotificationCampaignKind,
+  payload: NotificationCampaignPayload,
+) {
+  return client.post<NotificationCampaignResult>(
+    `/admin/notifications/campaigns/${campaign}`,
+    payload,
   );
 }

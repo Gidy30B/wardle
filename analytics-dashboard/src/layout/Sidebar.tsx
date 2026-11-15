@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  BellRing,
   BrainCircuit,
   ClipboardList,
   GitMerge,
@@ -33,6 +34,7 @@ const administrationNavigationItems = [
   { to: '/publish', label: 'Publish', icon: Send },
   { to: '/diagnosis-graph/candidates', label: 'Graph', icon: Network },
   { to: '/analytics', label: 'Analytics', icon: BrainCircuit },
+  { to: '/notifications', label: 'Notifications', icon: BellRing },
 ];
 
 type SidebarProps = {

@@ -39,6 +39,9 @@ const UnresolvedDifferentialsPage = lazy(
 );
 const GeneratePage = lazy(() => import('../features/generation/GeneratePage'));
 const PublishPage = lazy(() => import('../features/publish/PublishPage'));
+const NotificationCampaignsPage = lazy(
+  () => import('../features/notifications/NotificationCampaignsPage'),
+);
 
 const routeContext: Record<string, { title: string; subtitle: string }> = {
   '/': {
@@ -68,6 +71,10 @@ const routeContext: Record<string, { title: string; subtitle: string }> = {
   '/publish': {
     title: 'Publish',
     subtitle: 'Publish readiness and distribution health',
+  },
+  '/notifications': {
+    title: 'Notifications',
+    subtitle: 'Preview and enqueue learner notification campaigns',
   },
   '/editorial': {
     title: 'Editorial',
@@ -242,6 +249,10 @@ export default function AppRoutes() {
         <Route path="/cases/:caseId" element={lazyPage(<CasesPage />)} />
         <Route path="/generate" element={lazyPage(<GeneratePage />)} />
         <Route path="/analytics" element={lazyPage(<AnalyticsPage />)} />
+        <Route
+          path="/notifications"
+          element={lazyPage(<NotificationCampaignsPage />)}
+        />
         <Route path="/publish" element={lazyPage(<PublishPage />)} />
         <Route path="/editorial" element={lazyPage(<EditorialHomePage />)} />
         <Route
