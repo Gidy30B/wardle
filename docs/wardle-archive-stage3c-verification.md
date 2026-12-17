@@ -28,12 +28,13 @@ The frontend pure suite verifies normalized bounded exclusions and the minimal
 continuation presentation contract, including missing difficulty and absence of
 fabricated `caseId` metadata.
 
-The browser entrypoint is intentionally isolated from production dependencies.
-Playwright is not installed in the current workspace, so it reports the exact
-install command rather than pretending to execute browser journeys. Once
-installed, the harness should be expanded with mocked API fixtures for waiting,
-resume, cross-month launch, exhaustion, temporary unavailability, retry, and
-double-click flows.
+The browser harness is an actual Playwright test project with desktop and mobile
+projects and assertions for waiting, completion, resume, exhaustion, temporary
+availability, error recovery, cross-month assignment identity, manual browsing,
+and double-click protection. Playwright is not installed in the current
+workspace, and the attempted development install timed out, so zero browser
+journeys were executed. Run `npm install --save-dev playwright`, then
+`npx playwright install chromium`, followed by `npm run test:archive:browser`.
 
 ## Baseline and blockers
 
@@ -47,8 +48,9 @@ Backend TypeScript remains blocked by unrelated dirty-worktree syntax in
 `scripts/consolidate-urothelial-registry-v5.ts:939` and the previously recorded
 registry/schema diagnostics. Those files were not changed.
 
-The frontend recommendation suite passes. The frontend production/PWA build
-passed before this test-only change and should be rerun in CI. The unrelated
+The frontend recommendation and archive suites pass. The frontend production/
+PWA build previously passed, but the current rerun is blocked by the missing
+Tailwind native binding and Windows `spawn EPERM`. The unrelated
 dirty files remain uncommitted.
 
 ## Stage 4 readiness

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PublishTrack } from '@prisma/client';
 import { PrismaService } from '../../core/db/prisma.service';
 import {
@@ -47,10 +47,11 @@ export class ArchiveRecommendationService {
   }): Promise<ArchiveRecommendationResponse> {
     const exclusions = this.normalizeExclusions(input.exclusions ?? []);
     const cutoff = normalizeDailyDate(input.date);
-    const user = await this.prisma.user.upsert({
-      where: { id: input.userId }, update: {}, create: { id: input.userId },
+    const user = await this.prisma.user.findUnique({
+      where: { id: input.userId },
       select: { subscriptionTier: true },
     });
+    if (!user) throw new NotFoundException('User account was not found');
     const entitlement = normalizeSubscriptionTier(user.subscriptionTier);
     const baseWhere: Prisma.DailyCaseWhereInput = {
       id: { notIn: exclusions },
