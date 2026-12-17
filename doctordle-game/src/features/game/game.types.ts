@@ -126,8 +126,18 @@ export type DailyCaseArchiveItem = {
 export type DailyCaseArchiveResponse = {
   generatedAt: string
   releaseCutoffDate: string
+  entitlement: 'free' | 'premium' | 'practice'
   nextCursor?: string | null
   items: DailyCaseArchiveItem[]
+}
+
+export type DailyCaseArchiveMonthsResponse = {
+  generatedAt: string
+  releaseCutoffDate: string
+  entitlement: 'free' | 'premium' | 'practice'
+  oldestDate: string | null
+  newestDate: string | null
+  availableMonths: string[]
 }
 
 export type GuessApiResponse = {

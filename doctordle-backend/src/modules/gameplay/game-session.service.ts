@@ -26,7 +26,10 @@ export class GameSessionService {
   }
 
   async getTodayCasesForUser(input: { userId: string; date?: string }) {
-    return this.dailyCasesService.getTodayCasesForUser(input.userId, input.date);
+    return this.dailyCasesService.getTodayCasesForUser(
+      input.userId,
+      input.date,
+    );
   }
 
   async getArchiveForUser(input: {
@@ -34,8 +37,17 @@ export class GameSessionService {
     limit?: number;
     cursor?: string;
     status?: 'all' | 'unplayed' | 'in_progress' | 'completed';
+    year?: number;
+    month?: number;
   }) {
     return this.dailyCasesService.listArchiveForUser(input);
+  }
+
+  async getArchiveMonthsForUser(input: {
+    userId: string;
+    status?: 'all' | 'unplayed' | 'in_progress' | 'completed';
+  }) {
+    return this.dailyCasesService.listArchiveMonthsForUser(input);
   }
 
   async getCompletedLearningLibrary(input: { userId: string; limit?: number }) {

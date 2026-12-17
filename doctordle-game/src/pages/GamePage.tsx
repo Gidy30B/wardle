@@ -412,11 +412,14 @@ export default function GamePage() {
       {activeTab === 'archive' ? (
         <ArchiveTabPage
           items={archive.items}
+          availableMonthKeys={archive.availableMonths}
+          selectedMonthKey={archive.selectedMonthKey}
           loading={archive.loading}
           error={archive.error}
           onRetry={() => {
             void archive.refetch()
           }}
+          onSelectMonth={archive.selectMonth}
           onOpenCase={openArchiveCase}
           onPlayToday={() => navigateToTab('play')}
           onContinueArchive={openArchiveCase}

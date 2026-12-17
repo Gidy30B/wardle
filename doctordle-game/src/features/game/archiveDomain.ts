@@ -117,6 +117,77 @@ export function getArchiveMonths(items: DailyCaseArchiveItem[]): ArchiveMonth[] 
   )
 }
 
+export function getArchiveMonthsFromKeys(keys: string[]): ArchiveMonth[] {
+  return Array.from(new Set(keys))
+    .map((key) => {
+      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(key)
+      if (!match) {
+        return null
+      }
+
+      const year = Number(match[1])
+      const month = Number(match[2]) - 1
+      return {
+        key,
+        year,
+        month,
+        label: new Intl.DateTimeFormat(undefined, {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(year, month, 1))),
+      }
+    })
+    .filter((month): month is ArchiveMonth => month !== null)
+    .sort((left, right) => (left.key < right.key ? 1 : -1))
+}
+
+export function getArchiveNavigationMonthKeys(
+  oldestDate: string | null,
+  newestDate: string | null,
+  availableMonths: string[],
+): string[] {
+  const oldest = parseArchiveDate(oldestDate)
+  const newest = parseArchiveDate(newestDate)
+  if (!oldest || !newest || oldest > newest) {
+    return Array.from(new Set(availableMonths)).sort()
+  }
+
+  const keys: string[] = []
+  const cursor = new Date(
+    Date.UTC(oldest.getUTCFullYear(), oldest.getUTCMonth(), 1),
+  )
+  const end = Date.UTC(newest.getUTCFullYear(), newest.getUTCMonth(), 1)
+
+  while (cursor.getTime() <= end && keys.length < 1200) {
+    keys.push(
+      `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`,
+    )
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+  }
+
+  return keys
+}
+
+export function getArchiveYearsFromMonths(months: ArchiveMonth[]): number[] {
+  return Array.from(new Set(months.map((month) => month.year))).sort(
+    (left, right) => right - left,
+  )
+}
+
+export function getPreferredArchiveMonth(
+  months: ArchiveMonth[],
+  year: number,
+  preferredMonth: number,
+): ArchiveMonth | null {
+  const yearMonths = months.filter((month) => month.year === year)
+  return (
+    yearMonths.find((month) => month.month === preferredMonth) ??
+    yearMonths[0] ??
+    null
+  )
+}
+
 export function getArchiveYears(items: DailyCaseArchiveItem[]): number[] {
   return Array.from(
     new Set(getArchiveMonths(items).map((month) => month.year)),

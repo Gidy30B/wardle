@@ -60,6 +60,7 @@ type ArchiveCaseStatus = 'unplayed' | 'in_progress' | 'completed';
 export type DailyCaseArchiveResponse = {
   generatedAt: string;
   releaseCutoffDate: string;
+  entitlement: SupportedSubscriptionTier;
   nextCursor: string | null;
   items: Array<{
     dailyCaseId: string;
@@ -75,6 +76,21 @@ export type DailyCaseArchiveResponse = {
     completedAt: string | null;
   }>;
 };
+
+export type DailyCaseArchiveMonthsResponse = {
+  generatedAt: string;
+  releaseCutoffDate: string;
+  entitlement: SupportedSubscriptionTier;
+  oldestDate: string | null;
+  newestDate: string | null;
+  availableMonths: string[];
+};
+
+const ARCHIVE_EDITORIAL_STATUSES: CaseEditorialStatus[] = [
+  CaseEditorialStatus.READY_TO_PUBLISH,
+  CaseEditorialStatus.APPROVED,
+  CaseEditorialStatus.PUBLISHED,
+];
 
 const dailyCaseWithCaseArgs = {
   include: {
@@ -232,6 +248,36 @@ function getAllowedTracksForTier(
   return [PublishTrack.DAILY];
 }
 
+function getArchiveStatusWhere(
+  userId: string,
+  status: 'all' | ArchiveCaseStatus | undefined,
+): Prisma.DailyCaseWhereInput {
+  if (!status || status === 'all') {
+    return {};
+  }
+
+  if (status === 'unplayed') {
+    return { sessions: { none: { userId } } };
+  }
+
+  if (status === 'completed') {
+    return {
+      sessions: {
+        some: { userId, status: 'completed', completedAt: { not: null } },
+      },
+    };
+  }
+
+  return {
+    sessions: {
+      some: {
+        userId,
+        NOT: { status: 'completed', completedAt: { not: null } },
+      },
+    },
+  };
+}
+
 @Injectable()
 export class DailyCasesService {
   private readonly logger = new Logger(DailyCasesService.name);
@@ -283,6 +329,8 @@ export class DailyCasesService {
     cursor?: string;
     status?: 'all' | ArchiveCaseStatus;
     date?: Date | string;
+    year?: number;
+    month?: number;
   }): Promise<DailyCaseArchiveResponse> {
     const limit = Math.max(1, Math.min(100, Math.floor(input.limit ?? 50)));
     const releaseCutoffDate = this.getCurrentReleaseDate(input.date);
@@ -296,25 +344,28 @@ export class DailyCasesService {
         subscriptionTier: true,
       },
     });
-    const allowedTracks = getAllowedTracksForTier(user.subscriptionTier);
+    const entitlement = normalizeSubscriptionTier(user.subscriptionTier);
+    const allowedTracks = getAllowedTracksForTier(entitlement);
+    const monthRange = this.getArchiveMonthRange(input.year, input.month);
 
     const dailyCases = await this.prisma.dailyCase.findMany({
       where: {
         date: {
-          lt: releaseCutoffDate,
+          ...(monthRange ? { gte: monthRange.start } : {}),
+          lt:
+            monthRange && monthRange.end < releaseCutoffDate
+              ? monthRange.end
+              : releaseCutoffDate,
         },
         track: {
           in: allowedTracks,
         },
         case: {
           editorialStatus: {
-            in: [
-              CaseEditorialStatus.READY_TO_PUBLISH,
-              CaseEditorialStatus.APPROVED,
-              CaseEditorialStatus.PUBLISHED,
-            ],
+            in: ARCHIVE_EDITORIAL_STATUSES,
           },
         },
+        ...getArchiveStatusWhere(input.userId, input.status),
       },
       ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
       orderBy: [
@@ -352,44 +403,103 @@ export class DailyCasesService {
     });
 
     const page = dailyCases.slice(0, limit);
-    const items = page
-      .map((dailyCase) => {
-        const session = dailyCase.sessions[0] ?? null;
-        const status: ArchiveCaseStatus =
-          session?.status === 'completed' && session.completedAt
-            ? 'completed'
-            : session
-              ? 'in_progress'
-              : 'unplayed';
+    const items = page.map((dailyCase) => {
+      const session = dailyCase.sessions[0] ?? null;
+      const status: ArchiveCaseStatus =
+        session?.status === 'completed' && session.completedAt
+          ? 'completed'
+          : session
+            ? 'in_progress'
+            : 'unplayed';
 
-        return {
-          dailyCaseId: dailyCase.id,
-          caseId: dailyCase.caseId,
-          casePublicNumber: dailyCase.case.publicNumber ?? null,
-          displayLabel: formatDailyCaseDisplayLabel(dailyCase),
-          trackDisplayLabel: formatDailyCaseTrackDisplayLabel(dailyCase),
-          releaseDate: dailyCase.date.toISOString().slice(0, 10),
-          track: dailyCase.track,
-          sequenceIndex: dailyCase.sequenceIndex,
-          difficulty: dailyCase.case.difficulty,
-          status,
-          completedAt: session?.completedAt
-            ? session.completedAt.toISOString()
-            : null,
-        };
-      })
-      .filter((item) =>
-        input.status && input.status !== 'all'
-          ? item.status === input.status
-          : true,
-      );
+      return {
+        dailyCaseId: dailyCase.id,
+        caseId: dailyCase.caseId,
+        casePublicNumber: dailyCase.case.publicNumber ?? null,
+        displayLabel: formatDailyCaseDisplayLabel(dailyCase),
+        trackDisplayLabel: formatDailyCaseTrackDisplayLabel(dailyCase),
+        releaseDate: dailyCase.date.toISOString().slice(0, 10),
+        track: dailyCase.track,
+        sequenceIndex: dailyCase.sequenceIndex,
+        difficulty: dailyCase.case.difficulty,
+        status,
+        completedAt: session?.completedAt
+          ? session.completedAt.toISOString()
+          : null,
+      };
+    });
 
     return {
       generatedAt: new Date().toISOString(),
       releaseCutoffDate: releaseCutoffDate.toISOString().slice(0, 10),
+      entitlement,
       nextCursor:
-        dailyCases.length > limit ? dailyCases[limit - 1]?.id ?? null : null,
+        dailyCases.length > limit ? (dailyCases[limit - 1]?.id ?? null) : null,
       items,
+    };
+  }
+
+  async listArchiveMonthsForUser(input: {
+    userId: string;
+    status?: 'all' | ArchiveCaseStatus;
+    date?: Date | string;
+  }): Promise<DailyCaseArchiveMonthsResponse> {
+    const releaseCutoffDate = this.getCurrentReleaseDate(input.date);
+    const user = await this.prisma.user.upsert({
+      where: { id: input.userId },
+      update: {},
+      create: { id: input.userId },
+      select: { subscriptionTier: true },
+    });
+    const entitlement = normalizeSubscriptionTier(user.subscriptionTier);
+    const dates = await this.prisma.dailyCase.findMany({
+      where: {
+        date: { lt: releaseCutoffDate },
+        track: { in: getAllowedTracksForTier(entitlement) },
+        case: {
+          editorialStatus: { in: ARCHIVE_EDITORIAL_STATUSES },
+        },
+        ...getArchiveStatusWhere(input.userId, input.status),
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      distinct: ['date'],
+      select: { date: true },
+    });
+    const dateKeys = dates.map(({ date }) => date.toISOString().slice(0, 10));
+
+    return {
+      generatedAt: new Date().toISOString(),
+      releaseCutoffDate: releaseCutoffDate.toISOString().slice(0, 10),
+      entitlement,
+      oldestDate: dateKeys[0] ?? null,
+      newestDate: dateKeys.at(-1) ?? null,
+      availableMonths: Array.from(
+        new Set(dateKeys.map((dateKey) => dateKey.slice(0, 7))),
+      ).sort(),
+    };
+  }
+
+  private getArchiveMonthRange(year?: number, month?: number) {
+    if (year === undefined && month === undefined) {
+      return null;
+    }
+
+    if (
+      !Number.isInteger(year) ||
+      !Number.isInteger(month) ||
+      (year as number) < 1970 ||
+      (year as number) > 9999 ||
+      (month as number) < 1 ||
+      (month as number) > 12
+    ) {
+      throw new BadRequestException(
+        'Archive year and month must be valid integers',
+      );
+    }
+
+    return {
+      start: new Date(Date.UTC(year as number, (month as number) - 1, 1)),
+      end: new Date(Date.UTC(year as number, month as number, 1)),
     };
   }
 
@@ -433,7 +543,11 @@ export class DailyCasesService {
       throw new NotFoundException(`Daily case not found: ${input.dailyCaseId}`);
     }
 
-    if (!this.caseEligibilityPolicy.isGameplayEditorialStatus(dailyCase.case.editorialStatus)) {
+    if (
+      !this.caseEligibilityPolicy.isGameplayEditorialStatus(
+        dailyCase.case.editorialStatus,
+      )
+    ) {
       throw new BadRequestException(
         'Daily case is no longer eligible for gameplay',
       );
@@ -808,9 +922,7 @@ export class DailyCasesService {
       this.normalizeOptionalText(source.title) ??
       'Unknown diagnosis';
     const canonicalName =
-      this.normalizeOptionalText(registry?.canonicalName) ??
-      legacyName ??
-      null;
+      this.normalizeOptionalText(registry?.canonicalName) ?? legacyName ?? null;
     const specialty =
       normalizeSpecialtyDisplayName(registry?.specialty) ??
       this.normalizeOptionalText(registry?.category) ??
@@ -922,9 +1034,10 @@ export class DailyCasesService {
       return 'invalid_status';
     }
 
-    const clueReason = this.caseEligibilityPolicy.getSchedulerClueExclusionReason(
-      caseRecord.clues,
-    );
+    const clueReason =
+      this.caseEligibilityPolicy.getSchedulerClueExclusionReason(
+        caseRecord.clues,
+      );
     if (clueReason) {
       return clueReason;
     }

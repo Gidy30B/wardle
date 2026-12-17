@@ -18,6 +18,7 @@ import type {
   GuessPayload,
   StartGameResponse,
   DailyCaseArchiveResponse,
+  DailyCaseArchiveMonthsResponse,
   UserProgress,
 } from "./game.types";
 
@@ -227,6 +228,9 @@ export async function getDailyCaseArchiveApi(
   input: {
     status?: "all" | "unplayed" | "in_progress" | "completed"
     limit?: number
+    cursor?: string
+    year?: number
+    month?: number
   } = {},
 ): Promise<DailyCaseArchiveResponse> {
   const params = new URLSearchParams()
@@ -236,9 +240,34 @@ export async function getDailyCaseArchiveApi(
   if (input.limit) {
     params.set("limit", String(input.limit))
   }
+  if (input.cursor) {
+    params.set("cursor", input.cursor)
+  }
+  if (input.year !== undefined) {
+    params.set("year", String(input.year))
+  }
+  if (input.month !== undefined) {
+    params.set("month", String(input.month))
+  }
   const query = params.toString()
   return request<DailyCaseArchiveResponse>(
     `/game/archive${query ? `?${query}` : ""}`,
+  )
+}
+
+export async function getDailyCaseArchiveMonthsApi(
+  request: RequestJson,
+  input: {
+    status?: "all" | "unplayed" | "in_progress" | "completed"
+  } = {},
+): Promise<DailyCaseArchiveMonthsResponse> {
+  const params = new URLSearchParams()
+  if (input.status && input.status !== "all") {
+    params.set("status", input.status)
+  }
+  const query = params.toString()
+  return request<DailyCaseArchiveMonthsResponse>(
+    `/game/archive/months${query ? `?${query}` : ""}`,
   )
 }
 

@@ -17,11 +17,10 @@ import {
   excludeArchiveAssignments,
   getAdjacentArchiveMonth,
   getArchiveDateKey,
-  getArchiveMonths,
-  getArchiveYears,
-  getLatestArchiveMonth,
+  getArchiveMonthsFromKeys,
+  getArchiveYearsFromMonths,
   getNextArchiveCase,
-  getPreferredArchiveMonthForYear,
+  getPreferredArchiveMonth,
   groupArchiveByDate,
   parseArchiveDate,
   searchArchiveItems,
@@ -33,9 +32,12 @@ import type { DailyCaseArchiveItem } from '../game.types'
 
 type ArchiveTabPageProps = {
   items: DailyCaseArchiveItem[]
+  availableMonthKeys: string[]
+  selectedMonthKey: string | null
   loading: boolean
   error: string | null
   onRetry: () => void
+  onSelectMonth: (monthKey: string) => void
   onOpenCase: (dailyCaseId: string) => void
   onPlayToday?: () => void
   onContinueArchive: (dailyCaseId: string) => void
@@ -254,19 +256,24 @@ function getCalendarCellLabel(day: ArchiveCalendarDay) {
 
 export default function ArchiveTabPage({
   items,
+  availableMonthKeys,
+  selectedMonthKey,
   loading,
   error,
   onRetry,
+  onSelectMonth,
   onOpenCase,
   onPlayToday,
   onContinueArchive,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
-  const months = useMemo(() => getArchiveMonths(items), [items])
-  const years = useMemo(() => getArchiveYears(items), [items])
+  const months = useMemo(
+    () => getArchiveMonthsFromKeys(availableMonthKeys),
+    [availableMonthKeys],
+  )
+  const years = useMemo(() => getArchiveYearsFromMonths(months), [months])
   const groups = useMemo(() => groupArchiveByDate(items), [items])
-  const latestMonth = useMemo(() => getLatestArchiveMonth(items), [items])
-  const [currentMonthKey, setCurrentMonthKey] = useState<string | null>(null)
+  const latestMonth = months[0] ?? null
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
   const nextArchiveCase = useMemo(() => getNextArchiveCase(items), [items])
@@ -276,7 +283,7 @@ export default function ArchiveTabPage({
     [items, query],
   )
   const currentMonth =
-    months.find((month) => month.key === currentMonthKey) ?? latestMonth
+    months.find((month) => month.key === selectedMonthKey) ?? latestMonth
   const calendar = currentMonth
     ? buildArchiveCalendarMonth(currentMonth, groups)
     : null
@@ -303,8 +310,8 @@ export default function ArchiveTabPage({
       return
     }
 
-    const preferredMonth = getPreferredArchiveMonthForYear(
-      items,
+    const preferredMonth = getPreferredArchiveMonth(
+      months,
       year,
       currentMonth.month,
     )
@@ -312,7 +319,7 @@ export default function ArchiveTabPage({
       return
     }
 
-    setCurrentMonthKey(preferredMonth.key)
+    onSelectMonth(preferredMonth.key)
     setDateSheetOpen(false)
   }
 
@@ -325,17 +332,6 @@ export default function ArchiveTabPage({
     setSelectedDateKey(dateKey)
     setDateSheetOpen(true)
   }
-
-  useEffect(() => {
-    if (!latestMonth) {
-      setCurrentMonthKey(null)
-      return
-    }
-
-    if (!currentMonthKey || !months.some((month) => month.key === currentMonthKey)) {
-      setCurrentMonthKey(latestMonth.key)
-    }
-  }, [currentMonthKey, latestMonth, months])
 
   useEffect(() => {
     if (!selectedDateKey && nextArchiveCase) {
@@ -452,21 +448,25 @@ export default function ArchiveTabPage({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        {error || loading || items.length === 0 ? (
+        {error || loading || !currentMonth || items.length === 0 ? (
           <ArchiveEmptyState
             title={
               error
                 ? 'Unable to load archive'
                 : loading
                   ? 'Loading archive'
-                  : "You're caught up"
+                  : currentMonth
+                    ? 'No cases this month'
+                    : 'No archive cases'
             }
             copy={
               error
                 ? 'The archive could not be reached.'
                 : loading
                   ? 'Fetching released Daily Cases.'
-                  : "You've played every available Daily Case."
+                  : currentMonth
+                    ? 'There are no eligible Daily Cases in this month.'
+                    : 'No released Daily Cases are available yet.'
             }
             actionLabel={error ? 'Retry' : "Play today's case"}
             onAction={error ? onRetry : onPlayToday}
@@ -500,19 +500,19 @@ export default function ArchiveTabPage({
                   selectedDateKey={selectedDateKey}
                   onSelectOlderMonth={() => {
                     if (olderMonth) {
-                      setCurrentMonthKey(olderMonth.key)
+                      onSelectMonth(olderMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
                   onSelectNewerMonth={() => {
                     if (newerMonth) {
-                      setCurrentMonthKey(newerMonth.key)
+                      onSelectMonth(newerMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
                   onSelectLatestMonth={() => {
                     if (latestMonth) {
-                      setCurrentMonthKey(latestMonth.key)
+                      onSelectMonth(latestMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
@@ -532,13 +532,13 @@ export default function ArchiveTabPage({
                     className="mb-3 mx-auto max-w-[440px]"
                     onOlderMonth={() => {
                       if (olderMonth) {
-                        setCurrentMonthKey(olderMonth.key)
+                        onSelectMonth(olderMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
                     onNewerMonth={() => {
                       if (newerMonth) {
-                        setCurrentMonthKey(newerMonth.key)
+                        onSelectMonth(newerMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
@@ -546,7 +546,7 @@ export default function ArchiveTabPage({
                     onNewerYear={changeArchiveYear}
                     onLatest={() => {
                       if (latestMonth) {
-                        setCurrentMonthKey(latestMonth.key)
+                        onSelectMonth(latestMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
