@@ -82,6 +82,7 @@ export default function GamePage() {
   const [learnOpenIntent, setLearnOpenIntent] = useState<LearnOpenIntent | null>(null)
   const [pwaInstallResetKey, setPwaInstallResetKey] = useState(0)
   const [archiveCatchUpActive, setArchiveCatchUpActive] = useState(false)
+  const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
@@ -216,6 +217,7 @@ export default function GamePage() {
 
   const browseArchive = () => {
     blockedArchiveIdsRef.current.clear()
+    setBlockedArchiveVersion((version) => version + 1)
     exitArchiveCatchUp()
   }
 
@@ -268,6 +270,7 @@ export default function GamePage() {
         blockedArchiveIdsRef.current.delete(oldest)
       }
     }
+    setBlockedArchiveVersion((version) => version + 1)
     void archive.refetch()
   }, [
     archive,
@@ -308,7 +311,7 @@ export default function GamePage() {
         currentArchiveDailyCaseId,
         ...blockedArchiveIdsRef.current,
       ]),
-    [archive.items, currentArchiveDailyCaseId],
+    [archive.items, currentArchiveDailyCaseId, blockedArchiveVersion],
   )
   const archiveContinuation = continuationCandidate
       ? {
@@ -322,7 +325,7 @@ export default function GamePage() {
     archiveCatchUpActive && isResultModalOpen
       ? {
           nextLabel: continuationCandidate?.displayLabel ?? null,
-          caughtUp: !continuationCandidate,
+          caughtUp: false,
           onNextArchiveCase: openNextArchiveCase,
           onBackToArchive: exitArchiveCatchUp,
           onExitArchive: exitArchiveCatchUp,

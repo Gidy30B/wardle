@@ -116,6 +116,7 @@ describe('DailyCasesService archive', () => {
         select: expect.objectContaining({
           sessions: expect.objectContaining({
             where: { userId: 'user-1' },
+            orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
           }),
         }),
       }),

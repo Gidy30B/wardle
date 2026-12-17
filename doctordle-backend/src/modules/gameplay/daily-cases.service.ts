@@ -397,6 +397,7 @@ export class DailyCasesService {
             status: true,
             completedAt: true,
           },
+          orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
           take: 1,
         },
       },

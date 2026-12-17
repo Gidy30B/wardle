@@ -114,7 +114,7 @@ export default function ReactResultModal({
             <Button type="button" onClick={archiveCatchUp.onNextArchiveCase}>
               {iconSet.play} Next archive case
             </Button>
-          ) : archiveCatchUp?.caughtUp ? (
+          ) : archiveCatchUp && !archiveCatchUp.nextLabel ? (
             <Button type="button" onClick={archiveCatchUp.onBackToArchive}>
               Back to Archive
             </Button>
