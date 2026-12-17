@@ -1,0 +1,76 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ArchiveRecommendationService } from './archive-recommendation.service';
+
+const candidate = (id: string, date: string, session: object | null = null, difficulty: string | null = 'medium') => ({
+  id, date: new Date(date), track: 'DAILY', sequenceIndex: 0,
+  case: { difficulty, publicNumber: null }, sessions: session ? [session] : [],
+});
+
+describe('ArchiveRecommendationService', () => {
+  const makeService = (findFirst: jest.Mock, findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'free' })) => {
+    const prisma = { user: { findUnique }, dailyCase: { findFirst } } as never;
+    return { service: new ArchiveRecommendationService(prisma), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
+  };
+
+  it('returns the newest unfinished assignment before unplayed work', async () => {
+    const findFirst = jest.fn()
+      .mockResolvedValueOnce(candidate('active-older', '2025-01-01', { status: 'in_progress', completedAt: null }))
+      .mockResolvedValueOnce(candidate('new', '2026-01-01'));
+    const { service } = makeService(findFirst);
+    const result = await service.recommend({ userId: 'user-1' });
+    expect(result).toMatchObject({ state: 'available', recommendation: { dailyCaseId: 'active-older', status: 'in_progress', recommendationReason: 'resume' } });
+    expect(findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps an unplayed candidate without diagnosis or spoiler fields', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('case-1', '2025-02-01', null, null));
+    const { service } = makeService(findFirst);
+    const result = await service.recommend({ userId: 'user-1' });
+    expect(result).toEqual({ state: 'available', recommendation: expect.objectContaining({ dailyCaseId: 'case-1', status: 'unplayed', difficulty: null, recommendationVersion: 'archive-v1' }) });
+    expect(JSON.stringify(result)).not.toMatch(/diagnosis|clue|answer|explanation/i);
+  });
+
+  it('returns temporary unavailability when exclusions hide an eligible case', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'hidden' });
+    const { service } = makeService(findFirst);
+    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'temporarily_unavailable', recommendation: null });
+    expect(findFirst).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns exhausted only when the unrestricted eligible pool is empty', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const { service } = makeService(findFirst);
+    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'exhausted', recommendation: null });
+  });
+
+  it.each([
+    ['malformed', ['bad value']], ['too many', Array.from({ length: 11 }, (_, i) => `case-${i}-id`)],
+  ])('rejects %s exclusions', async (_label, exclusions) => {
+    const { service } = makeService(jest.fn());
+    await expect(service.recommend({ userId: 'user-1', exclusions })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('deduplicates valid exclusions and preserves account isolation', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'premium' });
+    const { service, prisma } = makeService(findFirst, findUnique);
+    await service.recommend({ userId: 'user-2', exclusions: ['case-1234', 'case-1234'] });
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: 'user-2' }, select: { subscriptionTier: true } });
+    expect(prisma.dailyCase.findFirst.mock.calls[0][0].where.id).toEqual({ notIn: ['case-1234'] });
+    expect(prisma.dailyCase.findFirst.mock.calls[0][0].where.track).toEqual({ in: ['DAILY', 'PREMIUM'] });
+  });
+
+  it('does not provision missing accounts', async () => {
+    const findUnique = jest.fn().mockResolvedValue(null);
+    const { service } = makeService(jest.fn(), findUnique);
+    await expect(service.recommend({ userId: 'missing' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('performs bounded findFirst queries rather than loading the archive', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('one', '2024-01-01'));
+    const { service } = makeService(findFirst);
+    await service.recommend({ userId: 'user-1' });
+    expect(findFirst).toHaveBeenCalledTimes(2);
+    expect(findFirst.mock.calls.every(([query]) => query.orderBy || query.select?.id)).toBe(true);
+  });
+});

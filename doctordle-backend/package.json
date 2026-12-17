@@ -35,7 +35,9 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:archive": "jest modules/gameplay/daily-case-archive.service.spec.ts --runInBand --detectOpenHandles --no-watchman",
+    "test:recommendations": "jest modules/gameplay/archive-recommendation.service.spec.ts --runInBand --detectOpenHandles --no-watchman"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

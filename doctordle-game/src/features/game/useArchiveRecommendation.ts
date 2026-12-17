@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useApi } from '../../lib/api'
 import { getArchiveRecommendationApi } from './game.api'
+import { normalizeRecommendationExclusions } from './archiveRecommendationDomain'
 
 export function useArchiveRecommendation(exclusions: string[] = []) {
   const { request } = useApi()
   const { user, isLoaded } = useUser()
   const normalized = useMemo(
-    () => [...new Set(exclusions.filter(Boolean))].sort().slice(0, 10),
+    () => normalizeRecommendationExclusions(exclusions),
     [exclusions.join('|')],
   )
   const query = useQuery({
