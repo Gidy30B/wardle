@@ -31,10 +31,12 @@ fabricated `caseId` metadata.
 The browser harness is an actual Playwright test project with desktop and mobile
 projects and assertions for waiting, completion, resume, exhaustion, temporary
 availability, error recovery, cross-month assignment identity, manual browsing,
-and double-click protection. Playwright is not installed in the current
-workspace, and the attempted development install timed out, so zero browser
-journeys were executed. Run `npm install --save-dev playwright`, then
-`npx playwright install chromium`, followed by `npm run test:archive:browser`.
+and double-click protection. Playwright is locked as a development dependency,
+but browser execution is blocked by Windows `spawn EPERM` when the runner forks
+its worker; Chromium installation also exceeded the command timeout. Therefore
+zero browser journeys were executed. Run `npx playwright install chromium`,
+then `npm run test:archive:browser` in an environment permitting child
+processes.
 
 ## Baseline and blockers
 
