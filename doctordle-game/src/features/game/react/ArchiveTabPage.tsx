@@ -19,7 +19,6 @@ import {
   getArchiveDateKey,
   getArchiveMonthsFromKeys,
   getArchiveYearsFromMonths,
-  getNextArchiveCase,
   getPreferredArchiveMonth,
   groupArchiveByDate,
   parseArchiveDate,
@@ -41,6 +40,7 @@ type ArchiveTabPageProps = {
   onOpenCase: (dailyCaseId: string) => void
   onPlayToday?: () => void
   onContinueArchive: (dailyCaseId: string) => void
+  continuationItem?: DailyCaseArchiveItem | null
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -265,6 +265,7 @@ export default function ArchiveTabPage({
   onOpenCase,
   onPlayToday,
   onContinueArchive,
+  continuationItem,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
   const months = useMemo(
@@ -276,7 +277,7 @@ export default function ArchiveTabPage({
   const latestMonth = months[0] ?? null
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
-  const nextArchiveCase = useMemo(() => getNextArchiveCase(items), [items])
+  const nextArchiveCase = continuationItem ?? null
   const query = localQuery.trim()
   const searchResults = useMemo(
     () => searchArchiveItems(items, query),
@@ -456,7 +457,7 @@ export default function ArchiveTabPage({
                 : loading
                   ? 'Loading archive'
                   : currentMonth
-                    ? 'No cases this month'
+                    ? 'No playable cases this month'
                     : 'No archive cases'
             }
             copy={
@@ -465,11 +466,23 @@ export default function ArchiveTabPage({
                 : loading
                   ? 'Fetching released Daily Cases.'
                   : currentMonth
-                    ? 'There are no eligible Daily Cases in this month.'
+                    ? 'Try another archive month or browse the available calendar.'
                     : 'No released Daily Cases are available yet.'
             }
-            actionLabel={error ? 'Retry' : "Play today's case"}
-            onAction={error ? onRetry : onPlayToday}
+            actionLabel={
+              error
+                ? 'Retry'
+                : currentMonth && (olderMonth || newerMonth)
+                  ? 'Explore other archive months'
+                  : "Play today's case"
+            }
+            onAction={
+              error
+                ? onRetry
+                : currentMonth && (olderMonth || newerMonth)
+                  ? () => onSelectMonth((olderMonth ?? newerMonth)!.key)
+                  : onPlayToday
+            }
           />
         ) : query ? (
           <SearchResults
@@ -967,10 +980,10 @@ function ArchiveCatchUpHero({
     return (
       <section className="min-w-0 max-w-full rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
         <p className="text-lg font-black text-[var(--wardle-color-mint)]">
-          You're caught up
+          No more playable cases in this month
         </p>
         <p className="mt-1 text-sm leading-6 text-white/42">
-          You've played every available Daily Case.
+          Browse another archive month or review your completed cases.
         </p>
         {onPlayToday ? (
           <button

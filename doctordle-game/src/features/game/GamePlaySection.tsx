@@ -22,6 +22,7 @@ type GamePlaySectionProps = {
   onSubmit: () => void
   onContinue?: () => void
   onReload?: () => void
+  archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
   onOpenMenu: () => void
   onOpenExplanation: () => void
 }
@@ -45,6 +46,7 @@ export default function GamePlaySection({
   onSubmit,
   onContinue,
   onReload,
+  archiveContinuation,
   onOpenMenu,
   onOpenExplanation,
 }: GamePlaySectionProps) {
@@ -181,6 +183,7 @@ export default function GamePlaySection({
               onSelectHighlightedSuggestion={onSelectHighlightedSuggestion}
               onSubmit={onSubmit}
               onReload={onReload}
+              archiveContinuation={archiveContinuation}
             />
           ) : (
             <PhaserGameSession

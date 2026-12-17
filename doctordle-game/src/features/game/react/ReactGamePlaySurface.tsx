@@ -33,6 +33,7 @@ type ReactGamePlaySurfaceProps = {
   onSelectHighlightedSuggestion: () => boolean
   onSubmit: () => void
   onReload?: () => void
+  archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
 }
 
 export default function ReactGamePlaySurface({
@@ -46,6 +47,7 @@ export default function ReactGamePlaySurface({
   onSelectHighlightedSuggestion,
   onSubmit,
   onReload,
+  archiveContinuation,
 }: ReactGamePlaySurfaceProps) {
   const visualSlotCount = Math.max(6, roundViewModel.totalClues || 0)
   const resultCluesUsed =
@@ -174,11 +176,23 @@ export default function ReactGamePlaySurface({
 
           {roundViewModel.mode === 'WAITING' ? (
             <StateCard
-              title="Next case not unlocked yet"
+              title={archiveContinuation ? 'Ready for another challenge?' : 'Next case not unlocked yet'}
               body={
                 roundViewModel.waitingCountdownText
                   ? `Next case in ${roundViewModel.waitingCountdownText}.`
                   : 'A new case will be available soon.'
+              }
+              action={
+                archiveContinuation ? (
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
+                    <Button type="button" onClick={archiveContinuation.onOpen}>
+                      {archiveContinuation.label}
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={archiveContinuation.onBrowse}>
+                      Browse archive
+                    </Button>
+                  </div>
+                ) : undefined
               }
             />
           ) : null}
