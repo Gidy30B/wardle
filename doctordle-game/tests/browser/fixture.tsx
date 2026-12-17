@@ -16,7 +16,7 @@ function viewModel(mode: 'WAITING' | 'FINAL_FEEDBACK') {
 function Fixture() {
   const [started, setStarted] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
-  if (scenario === 'archive') return <ArchiveTabPage items={[{ dailyCaseId: 'assignment-november', releaseDate: '2025-11-12', status: 'unplayed', difficulty: 'MEDIUM', track: 'DAILY', displayLabel: 'November case' } as any]} availableMonthKeys={['2025-11']} selectedMonthKey="2025-11" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />
+  if (scenario === 'archive') return <><ArchiveTabPage items={[{ dailyCaseId: 'assignment-november', releaseDate: '2025-11-12', status: 'unplayed', difficulty: 'MEDIUM', track: 'DAILY', displayLabel: 'November case' } as any]} availableMonthKeys={['2025-11']} selectedMonthKey="2025-11" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   const isDailyComplete = scenario === 'daily-complete'
   const label = scenario === 'resume' ? 'Resume case' : isDailyComplete ? 'Continue playing' : scenario === 'temporary' ? 'Browse archive' : scenario === 'error' ? 'Retry' : scenario === 'exhausted' ? 'Explore Learn' : 'Play archive case'
   const start = () => setStarted(assignmentId)

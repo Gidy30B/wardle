@@ -188,9 +188,11 @@ export default function ReactGamePlaySurface({
                     <Button type="button" onClick={archiveContinuation.onOpen}>
                       {archiveContinuation.label}
                     </Button>
-                    <Button type="button" variant="secondary" onClick={archiveContinuation.onBrowse}>
-                      Browse archive
-                    </Button>
+                    {archiveContinuation.label !== 'Browse archive' ? (
+                      <Button type="button" variant="secondary" onClick={archiveContinuation.onBrowse}>
+                        Browse archive
+                      </Button>
+                    ) : null}
                   </div>
                 ) : undefined
               }
