@@ -14,7 +14,6 @@ import BottomSheet from '../../../components/ui/BottomSheet'
 import { DifficultyBadge, TrackBadge } from './learn/archive/shared'
 import {
   buildArchiveCalendarMonth,
-  excludeArchiveAssignments,
   getAdjacentArchiveMonth,
   getArchiveDateKey,
   getArchiveMonthsFromKeys,
@@ -290,9 +289,7 @@ export default function ArchiveTabPage({
     : null
   const selectedGroup =
     selectedDateKey && !query ? groups.get(selectedDateKey) ?? null : null
-  const selectedGroupItems = selectedGroup
-    ? excludeArchiveAssignments(selectedGroup.items, [nextArchiveCase?.dailyCaseId])
-    : []
+  const selectedGroupItems = selectedGroup?.items ?? []
   const currentMonthIsLatest =
     Boolean(currentMonth && latestMonth && currentMonth.key === latestMonth.key)
   const olderMonth = currentMonth
