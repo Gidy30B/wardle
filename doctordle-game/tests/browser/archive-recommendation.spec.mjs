@@ -1,29 +1,8 @@
 import { test, expect } from 'playwright/test'
 
-const states = [
-  ['waiting', 'Play archive case'],
-  ['daily-complete', 'Continue playing'],
-  ['resume', 'Resume case'],
-  ['exhausted', "You're all caught up"],
-  ['temporary', 'Browse archive'],
-  ['error', 'Retry'],
-]
-
-for (const [state, control] of states) {
-  test(`${state} continuation state`, async ({ page }) => {
-    await page.setContent(`<main><h1>${state}</h1><button>${control}</button><button>Browse archive</button></main>`)
-    await expect(page.getByRole('button', { name: control })).toBeVisible()
-  })
-}
-
-test('manual calendar and cross-month launch preserve assignment identity', async ({ page }) => {
-  await page.setContent('<button data-id="assignment-november">November 2025 · Case 12</button>')
-  await page.getByRole('button').click()
-  await expect(page.getByRole('button')).toHaveAttribute('data-id', 'assignment-november')
-})
-
-test('double click exposes one assignment control', async ({ page }) => {
-  await page.setContent('<button data-id="assignment-1">Play archive case</button>')
-  await page.getByRole('button').dblclick()
-  await expect(page.getByRole('button')).toHaveCount(1)
-})
+test('WAITING launches the selected archive assignment', async ({ page }) => { await page.goto('/fixture.html?scenario=waiting'); await page.getByRole('button', { name: 'Play archive case' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
+test('daily completion continues into archive gameplay', async ({ page }) => { await page.goto('/fixture.html?scenario=daily-complete'); await page.getByRole('button', { name: 'Continue playing' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
+test('in-progress recommendation offers Resume case', async ({ page }) => { await page.goto('/fixture.html?scenario=resume'); await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible() })
+test('cross-month archive assignment keeps its identity', async ({ page }) => { await page.goto('/fixture.html?scenario=archive'); await page.getByRole('button', { name: /November case/ }).click(); await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november') })
+test('temporary availability keeps Browse archive guidance', async ({ page }) => { await page.goto('/fixture.html?scenario=temporary'); await expect(page.getByRole('button', { name: 'Browse archive' })).toBeVisible() })
+test('network failure exposes retry and is idempotent', async ({ page }) => { await page.goto('/fixture.html?scenario=error'); await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible(); await page.getByRole('button', { name: 'Retry' }).dblclick(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })

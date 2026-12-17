@@ -1,0 +1,4 @@
+import { defineConfig } from 'vite'
+import { resolve } from 'node:path'
+import react from '@vitejs/plugin-react'
+export default defineConfig({ root: resolve(import.meta.dirname), plugins: [react()], resolve: { alias: { '@clerk/clerk-react': resolve(import.meta.dirname, 'clerk-stub.ts') } } })

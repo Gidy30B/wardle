@@ -1,0 +1,26 @@
+import { StrictMode, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import ReactGamePlaySurface from '../../src/features/game/react/ReactGamePlaySurface'
+import ArchiveTabPage from '../../src/features/game/react/ArchiveTabPage'
+import { APP_ICONS } from '../../src/theme/icons'
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const scenario = new URLSearchParams(location.search).get('scenario') ?? 'waiting'
+const assignmentId = scenario === 'cross-month' ? 'assignment-november' : 'assignment-archive-1'
+
+function viewModel(mode: 'WAITING' | 'FINAL_FEEDBACK') {
+  return { mode, loopState: mode === 'WAITING' ? 'waiting_next_case' : 'round_complete', sessionId: 'session-daily', caseId: 'daily-case', casePublicNumber: 1, caseDisplayLabel: 'Archive fixture', caseTrackDisplayLabel: 'Archive', isLoading: false, totalClues: 6, revealedClueCount: 0, cluesRemaining: 6, visibleClues: [], guess: '', selectedSuggestion: null, selectedDiagnosisLabel: null, suggestions: [], suggestionsStatus: 'idle', suggestionsStatusLabel: null, highlightedSuggestionIndex: -1, canEditGuess: false, canSubmit: false, submitDisabled: true, latestAttempt: null, attemptHistory: [], attemptsCount: 0, resultAttemptsUsed: mode === 'FINAL_FEEDBACK' ? 3 : null, resultCluesUsed: mode === 'FINAL_FEEDBACK' ? 3 : null, resultWasCorrect: mode === 'FINAL_FEEDBACK' ? true : null, latestResult: null, feedbackLabel: null, finalDiagnosis: null, finalExplanation: null, outcomeTone: null, reward: { status: 'idle' }, elapsedSeconds: 0, elapsedTimeText: null, waitingCountdownText: '02:00:00', nextCaseAction: mode === 'FINAL_FEEDBACK' ? { kind: 'start_next', label: 'Continue playing' } : { kind: 'none' }, unavailableReason: null, canRetry: false, canOpenExplanation: false, explanationAvailable: false, diagnosisInputMode: 'registry', diagnosisSubmitMode: 'submit', dictionaryAvailability: 'available', diagnosisStatusLabel: null, diagnosisStatusTone: 'neutral', submitPromptLabel: null, hud: { statusLabel: null, xpTotal: null, level: null, viabilityRemaining: 6, viabilityTotal: 6 } } as any
+}
+
+function Fixture() {
+  const [started, setStarted] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  if (scenario === 'archive') return <ArchiveTabPage items={[{ dailyCaseId: 'assignment-november', releaseDate: '2025-11-12', status: 'unplayed', difficulty: 'MEDIUM', track: 'DAILY', displayLabel: 'November case' } as any]} availableMonthKeys={['2025-11']} selectedMonthKey="2025-11" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />
+  const isDailyComplete = scenario === 'daily-complete'
+  const label = scenario === 'resume' ? 'Resume case' : isDailyComplete ? 'Continue playing' : scenario === 'temporary' ? 'Browse archive' : scenario === 'error' ? 'Retry' : scenario === 'exhausted' ? 'Explore Learn' : 'Play archive case'
+  const start = () => setStarted(assignmentId)
+  return <><ReactGamePlaySurface iconSet={APP_ICONS} roundViewModel={viewModel(isDailyComplete ? 'FINAL_FEEDBACK' : 'WAITING')} currentStreak={null} organizationName={null} onChangeGuess={() => {}} onSelectSuggestion={() => {}} onMoveSuggestionHighlight={() => {}} onSelectHighlightedSuggestion={() => false} onSubmit={() => {}} onReload={start} archiveContinuation={{ label, resultLabel: label, onOpen: start, onBrowse: () => setSelected('archive') }} />{started ? <output data-testid="started-assignment">Session started: {started}</output> : null}{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}><Fixture /></QueryClientProvider></StrictMode>)

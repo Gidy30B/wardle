@@ -1,0 +1,23 @@
+name: Wardle frontend CI
+on:
+  push: { branches: [gameplay/next-case-recommendations, master] }
+  pull_request: { branches: [master] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: wardle-frontend-${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: doctordle-game } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: doctordle-game/package-lock.json }
+      - run: npm ci --include=optional
+      - run: npm run test:recommendations
+      - run: npm run test:archive
+      - run: npm test
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: node scripts/verify-pwa-build.mjs
