@@ -13,27 +13,27 @@ permissions:
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wardle_ci
+  CLERK_SECRET_KEY: ci-placeholder
+  REDIS_URL: "redis://localhost:6379"
+  CLERK_JWT_ISSUER: "https://example.clerk.accounts.dev"
+  CLERK_JWT_AUDIENCE: "wardle"
+  LOG_LEVEL: "info"
+  EMBEDDING_MODEL: "text-embedding-3-small"
+  SCORE_WEIGHT_EXACT: "1"
+  SCORE_WEIGHT_SYNONYM: "0.9"
+  SCORE_WEIGHT_FUZZY: "0.6"
+  SCORE_WEIGHT_EMBEDDING: "0.8"
+  SCORE_WEIGHT_ONTOLOGY: "0.5"
+  EVALUATOR_VERSION: "test"
 jobs:
-  backend:
+  application-build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: doctordle-backend
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wardle_ci
-      CLERK_SECRET_KEY: ci-placeholder
-      REDIS_URL: "redis://localhost:6379"
-      CLERK_JWT_ISSUER: "https://example.clerk.accounts.dev"
-      CLERK_JWT_AUDIENCE: "wardle"
-      LOG_LEVEL: "info"
-      EMBEDDING_MODEL: "text-embedding-3-small"
-      SCORE_WEIGHT_EXACT: "1"
-      SCORE_WEIGHT_SYNONYM: "0.9"
-      SCORE_WEIGHT_FUZZY: "0.6"
-      SCORE_WEIGHT_EMBEDDING: "0.8"
-      SCORE_WEIGHT_ONTOLOGY: "0.5"
-      EVALUATOR_VERSION: "test"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -42,14 +42,42 @@ jobs:
           cache: npm
           cache-dependency-path: doctordle-backend/package-lock.json
       - run: npm ci
-      - id: prisma
-        run: npx prisma generate --schema prisma/schema.prisma
+      - run: npx prisma generate --schema prisma/schema.prisma
+      - run: npm run build
+
+  gameplay-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: doctordle-backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doctordle-backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate --schema prisma/schema.prisma
       - run: npm run test:recommendations
       - run: npm run test:archive
       - run: npm test -- --runInBand --passWithNoTests
-      - name: TypeScript verification
-        if: "${{ always() && steps.prisma.outcome == 'success' }}"
+
+  repository-typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: doctordle-backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doctordle-backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate --schema prisma/schema.prisma
+      - name: Repository TypeScript verification
         run: npx tsc --noEmit
-      - name: Build
-        if: "${{ always() && steps.prisma.outcome == 'success' }}"
-        run: npm run build
