@@ -47,14 +47,24 @@ function getTimeValue(value?: string | null) {
 }
 
 export function sortArchiveCatchUp(items: DailyCaseArchiveItem[]) {
+  const seen = new Set<string>()
   return items
     .filter((item) => item.status === 'in_progress' || item.status === 'unplayed')
+    .filter((item) => {
+      if (seen.has(item.dailyCaseId)) {
+        return false
+      }
+      seen.add(item.dailyCaseId)
+      return true
+    })
     .sort((left, right) => {
       if (left.status !== right.status) {
         return left.status === 'in_progress' ? -1 : 1
       }
 
-      return getTimeValue(right.releaseDate) - getTimeValue(left.releaseDate)
+      const releaseDelta =
+        getTimeValue(right.releaseDate) - getTimeValue(left.releaseDate)
+      return releaseDelta || left.dailyCaseId.localeCompare(right.dailyCaseId)
     })
 }
 

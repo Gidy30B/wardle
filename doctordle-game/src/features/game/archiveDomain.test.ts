@@ -101,6 +101,23 @@ describe('archive catch-up resolver', () => {
 
     assert.equal(next?.dailyCaseId, 'next')
   })
+
+  it('deduplicates assignments and uses a stable id tie-breaker', () => {
+    const next = getNextArchiveCase([
+      archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+      archiveItem({ dailyCaseId: 'a-case', releaseDate: '2026-08-10' }),
+      archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+    ])
+
+    assert.equal(next?.dailyCaseId, 'a-case')
+    assert.equal(
+      getNextArchiveCase([
+        archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+        archiveItem({ dailyCaseId: 'a-case', releaseDate: '2026-08-10' }),
+      ])?.dailyCaseId,
+      'a-case',
+    )
+  })
 })
 
 describe('archive month grouping', () => {
