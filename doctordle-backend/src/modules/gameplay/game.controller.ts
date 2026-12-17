@@ -157,6 +157,18 @@ export class GameController {
     }
   }
 
+  @Get('archive/recommendation')
+  async getArchiveRecommendation(
+    @Req() req: AuthenticatedRequest,
+    @Query('exclude') exclude?: string,
+  ) {
+    const exclusions = exclude ? exclude.split(',') : [];
+    return this.gameSessionService.getArchiveRecommendation({
+      userId: req.user.id,
+      exclusions,
+    });
+  }
+
   @Get('archive/months')
   async getArchiveMonths(
     @Req() req: AuthenticatedRequest,

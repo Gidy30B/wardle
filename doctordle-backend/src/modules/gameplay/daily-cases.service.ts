@@ -86,7 +86,7 @@ export type DailyCaseArchiveMonthsResponse = {
   availableMonths: string[];
 };
 
-const ARCHIVE_EDITORIAL_STATUSES: CaseEditorialStatus[] = [
+export const ARCHIVE_EDITORIAL_STATUSES: CaseEditorialStatus[] = [
   CaseEditorialStatus.READY_TO_PUBLISH,
   CaseEditorialStatus.APPROVED,
   CaseEditorialStatus.PUBLISHED,
@@ -222,7 +222,7 @@ export function hasPremiumTrackAccess(
   return false;
 }
 
-function normalizeSubscriptionTier(
+export function normalizeSubscriptionTier(
   tier: string | null | undefined,
 ): SupportedSubscriptionTier {
   const normalized = (tier ?? 'free').trim().toLowerCase();
@@ -237,7 +237,7 @@ function normalizeSubscriptionTier(
   return 'free';
 }
 
-function getAllowedTracksForTier(
+export function getAllowedTracksForTier(
   tier: string | null | undefined,
 ): PublishTrack[] {
   const normalized = normalizeSubscriptionTier(tier);

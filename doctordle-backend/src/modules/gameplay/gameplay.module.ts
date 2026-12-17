@@ -32,6 +32,7 @@ import { StreakService } from './streak.service';
 import { UserProgressService } from './user-progress.service';
 import { UserProgressController } from './user-progress.controller';
 import { XpService } from './xp.service';
+import { ArchiveRecommendationService } from './archive-recommendation.service';
 
 @Module({
   imports: [
@@ -68,6 +69,7 @@ import { XpService } from './xp.service';
     PrismaService,
     AppLoggerService,
     MetricsService,
+    ArchiveRecommendationService,
   ],
   exports: [
     DailyCasesModule,

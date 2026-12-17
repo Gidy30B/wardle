@@ -19,8 +19,21 @@ import type {
   StartGameResponse,
   DailyCaseArchiveResponse,
   DailyCaseArchiveMonthsResponse,
+  ArchiveRecommendationResponse,
   UserProgress,
 } from "./game.types";
+
+export async function getArchiveRecommendationApi(
+  request: RequestJson,
+  exclusions: string[] = [],
+): Promise<ArchiveRecommendationResponse> {
+  const params = new URLSearchParams()
+  if (exclusions.length) params.set('exclude', exclusions.join(','))
+  const query = params.toString()
+  return request<ArchiveRecommendationResponse>(
+    `/game/archive/recommendation${query ? `?${query}` : ''}`,
+  )
+}
 
 function attachClueIndex<T extends { clues: ClinicalClue[] }>(
   gameCase: T,

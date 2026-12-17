@@ -140,6 +140,19 @@ export type DailyCaseArchiveMonthsResponse = {
   availableMonths: string[]
 }
 
+export type ArchiveRecommendation = {
+  dailyCaseId: string
+  displayLabel: string
+  difficulty: string | null
+  status: 'unplayed' | 'in_progress'
+  recommendationReason: 'resume' | 'progression' | 'fallback'
+  recommendationVersion: string
+}
+
+export type ArchiveRecommendationResponse =
+  | { state: 'available'; recommendation: ArchiveRecommendation }
+  | { state: 'exhausted' | 'temporarily_unavailable'; recommendation: null }
+
 export type GuessApiResponse = {
   result: 'correct' | 'close' | 'wrong'
   score: number

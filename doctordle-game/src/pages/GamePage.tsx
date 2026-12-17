@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
-import { getNextArchiveCase } from '../features/game/archiveDomain'
+import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
+import type { DailyCaseArchiveItem } from '../features/game/game.types'
 import { useLearnLibrary } from '../features/game/useLearnLibrary'
 import { useLeaderboard } from '../features/leaderboard/leaderboard.hook'
 import type { LeaderboardMode } from '../features/leaderboard/leaderboard.types'
@@ -92,6 +93,11 @@ export default function GamePage() {
   const archiveLaunchRef = useRef<string | null>(null)
   const game = useGameEngine({ dailyCaseId: selectedDailyCaseId })
   const archive = useDailyCaseArchive()
+  const recommendationExclusions = useMemo(
+    () => [currentArchiveDailyCaseId, ...blockedArchiveIdsRef.current].filter((id): id is string => Boolean(id)),
+    [currentArchiveDailyCaseId, blockedArchiveVersion],
+  )
+  const recommendation = useArchiveRecommendation(recommendationExclusions)
   const leaderboard = useLeaderboard(leaderboardMode)
   const learnLibrary = useLearnLibrary()
   const organizations = useUserOrganizations()
@@ -305,14 +311,22 @@ export default function GamePage() {
     () => buildLearnLibraryWithStats(learnLibrary.library, userStats.report),
     [learnLibrary.library, userStats.report],
   )
-  const continuationCandidate = useMemo(
-    () =>
-      getNextArchiveCase(archive.items, [
-        currentArchiveDailyCaseId,
-        ...blockedArchiveIdsRef.current,
-      ]),
-    [archive.items, currentArchiveDailyCaseId, blockedArchiveVersion],
-  )
+  const continuationCandidate = useMemo<DailyCaseArchiveItem | null>(() => {
+    const item = recommendation.recommendation
+    if (!item) return null
+    return {
+      dailyCaseId: item.dailyCaseId,
+      caseId: item.dailyCaseId,
+      displayLabel: item.displayLabel,
+      trackDisplayLabel: item.displayLabel,
+      releaseDate: '',
+      track: 'DAILY',
+      sequenceIndex: 0,
+      difficulty: item.difficulty ?? '',
+      status: item.status,
+      completedAt: null,
+    }
+  }, [recommendation.recommendation])
   const archiveContinuation = continuationCandidate
       ? {
         label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play archive case',
