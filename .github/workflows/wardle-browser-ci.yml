@@ -1,19 +1,32 @@
 name: Wardle browser CI
 on:
-  push: { branches: [gameplay/next-case-recommendations, master] }
-  pull_request: { branches: [master] }
+  push:
+    branches:
+      - gameplay/next-case-recommendations
+      - master
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
-permissions: { contents: read }
-concurrency: { group: wardle-browser-${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }
+permissions:
+  contents: read
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
 jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults: { run: { working-directory: doctordle-game } }
+    defaults:
+      run:
+        working-directory: doctordle-game
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: doctordle-game/package-lock.json }
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doctordle-game/package-lock.json
       - run: npm ci --include=optional
       - run: npx playwright install --with-deps chromium
       - run: npm run test:archive:browser

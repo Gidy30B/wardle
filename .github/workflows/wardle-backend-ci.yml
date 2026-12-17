@@ -1,20 +1,35 @@
 name: Wardle backend CI
 on:
-  push: { branches: [gameplay/next-case-recommendations, master] }
-  pull_request: { branches: [master] }
+  push:
+    branches:
+      - gameplay/next-case-recommendations
+      - master
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
-permissions: { contents: read }
-concurrency: { group: wardle-backend-${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }
+permissions:
+  contents: read
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
 jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults: { run: { working-directory: doctordle-backend } }
-    env: { DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wardle_ci, CLERK_SECRET_KEY: ci-placeholder }
+    defaults:
+      run:
+        working-directory: doctordle-backend
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wardle_ci
+      CLERK_SECRET_KEY: ci-placeholder
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: doctordle-backend/package-lock.json }
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doctordle-backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate --schema prisma/schema.prisma
       - run: npm run test:recommendations
