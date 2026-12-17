@@ -153,6 +153,11 @@ export type ArchiveRecommendationResponse =
   | { state: 'available'; recommendation: ArchiveRecommendation }
   | { state: 'exhausted' | 'temporarily_unavailable'; recommendation: null }
 
+export type ArchiveContinuationCandidate = Pick<ArchiveRecommendation, 'dailyCaseId' | 'displayLabel' | 'difficulty' | 'status'> & {
+  releaseDate?: string | null
+  track?: PublishTrack | null
+}
+
 export type GuessApiResponse = {
   result: 'correct' | 'close' | 'wrong'
   score: number

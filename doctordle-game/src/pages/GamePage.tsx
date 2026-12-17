@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
 import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
-import type { DailyCaseArchiveItem } from '../features/game/game.types'
+import { getNextArchiveCase } from '../features/game/archiveDomain'
+import type { ArchiveContinuationCandidate } from '../features/game/game.types'
 import { useLearnLibrary } from '../features/game/useLearnLibrary'
 import { useLeaderboard } from '../features/leaderboard/leaderboard.hook'
 import type { LeaderboardMode } from '../features/leaderboard/leaderboard.types'
@@ -311,22 +312,22 @@ export default function GamePage() {
     () => buildLearnLibraryWithStats(learnLibrary.library, userStats.report),
     [learnLibrary.library, userStats.report],
   )
-  const continuationCandidate = useMemo<DailyCaseArchiveItem | null>(() => {
+  const continuationCandidate = useMemo<ArchiveContinuationCandidate | null>(() => {
     const item = recommendation.recommendation
+    if (!recommendation.enabled) {
+      const fallback = getNextArchiveCase(archive.items, recommendationExclusions)
+      return fallback && fallback.status !== 'completed'
+        ? { dailyCaseId: fallback.dailyCaseId, displayLabel: fallback.displayLabel, difficulty: fallback.difficulty, status: fallback.status, releaseDate: fallback.releaseDate, track: fallback.track }
+        : null
+    }
     if (!item) return null
     return {
       dailyCaseId: item.dailyCaseId,
-      caseId: item.dailyCaseId,
       displayLabel: item.displayLabel,
-      trackDisplayLabel: item.displayLabel,
-      releaseDate: '',
-      track: 'DAILY',
-      sequenceIndex: 0,
-      difficulty: item.difficulty ?? '',
+      difficulty: item.difficulty,
       status: item.status,
-      completedAt: null,
     }
-  }, [recommendation.recommendation])
+  }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
   const archiveContinuation = continuationCandidate
       ? {
         label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play archive case',
@@ -339,7 +340,7 @@ export default function GamePage() {
     archiveCatchUpActive && isResultModalOpen
       ? {
           nextLabel: continuationCandidate?.displayLabel ?? null,
-          caughtUp: false,
+          caughtUp: recommendation.exhausted,
           onNextArchiveCase: openNextArchiveCase,
           onBackToArchive: exitArchiveCatchUp,
           onExitArchive: exitArchiveCatchUp,

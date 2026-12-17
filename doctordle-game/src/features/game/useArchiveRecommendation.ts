@@ -14,7 +14,7 @@ export function useArchiveRecommendation(exclusions: string[] = []) {
   const query = useQuery({
     queryKey: ['game', 'archive', 'recommendation', user?.id ?? 'anonymous', 'archive-v1', normalized],
     queryFn: () => getArchiveRecommendationApi(request, normalized),
-    enabled: isLoaded && Boolean(user),
+    enabled: isLoaded && Boolean(user) && import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION !== 'false',
     staleTime: 30_000,
   })
   return {
@@ -22,5 +22,6 @@ export function useArchiveRecommendation(exclusions: string[] = []) {
     recommendation: query.data?.state === 'available' ? query.data.recommendation : null,
     exhausted: query.data?.state === 'exhausted',
     temporarilyUnavailable: query.data?.state === 'temporarily_unavailable',
+    enabled: import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION !== 'false',
   }
 }

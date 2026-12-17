@@ -26,7 +26,7 @@ import {
   type ArchiveDateGroup,
   type ArchiveMonth,
 } from '../archiveDomain'
-import type { DailyCaseArchiveItem } from '../game.types'
+import type { ArchiveContinuationCandidate, DailyCaseArchiveItem } from '../game.types'
 
 type ArchiveTabPageProps = {
   items: DailyCaseArchiveItem[]
@@ -39,7 +39,7 @@ type ArchiveTabPageProps = {
   onOpenCase: (dailyCaseId: string) => void
   onPlayToday?: () => void
   onContinueArchive: (dailyCaseId: string) => void
-  continuationItem?: DailyCaseArchiveItem | null
+  continuationItem?: ArchiveContinuationCandidate | null
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -969,7 +969,7 @@ function ArchiveCatchUpHero({
   onContinueArchive,
   onPlayToday,
 }: {
-  item: DailyCaseArchiveItem | null
+  item: ArchiveContinuationCandidate | null
   onContinueArchive: (dailyCaseId: string) => void
   onPlayToday?: () => void
 }) {
@@ -1009,7 +1009,7 @@ function ArchiveCatchUpHero({
           </h2>
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white/46">
             <span className="break-words">
-              {inProgress ? 'In progress' : formatReleaseDate(item.releaseDate)}
+              {inProgress ? 'In progress' : item.releaseDate ? formatReleaseDate(item.releaseDate) : 'Ready to play'}
             </span>
           </div>
         </div>
@@ -1022,8 +1022,8 @@ function ArchiveCatchUpHero({
         </button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}
-        <DifficultyBadge difficulty={item.difficulty} />
+        {item.track && item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}
+        <DifficultyBadge difficulty={item.difficulty ?? ''} />
       </div>
     </section>
   )

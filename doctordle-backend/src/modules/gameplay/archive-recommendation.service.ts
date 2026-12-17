@@ -62,7 +62,7 @@ export class ArchiveRecommendationService {
       id: true, date: true, track: true, sequenceIndex: true,
       case: { select: { difficulty: true, publicNumber: true } },
       sessions: {
-        where: { userId: input.userId },
+        where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } },
         select: { status: true, completedAt: true },
         orderBy: [{ startedAt: 'desc' as const }, { id: 'desc' as const }], take: 1,
       },
@@ -77,6 +77,18 @@ export class ArchiveRecommendationService {
       where: { ...baseWhere, sessions: { none: { userId: input.userId } } }, orderBy, select,
     });
     if (unplayed) return { state: 'available', recommendation: this.map(unplayed, 'progression') };
+    if (exclusions.length) {
+      const withoutExclusions = { ...baseWhere };
+      delete withoutExclusions.id;
+      const anyEligible = await this.prisma.dailyCase.findFirst({
+        where: { ...withoutExclusions, OR: [
+          { sessions: { none: { userId: input.userId } } },
+          { sessions: { some: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
+        ] },
+        select: { id: true },
+      });
+      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
+    }
     return { state: 'exhausted', recommendation: null };
   }
 

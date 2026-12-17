@@ -59,3 +59,23 @@ signals, specialty weakness, diagnosis exposure history, analytics, caching, or
 new indexes. These are Stage 4 extension points. The service's candidate query
 and `recommendationReason`/version contract are the seam for adding a ranking
 strategy after measuring stats-query cost and inventory distribution.
+
+## Stage 3B correctness notes
+
+When exclusions hide the only otherwise eligible assignment, the service now
+returns `temporarily_unavailable` after a bounded eligibility existence check;
+it returns `exhausted` only when the unrestricted eligible pool is empty.
+Unfinished-session projection is restricted to the latest non-completed
+session, preserving the Stage 2 timestamp ordering if legacy duplicate rows are
+encountered.
+
+The frontend continuation presentation no longer fabricates calendar metadata:
+it carries assignment identity, safe label, status, optional difficulty, and
+optional genuine calendar fields only. Setting
+`VITE_GLOBAL_ARCHIVE_RECOMMENDATION=false` restores the Stage 2 month-based
+candidate while retaining manual archive browsing.
+
+The frontend production/PWA build passed after these corrections. Backend
+recommendation and archive Jest runs remain blocked by the existing repository
+test/TypeScript environment and require follow-up in a clean dependency state;
+no browser smoke harness is available in this repository.
