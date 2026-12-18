@@ -40,7 +40,7 @@ export default function ArchiveRecommendationCard({
         : 'Continue practising'
 
   return (
-    <section className="relative overflow-hidden rounded-[20px] border border-[var(--wardle-color-teal)]/30 bg-[linear-gradient(110deg,rgba(22,56,62,0.94),rgba(21,35,50,0.94))] p-5 shadow-[0_16px_45px_rgba(0,0,0,0.16)] sm:p-6">
+    <section data-testid="archive-recommendation-hero" className="relative overflow-hidden rounded-[20px] border border-[var(--wardle-color-teal)]/30 bg-[linear-gradient(110deg,rgba(22,56,62,0.94),rgba(21,35,50,0.94))] p-5 shadow-[0_16px_45px_rgba(0,0,0,0.16)] sm:p-6">
       <div className="relative z-[1] max-w-[720px]">
         <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--wardle-color-teal)]">
           Archive practice

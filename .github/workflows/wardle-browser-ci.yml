@@ -40,7 +40,14 @@ jobs:
           count=$(find test-results/visual-review -type f -name '*.png' | wc -l)
           echo "Generated archive visual screenshots: ${count}"
           find test-results/visual-review -type f -name '*.png' -print
-          test "${count}" -gt 0
+          test "${count}" -eq 16
+          for project in desktop mobile; do
+            for view in archive-home archive-recommendation archive-resume-card archive-calendar archive-explore-expanded archive-why-this-case archive-first-clue daily-waiting-resume; do
+              test -f "test-results/visual-review/${project}-${view}.png"
+            done
+          done
+          hashes=$(find test-results/visual-review -type f -name '*.png' -print0 | xargs -0 sha256sum | awk '{print $1}' | sort | uniq -d)
+          test -z "${hashes}"
       - if: always()
         uses: actions/upload-artifact@v6
         with:

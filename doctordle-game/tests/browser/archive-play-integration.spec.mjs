@@ -2,12 +2,14 @@ import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { test, expect } from 'playwright/test'
 import { attachBrowserDiagnostics } from './browserDiagnostics.mjs'
+import { visibleCalendarMonth } from './archiveLocators.mjs'
 
 const visualDirectory = path.resolve(process.cwd(), 'test-results', 'visual-review')
 
-async function capture(page, name, testInfo) {
+async function capture(page, name, testInfo, locator = null) {
   await mkdir(visualDirectory, { recursive: true })
-  await page.screenshot({
+  const target = locator ?? page
+  await target.screenshot({
     path: path.join(visualDirectory, `${testInfo.project.name}-${name}.png`),
     fullPage: true,
     animations: 'disabled',
@@ -55,14 +57,29 @@ test('Archive home and recommendation use production Archive components', async 
   await expect(page.getByText('Why this case?')).toBeVisible()
   await assertProductionStyling(page)
   await capture(page, 'archive-home', testInfo)
-  await capture(page, 'archive-recommendation', testInfo)
-  await page.getByText('Why this case?').click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await capture(page, 'archive-why-this-case', testInfo)
+  const hero = page.getByTestId('archive-recommendation-hero')
+  await capture(page, 'archive-recommendation', testInfo, hero)
+  const whyButton = hero.getByRole('button', { name: 'Why this case?' })
+  await whyButton.click()
+  const dialog = page.getByRole('dialog', { name: 'Why this case' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('available case')
+  await capture(page, 'archive-why-this-case', testInfo, dialog)
   await page.keyboard.press('Escape')
-  await page.locator('details').filter({ hasText: 'Explore cases' }).locator('summary').click()
-  await capture(page, 'archive-explore-expanded', testInfo)
-  await capture(page, 'archive-calendar', testInfo)
+  await expect(dialog).toBeHidden()
+  await expect(whyButton).toBeFocused()
+  const dateTile = page.locator('#archive-calendar button[data-archive-tile-state="available"]:visible')
+  await expect(dateTile).toHaveCount(1)
+  await dateTile.click()
+  await capture(page, 'archive-calendar', testInfo, page.locator('#archive-calendar'))
+  const dateDialog = page.getByRole('dialog').filter({ hasText: 'December' })
+  if (await dateDialog.isVisible()) {
+    await dateDialog.getByRole('button', { name: 'Close date detail' }).click()
+    await expect(dateDialog).toBeHidden()
+  }
+  const explore = page.locator('details').filter({ hasText: 'Explore cases' })
+  await explore.locator('summary').click()
+  await capture(page, 'archive-explore-expanded', testInfo, explore)
 })
 
 test('calendar date detail launches the canonical assignment', async ({ page }) => {
@@ -85,7 +102,9 @@ test('recommendation and Explore Cases launch their intended assignments', async
   await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november')
 
   await open(page, 'archive')
-  await expect(page.locator('#archive-calendar:visible').getByText('December', { exact: true })).toBeVisible()
+  const month = visibleCalendarMonth(page)
+  await expect(month).toHaveCount(1)
+  await expect(month).toHaveText('December')
   const explore = page.locator('details').filter({ hasText: 'Explore cases' })
   await explore.locator('summary').click()
   const exploreAssignment = explore.getByRole('button', { name: /December case.*Play/ })
@@ -99,9 +118,9 @@ test('resume presentation and why-this-case remain available', async ({ page }, 
   await expect(page.locator('section').filter({ hasText: 'Resume case' }).getByRole('button', { name: 'Resume case' })).toBeVisible()
   await capture(page, 'daily-waiting-resume', testInfo)
   await open(page, 'archive-resume-card')
-  const resumeHero = page.locator('section').filter({ hasText: 'Continue your case' })
+  const resumeHero = page.getByTestId('archive-recommendation-hero')
   await expect(resumeHero.getByRole('button', { name: 'Resume case' })).toBeVisible()
-  await capture(page, 'archive-resume-card', testInfo)
+  await capture(page, 'archive-resume-card', testInfo, resumeHero)
 })
 
 test('more than thirty Explore Cases results remain incrementally accessible', async ({ page }) => {

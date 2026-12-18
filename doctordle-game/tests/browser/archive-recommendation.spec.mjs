@@ -1,5 +1,6 @@
 import { test, expect } from 'playwright/test'
 import { attachBrowserDiagnostics } from './browserDiagnostics.mjs'
+import { visibleCalendarMonth } from './archiveLocators.mjs'
 
 async function gotoFixture(page, scenario) {
   const errors = attachBrowserDiagnostics(page)
@@ -15,8 +16,8 @@ async function gotoFixture(page, scenario) {
 
 test('WAITING launches the selected archive assignment', async ({ page }) => { await gotoFixture(page, 'waiting'); await page.getByRole('button', { name: 'Play archive case' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
 test('daily completion continues into archive gameplay', async ({ page }) => { await gotoFixture(page, 'daily-complete'); await page.getByRole('button', { name: 'Continue playing' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
-test('in-progress recommendation offers Resume case', async ({ page }) => { await gotoFixture(page, 'resume'); await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible() })
-test('cross-month recommendation launches outside the displayed month', async ({ page }) => { await gotoFixture(page, 'cross-month'); await expect(page.getByText('December', { exact: true }).first()).toBeVisible(); const card = page.locator('section').filter({ hasText: 'November case' }).first(); await card.getByRole('button', { name: 'Play next' }).click({ force: true }); await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november') })
+test('in-progress recommendation offers Resume case', async ({ page }) => { await gotoFixture(page, 'resume'); const hero = page.getByTestId('archive-recommendation-hero'); await expect(hero.getByRole('button', { name: 'Resume case' })).toHaveCount(1) })
+test('cross-month recommendation launches outside the displayed month', async ({ page }) => { await gotoFixture(page, 'cross-month'); const month = visibleCalendarMonth(page); await expect(month).toHaveCount(1); await expect(month).toHaveText('December'); const card = page.getByTestId('archive-recommendation-hero'); await card.getByRole('button', { name: 'Play next' }).click(); await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november') })
 test('temporary availability keeps Browse archive guidance', async ({ page }) => { await gotoFixture(page, 'temporary'); await expect(page.getByRole('button', { name: 'Browse archive' })).toBeVisible() })
 test('network failure exposes retry and does not launch twice', async ({ page }) => { await gotoFixture(page, 'error'); await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible(); await page.getByRole('button', { name: 'Retry' }).dblclick(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1'); await expect(page.getByTestId('launch-count')).toHaveText('Launches: 1') })
 test('exhausted archive offers month recovery guidance', async ({ page }) => { await gotoFixture(page, 'exhausted'); await expect(page.getByText('No playable cases this month')).toBeVisible(); await expect(page.getByRole('button', { name: 'Explore other archive months' })).toBeVisible() })
