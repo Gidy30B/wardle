@@ -74,7 +74,7 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        archiveContinuation={archiveContinuation}
+        archiveContinuation={isResultModalOpen || archiveContext ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}

@@ -314,7 +314,19 @@ export default function ReactGamePlaySurface({
             </section>
           ) : null}
 
-          {roundViewModel.mode === 'FINAL_FEEDBACK' && roundViewModel.nextCaseAction.kind !== 'none' ? (
+          {roundViewModel.mode === 'FINAL_FEEDBACK' && archiveContinuation && !archiveContext ? (
+            <section aria-label="Daily case complete" className="rounded-[18px] border border-white/[0.07] bg-white/[0.03] p-4">
+              <h2 className="mb-3 text-lg font-bold text-[var(--wardle-color-mint)]">
+                Today&apos;s case complete
+              </h2>
+              <Button type="button" onClick={archiveContinuation.onOpen}>
+                {archiveContinuation.label}
+              </Button>
+              {roundViewModel.nextCaseAction.kind === 'countdown' ? (
+                <NextCaseCountdownCard countdownText={roundViewModel.nextCaseAction.countdownText} />
+              ) : null}
+            </section>
+          ) : roundViewModel.mode === 'FINAL_FEEDBACK' && roundViewModel.nextCaseAction.kind !== 'none' ? (
             <section className="rounded-[18px] border border-white/[0.07] bg-white/[0.03] px-4 py-4">
               <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--wardle-color-teal)]/72">
                 Next case
