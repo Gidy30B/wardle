@@ -16,13 +16,14 @@ async function gotoFixture(page, scenario) {
   expect(errors, `Unexpected browser runtime diagnostics:\n${errors.join('\n')}`).toEqual([])
 }
 
-test('WAITING launches the selected archive assignment', async ({ page }) => { await gotoFixture(page, 'waiting'); await page.getByRole('button', { name: 'Play archive case' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
+test('WAITING launches the selected archive assignment', async ({ page }) => { await gotoFixture(page, 'waiting'); await expect(page.getByRole('button', { name: 'Browse archive' })).toHaveCount(0); await page.getByRole('button', { name: 'Play archive case' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
 test('daily completion continues into archive gameplay', async ({ page }) => { await gotoFixture(page, 'daily-complete'); await page.getByRole('button', { name: 'Continue playing' }).click(); await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1') })
 test('in-progress WAITING gameplay offers Resume case', async ({ page }) => {
   await gotoFixture(page, 'resume')
   const resumeButton = page.getByRole('button', { name: 'Resume case' })
   await expect(resumeButton).toBeVisible()
   await expect(resumeButton).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Browse archive' })).toHaveCount(0)
   await resumeButton.click()
   await expect(page.getByTestId('started-assignment')).toContainText('assignment-archive-1')
 })

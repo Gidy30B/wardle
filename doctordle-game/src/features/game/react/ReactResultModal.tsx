@@ -153,16 +153,6 @@ export default function ReactResultModal({
             {iconSet.learn} Learning Notes
           </Button>
         </div>
-        {archiveContinuation && !archiveCatchUp ? (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={archiveContinuation.onBrowse}
-            className="mt-3 w-full"
-          >
-            Browse archive
-          </Button>
-        ) : null}
         {archiveCatchUp?.nextLabel ? (
           <button
             type="button"

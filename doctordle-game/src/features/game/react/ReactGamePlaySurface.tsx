@@ -192,24 +192,25 @@ export default function ReactGamePlaySurface({
 
           {roundViewModel.mode === 'WAITING' ? (
             <StateCard
-              title={archiveContinuation ? 'Ready for another challenge?' : 'Next case not unlocked yet'}
+              title={
+                archiveContinuation?.label === 'Resume case'
+                  ? 'Pick up where you left off'
+                  : archiveContinuation?.label === 'Retry'
+                    ? 'Couldn’t load your next case'
+                    : archiveContinuation?.label === 'Browse archive'
+                      ? 'Choose a case from the archive'
+                      : archiveContinuation ? 'Ready for another challenge?' : 'Next case not unlocked yet'
+              }
               body={
                 roundViewModel.waitingCountdownText
-                  ? `Next case in ${roundViewModel.waitingCountdownText}.`
-                  : 'A new case will be available soon.'
+                  ? `Next daily case in ${roundViewModel.waitingCountdownText}.`
+                  : 'A new daily case will be available soon.'
               }
               action={
                 archiveContinuation ? (
-                  <div className="grid gap-2 sm:flex sm:flex-wrap">
-                    <Button type="button" onClick={archiveContinuation.onOpen}>
-                      {archiveContinuation.label === 'Play next case' ? 'Play archive case' : archiveContinuation.label}
-                    </Button>
-                    {archiveContinuation.label !== 'Browse archive' ? (
-                      <Button type="button" variant="secondary" onClick={archiveContinuation.onBrowse}>
-                        Browse archive
-                      </Button>
-                    ) : null}
-                  </div>
+                  <Button type="button" className="w-full" onClick={archiveContinuation.onOpen}>
+                    {archiveContinuation.label === 'Play next case' ? 'Play archive case' : archiveContinuation.label}
+                  </Button>
                 ) : undefined
               }
             />

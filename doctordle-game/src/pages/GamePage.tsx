@@ -344,6 +344,13 @@ export default function GamePage() {
       recommendationVersion: item.recommendationVersion,
     }
   }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
+  const waitingFallback = game.roundViewModel.mode === 'WAITING' && recommendation.enabled
+    ? recommendation.error
+      ? { label: 'Retry', onOpen: () => { void recommendation.refetch() }, onBrowse: browseArchive }
+      : recommendation.temporarilyUnavailable
+        ? { label: 'Browse archive', onOpen: browseArchive, onBrowse: browseArchive }
+        : undefined
+    : undefined
   const archiveContinuation = continuationCandidate
       ? {
         label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play next case',
@@ -351,7 +358,7 @@ export default function GamePage() {
         onOpen: () => openArchiveCase(continuationCandidate.dailyCaseId),
         onBrowse: browseArchive,
       }
-    : undefined
+    : waitingFallback
   const archiveGameplayContext = useMemo(() => {
     if (!archiveCatchUpActive || !currentArchiveDailyCaseId) return undefined
     const item = archive.items.find((candidate) => candidate.dailyCaseId === currentArchiveDailyCaseId)
