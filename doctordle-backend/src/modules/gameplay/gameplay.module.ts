@@ -34,6 +34,8 @@ import { UserProgressController } from './user-progress.controller';
 import { XpService } from './xp.service';
 import { ArchiveRecommendationService } from './archive-recommendation.service';
 import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
+import { SpecialtyPerformanceProfileService } from './specialty-performance-profile.service';
+import { SpecialtyCandidateRankingService } from './specialty-candidate-ranking.service';
 
 @Module({
   imports: [
@@ -72,6 +74,8 @@ import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
     MetricsService,
     ArchiveRecommendationService,
     AdaptiveDifficultyService,
+    SpecialtyPerformanceProfileService,
+    SpecialtyCandidateRankingService,
   ],
   exports: [
     DailyCasesModule,

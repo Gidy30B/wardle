@@ -10,6 +10,9 @@ import {
 import { formatDailyCaseDisplayLabel } from './daily-case-labels';
 import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
 import { ADAPTIVE_PERFORMANCE_WINDOW, type AdaptiveOutcome } from './adaptive-difficulty.types';
+import { SpecialtyCandidateRankingService, SPECIALTY_CANDIDATE_POOL_SIZE } from './specialty-candidate-ranking.service';
+import { SpecialtyPerformanceProfileService, } from './specialty-performance-profile.service';
+import type { SpecialtyPerformanceSession } from './specialty-performance-profile.types';
 
 export const ARCHIVE_RECOMMENDATION_VERSION = 'archive-v1';
 export const ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION = 'archive-v2-adaptive';
@@ -35,7 +38,7 @@ type Candidate = {
   date: Date;
   track: PublishTrack;
   sequenceIndex: number;
-  case: { difficulty: string | null; publicNumber: number | null };
+  case: { difficulty: string | null; publicNumber: number | null; diagnosisRegistry: { specialty: string | null } | null };
   sessions: Array<{ status: string; completedAt: Date | null }>;
 };
 
@@ -44,6 +47,8 @@ export class ArchiveRecommendationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly adaptiveDifficultyService: AdaptiveDifficultyService,
+    private readonly specialtyPerformanceProfileService = new SpecialtyPerformanceProfileService(),
+    private readonly specialtyCandidateRankingService = new SpecialtyCandidateRankingService(),
   ) {}
 
   async recommend(input: {
@@ -67,7 +72,7 @@ export class ArchiveRecommendationService {
     };
     const select = {
       id: true, date: true, track: true, sequenceIndex: true,
-      case: { select: { difficulty: true, publicNumber: true } },
+      case: { select: { difficulty: true, publicNumber: true, diagnosisRegistry: { select: { specialty: true } } } },
       sessions: {
         where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } },
         select: { status: true, completedAt: true },
@@ -114,7 +119,7 @@ export class ArchiveRecommendationService {
       select: {
         id: true,
         completedAt: true,
-        case: { select: { difficulty: true } },
+        case: { select: { difficulty: true, diagnosisRegistry: { select: { specialty: true } } } },
         attempts: { select: { result: true }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
@@ -127,20 +132,33 @@ export class ArchiveRecommendationService {
         correct: session.attempts[0]?.result === 'correct',
       }));
     const decision = this.adaptiveDifficultyService.decide({ outcomes });
+    const specialtySessions: SpecialtyPerformanceSession[] = sessions.map((session) => ({
+      id: session.id,
+      completedAt: session.completedAt as Date,
+      specialty: session.case.diagnosisRegistry?.specialty,
+      attempts: session.attempts,
+    }));
+    const specialtyProfile = this.specialtyPerformanceProfileService.buildProfile(specialtySessions);
     const knownLabels = ['easy', 'medium', 'hard', 'EASY', 'MEDIUM', 'HARD'];
     const variants: Record<'easy' | 'medium' | 'hard', string[]> = {
       easy: ['easy', 'EASY', 'Easy'], medium: ['medium', 'MEDIUM', 'Medium'], hard: ['hard', 'HARD', 'Hard'],
     };
     for (const difficulty of this.adaptiveDifficultyService.fallbackOrder(decision.targetDifficulty)) {
-      const candidate = await this.prisma.dailyCase.findFirst({
+      const candidates = await this.prisma.dailyCase.findMany({
         where: {
           ...input.baseWhere,
           sessions: { none: { userId: input.input.userId } },
           case: { ...((input.baseWhere.case ?? {}) as Prisma.CaseWhereInput), difficulty: { in: variants[difficulty] } },
         },
         orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
+        take: SPECIALTY_CANDIDATE_POOL_SIZE,
         select: input.select,
       });
+      const ranked = this.specialtyCandidateRankingService.rank(
+        candidates.map((candidate) => ({ id: candidate.id, specialty: candidate.case.diagnosisRegistry?.specialty ?? null })),
+        specialtyProfile,
+      );
+      const candidate = candidates.find((item) => item.id === ranked?.id);
       if (candidate) {
         return {
           state: 'available',

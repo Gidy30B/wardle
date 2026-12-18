@@ -84,7 +84,7 @@ describe('ArchiveRecommendationService', () => {
     const easy = candidate('easy-case', '2026-01-01', null, 'EASY');
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
-      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(easy) },
+      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(easy), findMany: jest.fn().mockResolvedValue([easy]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([]) },
     } as never;
     const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
@@ -103,7 +103,7 @@ describe('ArchiveRecommendationService', () => {
     } as never;
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
-      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01', null, 'EASY')) },
+      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01', null, 'EASY')), findMany: jest.fn().mockResolvedValue([]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([{ id: 'session-without-attempts', completedAt: new Date(), case: { difficulty: 'hard' }, attempts: [] }]) },
     } as never;
     const service = new ArchiveRecommendationService(prisma, adaptive);
@@ -116,13 +116,10 @@ describe('ArchiveRecommendationService', () => {
     const findFirst = jest.fn()
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'unfinished' });
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
-      dailyCase: { findFirst },
+      dailyCase: { findFirst, findMany: jest.fn().mockResolvedValue([]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([]) },
     } as never;
     const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
