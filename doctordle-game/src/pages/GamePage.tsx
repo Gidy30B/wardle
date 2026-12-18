@@ -473,6 +473,16 @@ export default function GamePage() {
           onPlayToday={() => navigateToTab('play')}
           onContinueArchive={openArchiveCase}
           continuationItem={continuationCandidate}
+          recommendationLoading={recommendation.isLoading}
+          recommendationError={recommendation.error ? 'Recommendation request failed' : null}
+          recommendationEnabled={recommendation.enabled && recommendation.recommendation?.recommendationVersion === 'archive-v2-adaptive'}
+          recommendationExhausted={recommendation.exhausted}
+          recommendationTemporarilyUnavailable={recommendation.temporarilyUnavailable}
+          onRetryRecommendation={() => {
+            void recommendation.refetch()
+          }}
+          statsReport={userStats.report}
+          statsLoading={userStats.loading}
         />
       ) : null}
     </AppGameShell>

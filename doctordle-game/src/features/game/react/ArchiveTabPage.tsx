@@ -27,6 +27,9 @@ import {
   type ArchiveMonth,
 } from '../archiveDomain'
 import type { ArchiveContinuationCandidate, DailyCaseArchiveItem } from '../game.types'
+import type { UserStatsReport } from '../../user-stats/userStats.types'
+import ArchiveProgressStrip from './archive/ArchiveProgressStrip'
+import ArchiveRecommendationCard from './archive/ArchiveRecommendationCard'
 
 type ArchiveTabPageProps = {
   items: DailyCaseArchiveItem[]
@@ -40,6 +43,14 @@ type ArchiveTabPageProps = {
   onPlayToday?: () => void
   onContinueArchive: (dailyCaseId: string) => void
   continuationItem?: ArchiveContinuationCandidate | null
+  recommendationLoading?: boolean
+  recommendationError?: string | null
+  recommendationEnabled?: boolean
+  recommendationExhausted?: boolean
+  recommendationTemporarilyUnavailable?: boolean
+  onRetryRecommendation?: () => void
+  statsReport?: UserStatsReport | null
+  statsLoading?: boolean
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -265,6 +276,14 @@ export default function ArchiveTabPage({
   onPlayToday,
   onContinueArchive,
   continuationItem,
+  recommendationLoading = false,
+  recommendationError = null,
+  recommendationEnabled = false,
+  recommendationExhausted = false,
+  recommendationTemporarilyUnavailable = false,
+  onRetryRecommendation = onRetry,
+  statsReport = null,
+  statsLoading = false,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
   const months = useMemo(
@@ -446,6 +465,26 @@ export default function ArchiveTabPage({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        {!query && !error && items.length > 0 ? (
+          <div className="mb-4 grid gap-3">
+            <ArchiveRecommendationCard
+              item={nextArchiveCase}
+              loading={recommendationLoading}
+              error={recommendationError}
+              enabled={recommendationEnabled}
+              exhausted={recommendationExhausted}
+              temporarilyUnavailable={recommendationTemporarilyUnavailable}
+              onOpen={() => {
+                if (nextArchiveCase) onContinueArchive(nextArchiveCase.dailyCaseId)
+              }}
+              onRetry={onRetryRecommendation}
+              onBrowse={() => {
+                document.getElementById('archive-calendar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+            />
+            <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} />
+          </div>
+        ) : null}
         {error || loading || !currentMonth || items.length === 0 ? (
           <ArchiveEmptyState
             title={
@@ -489,16 +528,8 @@ export default function ArchiveTabPage({
           />
         ) : (
           <div className="grid min-w-0 gap-4 pb-6">
-            <div className="hidden sm:block">
-              <ArchiveCatchUpHero
-                item={nextArchiveCase}
-                onContinueArchive={onContinueArchive}
-                onPlayToday={onPlayToday}
-              />
-            </div>
-
             {calendar ? (
-              <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+              <div id="archive-calendar" className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
                 <MobileArchiveCalendar
                   calendar={calendar}
                   olderMonth={olderMonth}
@@ -961,71 +992,6 @@ function CalendarLegendItem({
       <span className={`h-3 w-3 shrink-0 rounded-[4px] border ${className}`} />
       <span className="min-w-0 truncate">{label}</span>
     </div>
-  )
-}
-
-function ArchiveCatchUpHero({
-  item,
-  onContinueArchive,
-  onPlayToday,
-}: {
-  item: ArchiveContinuationCandidate | null
-  onContinueArchive: (dailyCaseId: string) => void
-  onPlayToday?: () => void
-}) {
-  if (!item) {
-    return (
-      <section className="min-w-0 max-w-full rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
-        <p className="text-lg font-black text-[var(--wardle-color-mint)]">
-          No more playable cases in this month
-        </p>
-        <p className="mt-1 text-sm leading-6 text-white/42">
-          Browse another archive month or review your completed cases.
-        </p>
-        {onPlayToday ? (
-          <button
-            type="button"
-            onClick={onPlayToday}
-            className="mt-3 h-10 w-full min-w-0 rounded-[12px] border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.11)] px-4 text-sm font-black text-[var(--wardle-color-teal)] sm:w-auto"
-          >
-            Play today's case
-          </button>
-        ) : null}
-      </section>
-    )
-  }
-
-  const inProgress = item.status === 'in_progress'
-
-  return (
-    <section className="min-w-0 max-w-full rounded-[18px] border border-[rgba(244,162,97,0.24)] bg-[rgba(244,162,97,0.075)] px-4 py-4">
-      <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--wardle-color-amber)]/78">
-        Continue Archive
-      </p>
-      <div className="mt-2 flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 max-w-full">
-          <h2 className="min-w-0 break-words text-xl font-black leading-tight text-[var(--wardle-color-mint)] sm:truncate">
-            {item.displayLabel}
-          </h2>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white/46">
-            <span className="break-words">
-              {inProgress ? 'In progress' : item.releaseDate ? formatReleaseDate(item.releaseDate) : 'Ready to play'}
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onContinueArchive(item.dailyCaseId)}
-          className="h-11 w-full min-w-0 rounded-[13px] border border-[rgba(244,162,97,0.34)] bg-[rgba(244,162,97,0.12)] px-4 text-sm font-black text-[var(--wardle-color-amber)] transition hover:bg-[rgba(244,162,97,0.17)] focus:outline-none focus:ring-2 focus:ring-[rgba(244,162,97,0.3)] active:scale-[0.99] sm:w-auto sm:shrink-0"
-        >
-          {inProgress ? 'Resume' : 'Play next'}
-        </button>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {item.track && item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}
-        <DifficultyBadge difficulty={item.difficulty ?? ''} />
-      </div>
-    </section>
   )
 }
 
