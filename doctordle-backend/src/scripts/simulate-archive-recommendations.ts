@@ -5,6 +5,7 @@ import type { AdaptiveDifficulty } from '../modules/gameplay/adaptive-difficulty
 import type { SpecialtyPerformanceSession } from '../modules/gameplay/specialty-performance-profile.types';
 
 type InventoryCase = { id: string; difficulty: AdaptiveDifficulty; specialty: string | null };
+type Strategy = 'chronological' | 'difficulty' | 'adaptive-specialty';
 
 const adaptive = new AdaptiveDifficultyService();
 const profileService = new SpecialtyPerformanceProfileService();
@@ -16,6 +17,14 @@ function inventory(availableSpecialties = ['Cardiology', 'Neurology', 'Dermatolo
     id: `case-${index.toString().padStart(3, '0')}`,
     difficulty: difficulties[index % difficulties.length],
     specialty: availableSpecialties[index % availableSpecialties.length],
+  }));
+}
+
+function clusteredInventory(size = 600): InventoryCase[] {
+  return Array.from({ length: size }, (_, index) => ({
+    id: `cluster-${index.toString().padStart(3, '0')}`,
+    difficulty: difficulties[index % difficulties.length],
+    specialty: index < 30 ? 'Cardiology' : ['Neurology', 'Respiratory', 'Dermatology', null][index % 4],
   }));
 }
 
@@ -37,7 +46,7 @@ function run(seedValue: number, outcome: (difficulty: AdaptiveDifficulty, specia
   let difficultyFallbacks = 0;
   let repetitionRelaxations = 0;
 
-  for (let index = 0; index < 20 && remaining.length; index += 1) {
+  for (let index = 0; index < 50 && remaining.length; index += 1) {
     const decision = adaptive.decide({ outcomes });
     const target = decision.targetDifficulty;
     const order = adaptive.fallbackOrder(target);
@@ -61,6 +70,68 @@ function run(seedValue: number, outcome: (difficulty: AdaptiveDifficulty, specia
   return { selected, difficultyFallbacks, repetitionRelaxations, remaining };
 }
 
+function compareStrategy(seedValue: number, strategy: Strategy, poolSize: number, inventoryInput: InventoryCase[]) {
+  const random = seed(seedValue);
+  const remaining = [...inventoryInput];
+  const sessions: SpecialtyPerformanceSession[] = [];
+  const outcomes: Array<{ id: string; completedAt: Date; difficulty: AdaptiveDifficulty; correct: boolean }> = [];
+  const selected: InventoryCase[] = [];
+  for (let index = 0; index < 50 && remaining.length; index += 1) {
+    const decision = adaptive.decide({ outcomes });
+    const target = decision.targetDifficulty;
+    const band = adaptive.fallbackOrder(target).find((difficulty) => remaining.some((item) => item.difficulty === difficulty));
+    if (!band) break;
+    const compatible = remaining.filter((item) => item.difficulty === band);
+    const candidates = compatible.slice(0, poolSize);
+    const profile = profileService.buildProfile(sessions);
+    const rankedCandidate = strategy === 'adaptive-specialty' ? ranker.rank(candidates, profile) : null;
+    const ranked = strategy === 'chronological' || strategy === 'difficulty'
+      ? candidates[0]
+      : candidates.find((item) => item.id === rankedCandidate?.id);
+    const chosen = ranked ?? compatible[0];
+    if (!chosen) break;
+    remaining.splice(remaining.findIndex((item) => item.id === chosen.id), 1);
+    selected.push(chosen);
+    const correct = random() > (chosen.difficulty === 'hard' ? 0.35 : chosen.difficulty === 'medium' ? 0.25 : 0.15);
+    const completedAt = new Date(Date.UTC(2026, 0, index + 1));
+    outcomes.unshift({ id: `comparison-${seedValue}-${index}`, completedAt, difficulty: chosen.difficulty, correct });
+    sessions.unshift({ id: `comparison-${seedValue}-${index}`, completedAt, specialty: chosen.specialty, attempts: [{ result: correct ? 'correct' : 'incorrect' }] });
+  }
+  return selected;
+}
+
+function metrics(selected: InventoryCase[]) {
+  const runs = selected.length;
+  let immediate = 0;
+  let triples = 0;
+  for (let index = 1; index < runs; index += 1) {
+    if (selected[index].specialty === selected[index - 1].specialty) immediate += 1;
+    if (index >= 2 && selected[index].specialty !== null && selected[index].specialty === selected[index - 1].specialty && selected[index]!.specialty === selected[index - 2].specialty) triples += 1;
+  }
+  return {
+    cases: runs,
+    unique10: new Set(selected.slice(0, 10).map((item) => item.specialty ?? 'unknown')).size,
+    unique20: new Set(selected.slice(0, 20).map((item) => item.specialty ?? 'unknown')).size,
+    unique50: new Set(selected.map((item) => item.specialty ?? 'unknown')).size,
+    immediateRepetitionRate: runs > 1 ? immediate / (runs - 1) : 0,
+    tripleRepetitionRate: runs > 2 ? triples / (runs - 2) : 0,
+    difficulty: Object.fromEntries(difficulties.map((difficulty) => [difficulty, selected.filter((item) => item.difficulty === difficulty).length])),
+  };
+}
+
+function summarizeRuns(runs: InventoryCase[][]) {
+  const summaries = runs.map(metrics);
+  const average = (key: 'unique10' | 'unique20' | 'unique50' | 'immediateRepetitionRate' | 'tripleRepetitionRate') =>
+    summaries.reduce((total, item) => total + item[key], 0) / summaries.length;
+  return {
+    averageUnique10: average('unique10'),
+    averageUnique20: average('unique20'),
+    averageUnique50: average('unique50'),
+    immediateRepetitionRate: average('immediateRepetitionRate'),
+    tripleRepetitionRate: average('tripleRepetitionRate'),
+  };
+}
+
 function main() {
   const scenarios: Record<string, { outcome: (difficulty: AdaptiveDifficulty, specialty: string | null, index: number) => boolean; specialties?: string[]; size?: number }> = {
     new: { outcome: (difficulty: AdaptiveDifficulty) => difficulty === 'easy' },
@@ -81,6 +152,18 @@ function main() {
     const fallbacks = runs.reduce((total, item) => total + item.difficultyFallbacks, 0);
     const relaxed = runs.reduce((total, item) => total + item.repetitionRelaxations, 0);
     console.log(JSON.stringify({ scenario: name, runs: runs.length, completedCases: selected.length, counts, uniqueSpecialties: specialties, difficultyFallbacks: fallbacks, repetitionRelaxations: relaxed }));
+  }
+
+  const comparisonInventory = clusteredInventory();
+  const first = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
+  const second = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
+  if (first !== second) throw new Error('Simulation reproducibility assertion failed');
+  for (const poolSize of [10, 30, 50, 100, comparisonInventory.length]) {
+    for (const strategy of ['chronological', 'difficulty', 'adaptive-specialty'] as Strategy[]) {
+      const selected = Array.from({ length: 100 }, (_, index) => compareStrategy(index + 1, strategy, poolSize, comparisonInventory));
+      const aggregate = selected.flatMap((runResult) => runResult);
+      console.log(JSON.stringify({ comparison: strategy, poolSize, runs: selected.length, ...summarizeRuns(selected), ...metrics(aggregate) }));
+    }
   }
 }
 

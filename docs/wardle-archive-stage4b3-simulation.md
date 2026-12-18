@@ -53,6 +53,34 @@ on every run so reviewers can reproduce or extend these measurements.
 The harness is a behavioural guard, not an engagement experiment. It does not
 claim retention, learning improvement, or an optimal clinical curriculum.
 
+## Comparative validation
+
+The final-validation run uses 600 assignments, 100 seeds, and 50 selections
+per seed. The chronological and difficulty-only controls select the first
+compatible assignment; the adaptive-specialty strategy uses the production
+ranker after the same difficulty choice. Outcomes use the same seeded random
+stream for each strategy.
+
+| Strategy / pool | Avg unique specialties, first 10 | Avg unique, first 20 | Immediate repeat | Third consecutive |
+|---|---:|---:|---:|---:|
+| Chronological / 10 | 1.00 | 1.00 | 51.3% | 42.4% |
+| Adaptive specialty / 10 | 3.99 | 4.00 | 4.8% | 0.9% |
+| Chronological / 30 | 1.00 | 1.00 | 51.3% | 42.4% |
+| Adaptive specialty / 30 | 4.00 | 4.00 | 0.6% | 0% |
+| Adaptive specialty / 50+ | 4.00 | 4.00 | 0.6% | 0% |
+
+The clustered newest-30 scenario demonstrates material truncation effects at
+pool size 10: older specialty alternatives are missed. Increasing from 30 to
+50 or the full synthetic inventory produced no additional measurable benefit
+in this controlled inventory. This supports retaining the production pool at
+30 rather than increasing query volume without real-inventory evidence.
+
+The nearly exhausted scenario produced 500 selections across 100 seeds and
+197 difficulty fallbacks; no simulated false exhaustion or completed
+assignment reselection occurred. The single-specialty scenario produced 1,800
+explicit repetition relaxations, demonstrating sparse-inventory handling
+rather than an avoidable-diversity failure.
+
 ## Correctness and query implications
 
 - Difficulty target selection precedes specialty ranking.
@@ -68,10 +96,11 @@ claim retention, learning improvement, or an optimal clinical curriculum.
 
 ## Candidate-pool review
 
-The harness intentionally preserves the production pool size of 30. A wider
-pool comparison should be added only with measured inventory evidence; this
-stage does not automatically increase production retrieval or claim that a
-larger pool improves recommendation quality.
+The harness compares 10, 30, 50, 100, and full-inventory reference pools while
+leaving production retrieval at 30. Pool size 10 misses older alternatives in
+the clustered scenario; pools above 30 did not materially improve the matched
+synthetic metrics. This is a simulation finding, not a database query-plan
+measurement.
 
 ## Remaining risks and Stage 4B.4 readiness
 
