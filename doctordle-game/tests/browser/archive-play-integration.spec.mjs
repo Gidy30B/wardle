@@ -21,10 +21,42 @@ async function open(page, scenario) {
   expect(errors, `Unexpected browser runtime diagnostics:\n${errors.join('\n')}`).toEqual([])
 }
 
+async function assertProductionStyling(page) {
+  await page.evaluate(() => document.fonts?.ready)
+  await expect(page.locator('#archive-calendar')).toBeVisible()
+  const styles = await page.locator('#archive-calendar').evaluate((element) => {
+    const calendar = element.querySelector('.grid.grid-cols-7')
+    const button = element.querySelector('button')
+    const progress = element.querySelector('[aria-label="Archive progress"]')
+    return {
+      calendarDisplay: calendar ? getComputedStyle(calendar).display : '',
+      calendarColumns: calendar ? getComputedStyle(calendar).gridTemplateColumns.split(' ').length : 0,
+      buttonPadding: button ? getComputedStyle(button).padding : '',
+      progressDisplay: progress ? getComputedStyle(progress).display : '',
+    }
+  })
+  expect(styles.calendarDisplay).toBe('grid')
+  expect(styles.calendarColumns).toBe(7)
+  expect(styles.buttonPadding).not.toBe('0px')
+  expect(styles.progressDisplay).toBe('grid')
+}
+
 test('Archive home and recommendation use production Archive components', async ({ page }, testInfo) => {
   await open(page, 'archive')
   await expect(page.getByText('Explore cases')).toBeVisible()
+  await expect(page.getByText('Recommended for you')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Play next case' })).toBeVisible()
+  await expect(page.getByText('Why this case?')).toBeVisible()
+  await assertProductionStyling(page)
   await capture(page, 'archive-home', testInfo)
+  await capture(page, 'archive-recommendation', testInfo)
+  await page.getByText('Why this case?').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await capture(page, 'archive-why-this-case', testInfo)
+  await page.keyboard.press('Escape')
+  await page.locator('details').filter({ hasText: 'Explore cases' }).locator('summary').click()
+  await capture(page, 'archive-explore-expanded', testInfo)
+  await capture(page, 'archive-calendar', testInfo)
 })
 
 test('recommendation, calendar and Explore Cases launch the canonical assignment', async ({ page }) => {
@@ -41,6 +73,10 @@ test('resume presentation and why-this-case remain available', async ({ page }, 
   await open(page, 'resume')
   await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
   await capture(page, 'archive-resume', testInfo)
+  await capture(page, 'daily-waiting-resume', testInfo)
+  await open(page, 'archive-resume-card')
+  await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
+  await capture(page, 'archive-resume-card', testInfo)
 })
 
 test('more than thirty Explore Cases results remain incrementally accessible', async ({ page }) => {
@@ -64,6 +100,12 @@ test('more than thirty Explore Cases results remain incrementally accessible', a
 test('V2 disabled restores the legacy archive presentation', async ({ page }) => {
   await open(page, 'legacy')
   await expect(page.getByText('Continue Archive')).toBeVisible()
+  await expect(page.getByText('Explore cases')).toHaveCount(0)
+})
+
+test('legacy empty state remains explicit when no continuation exists', async ({ page }) => {
+  await open(page, 'legacy-empty')
+  await expect(page.getByText('No more playable cases in this month')).toBeVisible()
   await expect(page.getByText('Explore cases')).toHaveCount(0)
 })
 
