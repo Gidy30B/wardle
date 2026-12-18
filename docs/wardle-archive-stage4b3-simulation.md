@@ -14,7 +14,7 @@ Run from `doctordle-backend` with:
 npm run simulate:archive
 ```
 
-The harness runs 100 deterministic seeds per scenario and up to 20 completed
+The historical profile run used 100 deterministic seeds per scenario and 20 completed
 assignments per seed. Each selected assignment is removed from the eligible
 inventory, added to the bounded adaptive outcome history and added to the
 bounded specialty exposure history. The profile service therefore applies its
@@ -30,7 +30,7 @@ premium, future, editorially excluded, or unfinished assignments are included
 in this harness; those eligibility rules remain owned by the production
 archive query.
 
-## Current measured output
+## Historical 20-selection output
 
 The baseline run on 2026-12-18 produced 2,000 completed synthetic assignments
 per scenario (100 seeds × 20 selections):
@@ -46,28 +46,35 @@ per scenario (100 seeds × 20 selections):
 | Nearly exhausted | 200 | 200 | 100 | 4 | 197 | 0 |
 | Single specialty | 506 | 701 | 793 | 1 | 0 | 1,800 |
 
-Repetition relaxation was zero in this balanced inventory because the
-candidate pool contained alternatives. The command emits the same JSON fields
-on every run so reviewers can reproduce or extend these measurements.
+This historical output is retained for comparison. The corrected harness also
+runs 50 selections per seed and emits comparative strategy/pool records.
 
 The harness is a behavioural guard, not an engagement experiment. It does not
 claim retention, learning improvement, or an optimal clinical curriculum.
 
 ## Comparative validation
 
-The final-validation run uses 600 assignments, 100 seeds, and 50 selections
-per seed. The chronological and difficulty-only controls select the first
-compatible assignment; the adaptive-specialty strategy uses the production
+The final-validation run uses 300 and 600 assignments, 100 seeds, and 50
+selections per seed. The chronological control selects the first eligible
+assignment without adaptive difficulty. The difficulty-only control applies
+Stage 4A difficulty selection, and adaptive-specialty then uses the production
 ranker after the same difficulty choice. Outcomes use the same seeded random
 stream for each strategy.
 
 | Strategy / pool | Avg unique specialties, first 10 | Avg unique, first 20 | Immediate repeat | Third consecutive |
 |---|---:|---:|---:|---:|
-| Chronological / 10 | 1.00 | 1.00 | 51.3% | 42.4% |
-| Adaptive specialty / 10 | 3.99 | 4.00 | 4.8% | 0.9% |
-| Chronological / 30 | 1.00 | 1.00 | 51.3% | 42.4% |
-| Adaptive specialty / 30 | 4.00 | 4.00 | 0.6% | 0% |
-| Adaptive specialty / 50+ | 4.00 | 4.00 | 0.6% | 0% |
+| Chronological / 10 | 1.00 | 1.00 | 100% | 100% |
+| Adaptive specialty / 10 | 1.00 | 1.00 | 96.0% | 94.7% |
+| Chronological / 30 | 1.00 | 1.00 | 100% | 100% |
+| Adaptive specialty / 30 | 4.00 | 4.00 | 5.2% | 0.9% |
+| Adaptive specialty / 50+ | 4.00 | 4.00 | 0.7% | 0% |
+
+For the corrected clustered inventory, pool 10 adaptive selection averaged
+1.00 unique specialty in the first 10 cases, 96.0% immediate repetition and
+94.7% third-consecutive repetition. Pool 30 averaged 4.00 unique specialties,
+5.2% immediate repetition and 0.9% third-consecutive repetition. Pools 50,
+100, and full inventory averaged 4.00, 0.7%, and 0%, respectively. The 300-
+and 600-assignment runs showed the same qualitative result.
 
 The clustered newest-30 scenario demonstrates material truncation effects at
 pool size 10: older specialty alternatives are missed. Increasing from 30 to

@@ -24,7 +24,7 @@ function clusteredInventory(size = 600): InventoryCase[] {
   return Array.from({ length: size }, (_, index) => ({
     id: `cluster-${index.toString().padStart(3, '0')}`,
     difficulty: difficulties[index % difficulties.length],
-    specialty: index < 30 ? 'Cardiology' : ['Neurology', 'Respiratory', 'Dermatology', null][index % 4],
+    specialty: Math.floor(index / difficulties.length) < 30 ? 'Cardiology' : ['Neurology', 'Respiratory', 'Dermatology', null][index % 4],
   }));
 }
 
@@ -77,11 +77,10 @@ function compareStrategy(seedValue: number, strategy: Strategy, poolSize: number
   const outcomes: Array<{ id: string; completedAt: Date; difficulty: AdaptiveDifficulty; correct: boolean }> = [];
   const selected: InventoryCase[] = [];
   for (let index = 0; index < 50 && remaining.length; index += 1) {
-    const decision = adaptive.decide({ outcomes });
-    const target = decision.targetDifficulty;
-    const band = adaptive.fallbackOrder(target).find((difficulty) => remaining.some((item) => item.difficulty === difficulty));
-    if (!band) break;
-    const compatible = remaining.filter((item) => item.difficulty === band);
+    const decision = strategy === 'chronological' ? null : adaptive.decide({ outcomes });
+    const target = decision?.targetDifficulty;
+    const band = target ? adaptive.fallbackOrder(target).find((difficulty) => remaining.some((item) => item.difficulty === difficulty)) : null;
+    const compatible = band ? remaining.filter((item) => item.difficulty === band) : remaining;
     const candidates = compatible.slice(0, poolSize);
     const profile = profileService.buildProfile(sessions);
     const rankedCandidate = strategy === 'adaptive-specialty' ? ranker.rank(candidates, profile) : null;
@@ -154,15 +153,17 @@ function main() {
     console.log(JSON.stringify({ scenario: name, runs: runs.length, completedCases: selected.length, counts, uniqueSpecialties: specialties, difficultyFallbacks: fallbacks, repetitionRelaxations: relaxed }));
   }
 
-  const comparisonInventory = clusteredInventory();
-  const first = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
-  const second = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
-  if (first !== second) throw new Error('Simulation reproducibility assertion failed');
-  for (const poolSize of [10, 30, 50, 100, comparisonInventory.length]) {
-    for (const strategy of ['chronological', 'difficulty', 'adaptive-specialty'] as Strategy[]) {
-      const selected = Array.from({ length: 100 }, (_, index) => compareStrategy(index + 1, strategy, poolSize, comparisonInventory));
-      const aggregate = selected.flatMap((runResult) => runResult);
-      console.log(JSON.stringify({ comparison: strategy, poolSize, runs: selected.length, ...summarizeRuns(selected), ...metrics(aggregate) }));
+  for (const inventorySize of [300, 600]) {
+    const comparisonInventory = clusteredInventory(inventorySize);
+    const first = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
+    const second = JSON.stringify(compareStrategy(7, 'adaptive-specialty', 30, comparisonInventory));
+    if (first !== second) throw new Error('Simulation reproducibility assertion failed');
+    for (const poolSize of [10, 30, 50, 100, comparisonInventory.length]) {
+      for (const strategy of ['chronological', 'difficulty', 'adaptive-specialty'] as Strategy[]) {
+        const selected = Array.from({ length: 100 }, (_, index) => compareStrategy(index + 1, strategy, poolSize, comparisonInventory));
+        const aggregate = selected.flatMap((runResult) => runResult);
+        console.log(JSON.stringify({ comparison: strategy, inventorySize, poolSize, runs: selected.length, ...summarizeRuns(selected), ...metrics(aggregate) }));
+      }
     }
   }
 }
