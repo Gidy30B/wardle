@@ -5,9 +5,10 @@ type ArchiveProgressStripProps = {
   items: DailyCaseArchiveItem[]
   statsReport: UserStatsReport | null
   statsLoading: boolean
+  monthLabel?: string | null
 }
 
-export default function ArchiveProgressStrip({ items, statsReport, statsLoading }: ArchiveProgressStripProps) {
+export default function ArchiveProgressStrip({ items, statsReport, statsLoading, monthLabel }: ArchiveProgressStripProps) {
   const inProgress = items.filter((item) => item.status === 'in_progress').length
   const available = items.filter((item) => item.status === 'unplayed').length
   const completed = statsReport?.totals.casesCompleted
@@ -16,8 +17,8 @@ export default function ArchiveProgressStrip({ items, statsReport, statsLoading 
   const values = [
     [completed == null ? '—' : String(completed), 'Cases completed'],
     [accuracy == null ? '—' : `${Math.round(accuracy)}%`, 'Accuracy'],
-    [String(inProgress), 'In progress · loaded'],
-    [String(available), 'Available · loaded'],
+    [String(inProgress), `In progress${monthLabel ? ` · ${monthLabel}` : ''}`],
+    [String(available), `Unplayed${monthLabel ? ` · ${monthLabel}` : ''}`],
   ]
 
   return (

@@ -156,6 +156,8 @@ export type ArchiveRecommendationResponse =
 export type ArchiveContinuationCandidate = Pick<ArchiveRecommendation, 'dailyCaseId' | 'displayLabel' | 'difficulty' | 'status'> & {
   releaseDate?: string | null
   track?: PublishTrack | null
+  recommendationReason?: ArchiveRecommendation['recommendationReason']
+  recommendationVersion?: string
 }
 
 export type GuessApiResponse = {

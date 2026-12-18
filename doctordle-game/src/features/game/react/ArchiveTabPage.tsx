@@ -30,6 +30,7 @@ import type { ArchiveContinuationCandidate, DailyCaseArchiveItem } from '../game
 import type { UserStatsReport } from '../../user-stats/userStats.types'
 import ArchiveProgressStrip from './archive/ArchiveProgressStrip'
 import ArchiveRecommendationCard from './archive/ArchiveRecommendationCard'
+import ArchiveExploreCases from './archive/ArchiveExploreCases'
 
 type ArchiveTabPageProps = {
   items: DailyCaseArchiveItem[]
@@ -51,6 +52,8 @@ type ArchiveTabPageProps = {
   onRetryRecommendation?: () => void
   statsReport?: UserStatsReport | null
   statsLoading?: boolean
+  presentationV2?: boolean
+  selectedMonthLabel?: string | null
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -284,6 +287,8 @@ export default function ArchiveTabPage({
   onRetryRecommendation = onRetry,
   statsReport = null,
   statsLoading = false,
+  presentationV2 = true,
+  selectedMonthLabel = null,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
   const months = useMemo(
@@ -295,6 +300,7 @@ export default function ArchiveTabPage({
   const latestMonth = months[0] ?? null
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
+  const [whyOpen, setWhyOpen] = useState(false)
   const nextArchiveCase = continuationItem ?? null
   const query = localQuery.trim()
   const searchResults = useMemo(
@@ -465,7 +471,7 @@ export default function ArchiveTabPage({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        {!query && !error && items.length > 0 ? (
+        {!query && presentationV2 && (recommendationEnabled || recommendationLoading || Boolean(nextArchiveCase) || recommendationExhausted || recommendationTemporarilyUnavailable || Boolean(recommendationError)) ? (
           <div className="mb-4 grid gap-3">
             <ArchiveRecommendationCard
               item={nextArchiveCase}
@@ -481,8 +487,14 @@ export default function ArchiveTabPage({
               onBrowse={() => {
                 document.getElementById('archive-calendar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }}
+              onExplain={() => setWhyOpen(true)}
             />
-            <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} />
+            <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
+          </div>
+        ) : null}
+        {!query && !presentationV2 && !error && !loading && items.length > 0 ? (
+          <div className="mb-4">
+            <LegacyArchiveContinuation item={nextArchiveCase} onOpen={onContinueArchive} onPlayToday={onPlayToday} />
           </div>
         ) : null}
         {error || loading || !currentMonth || items.length === 0 ? (
@@ -632,12 +644,25 @@ export default function ArchiveTabPage({
               </div>
             ) : null}
 
+            <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} />
+
             <div className="hidden sm:block">
               <ArchiveRewardNote />
             </div>
           </div>
         )}
       </div>
+      <BottomSheet isOpen={whyOpen} onClose={() => setWhyOpen(false)} ariaLabel="Why this case">
+        <p className="text-sm leading-6 text-white/65">
+          {nextArchiveCase?.status === 'in_progress'
+            ? 'You have an unfinished case. Pick up where you left off.'
+            : nextArchiveCase?.recommendationReason === 'progression'
+              ? 'Continue with an available case you have not completed.'
+              : nextArchiveCase?.recommendationReason === 'fallback'
+                ? 'This case is available from the archive while your preferred recommendation is unavailable.'
+                : 'This case was selected using your recent practice and the available case difficulty.'}
+        </p>
+      </BottomSheet>
     </section>
   )
 }
@@ -650,6 +675,37 @@ function MobileArchiveHeader() {
         Archive
       </span>
     </header>
+  )
+}
+
+function LegacyArchiveContinuation({
+  item,
+  onOpen,
+  onPlayToday,
+}: {
+  item: ArchiveContinuationCandidate | null
+  onOpen: (dailyCaseId: string) => void
+  onPlayToday?: () => void
+}) {
+  if (!item) {
+    return (
+      <section className="rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
+        <p className="text-lg font-black text-[var(--wardle-color-mint)]">No more playable cases in this month</p>
+        <p className="mt-1 text-sm leading-6 text-white/42">Browse another archive month or review your completed cases.</p>
+        {onPlayToday ? <button type="button" onClick={onPlayToday} className="mt-3 rounded-[12px] border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.11)] px-4 py-2.5 text-sm font-black text-[var(--wardle-color-teal)]">Play today's case</button> : null}
+      </section>
+    )
+  }
+  const inProgress = item.status === 'in_progress'
+  return (
+    <section className="rounded-[18px] border border-[rgba(244,162,97,0.24)] bg-[rgba(244,162,97,0.075)] px-4 py-4">
+      <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--wardle-color-amber)]/78">Continue Archive</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-xl font-black text-[var(--wardle-color-mint)]">{item.displayLabel}</h2><p className="mt-1 text-sm font-semibold text-white/46">{inProgress ? 'In progress' : item.releaseDate ? formatReleaseDate(item.releaseDate) : 'Ready to play'}</p></div>
+        <button type="button" onClick={() => onOpen(item.dailyCaseId)} className="rounded-[13px] border border-[rgba(244,162,97,0.34)] bg-[rgba(244,162,97,0.12)] px-4 py-2.5 text-sm font-black text-[var(--wardle-color-amber)]">{inProgress ? 'Resume' : 'Play next'}</button>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">{item.track && item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}<DifficultyBadge difficulty={item.difficulty ?? ''} /></div>
+    </section>
   )
 }
 

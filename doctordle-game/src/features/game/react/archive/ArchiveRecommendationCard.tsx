@@ -11,6 +11,7 @@ type ArchiveRecommendationCardProps = {
   onOpen: () => void
   onRetry: () => void
   onBrowse: () => void
+  onExplain: () => void
 }
 
 function label(value: string | null | undefined) {
@@ -27,9 +28,16 @@ export default function ArchiveRecommendationCard({
   onOpen,
   onRetry,
   onBrowse,
+  onExplain,
 }: ArchiveRecommendationCardProps) {
   const isResume = item?.status === 'in_progress'
-  const heading = isResume ? 'Continue your case' : enabled ? 'Recommended for you' : 'Continue practising'
+  const heading = isResume
+    ? 'Continue your case'
+    : error || temporarilyUnavailable || (!item && !exhausted)
+      ? 'Recommendation unavailable'
+      : enabled
+        ? 'Recommended for you'
+        : 'Continue practising'
 
   return (
     <section className="relative overflow-hidden rounded-[20px] border border-[var(--wardle-color-teal)]/30 bg-[linear-gradient(110deg,rgba(22,56,62,0.94),rgba(21,35,50,0.94))] p-5 shadow-[0_16px_45px_rgba(0,0,0,0.16)] sm:p-6">
@@ -58,10 +66,15 @@ export default function ArchiveRecommendationCard({
               <button type="button" onClick={onBrowse} className="rounded-[11px] border border-white/15 px-4 py-2.5 text-sm font-bold text-white/75">Browse archive</button>
             </div>
           </>
-        ) : exhausted || !item ? (
+        ) : exhausted ? (
           <>
             <p className="mt-2 text-sm font-semibold leading-6 text-white/60">There are no other released cases available to play right now.</p>
             <button type="button" onClick={onBrowse} className="mt-4 rounded-[11px] border border-white/15 px-4 py-2.5 text-sm font-bold text-white/75">Review archive</button>
+          </>
+        ) : !item ? (
+          <>
+            <p className="mt-2 text-sm font-semibold leading-6 text-white/60">No case is ready to display. Browse the archive to choose an assignment.</p>
+            <button type="button" onClick={onBrowse} className="mt-4 rounded-[11px] border border-white/15 px-4 py-2.5 text-sm font-bold text-white/75">Browse archive</button>
           </>
         ) : (
           <>
@@ -75,8 +88,8 @@ export default function ArchiveRecommendationCard({
               <button type="button" onClick={onOpen} className="inline-flex items-center gap-2 rounded-[11px] bg-[var(--wardle-color-mint)] px-4 py-3 text-sm font-black text-[#082628]">
                 {isResume ? 'Resume case' : 'Play next case'} <ArrowRight className="h-4 w-4" />
               </button>
-              <button type="button" onClick={onBrowse} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--wardle-color-mint)]">
-                <Info className="h-4 w-4" /> Browse archive
+              <button type="button" onClick={onExplain} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--wardle-color-mint)]">
+                <Info className="h-4 w-4" /> Why this case?
               </button>
             </div>
           </>

@@ -312,7 +312,7 @@ export default function GamePage() {
     if (!recommendation.enabled) {
       const fallback = getNextArchiveCase(archive.items, recommendationExclusions)
       return fallback && fallback.status !== 'completed'
-        ? { dailyCaseId: fallback.dailyCaseId, displayLabel: fallback.displayLabel, difficulty: fallback.difficulty, status: fallback.status, releaseDate: fallback.releaseDate, track: fallback.track }
+        ? { dailyCaseId: fallback.dailyCaseId, displayLabel: fallback.displayLabel, difficulty: fallback.difficulty, status: fallback.status, releaseDate: fallback.releaseDate, track: fallback.track, recommendationReason: 'progression', recommendationVersion: 'archive-v1' }
         : null
     }
     if (!item) return null
@@ -321,6 +321,8 @@ export default function GamePage() {
       displayLabel: item.displayLabel,
       difficulty: item.difficulty,
       status: item.status,
+      recommendationReason: item.recommendationReason,
+      recommendationVersion: item.recommendationVersion,
     }
   }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
   const archiveContinuation = continuationCandidate
@@ -483,6 +485,8 @@ export default function GamePage() {
           }}
           statsReport={userStats.report}
           statsLoading={userStats.loading}
+          presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 !== 'false'}
+          selectedMonthLabel={archive.selectedMonthKey}
         />
       ) : null}
     </AppGameShell>
