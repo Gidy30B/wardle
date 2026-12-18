@@ -9,6 +9,11 @@ const vite = spawn(process.platform === 'win32' ? 'cmd.exe' : 'npx', process.pla
   ? ['/d', '/s', '/c', 'vite --config tests/browser/vite.config.mjs --host 127.0.0.1']
   : ['vite', '--config', 'tests/browser/vite.config.mjs', '--host', '127.0.0.1'], {
   stdio: ['ignore', 'pipe', 'pipe'],
+  env: {
+    ...process.env,
+    // Keep local browser fixtures isolated from developer/production auth.
+    VITE_CLERK_JWT_AUDIENCE: process.env.VITE_CLERK_JWT_AUDIENCE ?? 'wardle',
+  },
   shell: false,
 })
 

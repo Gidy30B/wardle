@@ -17,6 +17,10 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Test-only Clerk template name. Browser fixtures stub Clerk and never
+      # contact production authentication or application APIs.
+      VITE_CLERK_JWT_AUDIENCE: wardle
     defaults:
       run:
         working-directory: doctordle-game

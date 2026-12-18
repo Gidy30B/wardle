@@ -15,12 +15,16 @@ function viewModel(mode: 'WAITING' | 'FINAL_FEEDBACK') {
 
 function Fixture() {
   const [started, setStarted] = useState<string | null>(null)
+  const [launchCount, setLaunchCount] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
-  if (scenario === 'archive') return <><ArchiveTabPage items={[{ dailyCaseId: 'assignment-november', releaseDate: '2025-11-12', status: 'unplayed', difficulty: 'MEDIUM', track: 'DAILY', displayLabel: 'November case' } as any]} availableMonthKeys={['2025-11']} selectedMonthKey="2025-11" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
+  if (scenario === 'archive' || scenario === 'cross-month') return <><div data-testid="fixture-ready" hidden /> <ArchiveTabPage items={[{ dailyCaseId: 'assignment-december', releaseDate: '2025-12-12', status: 'unplayed', difficulty: 'EASY', track: 'DAILY', displayLabel: 'December case' } as any]} availableMonthKeys={['2025-12', '2025-11']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={scenario === 'cross-month' ? { dailyCaseId: 'assignment-november', displayLabel: 'November case', difficulty: 'MEDIUM', status: 'unplayed', releaseDate: '2025-11-12', track: 'DAILY' } : null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   const isDailyComplete = scenario === 'daily-complete'
   const label = scenario === 'resume' ? 'Resume case' : isDailyComplete ? 'Continue playing' : scenario === 'temporary' ? 'Browse archive' : scenario === 'error' ? 'Retry' : scenario === 'exhausted' ? 'Explore Learn' : 'Play archive case'
-  const start = () => setStarted(assignmentId)
-  return <><ReactGamePlaySurface iconSet={APP_ICONS} roundViewModel={viewModel(isDailyComplete ? 'FINAL_FEEDBACK' : 'WAITING')} currentStreak={null} organizationName={null} onChangeGuess={() => {}} onSelectSuggestion={() => {}} onMoveSuggestionHighlight={() => {}} onSelectHighlightedSuggestion={() => false} onSubmit={() => {}} onReload={start} archiveContinuation={{ label, resultLabel: label, onOpen: start, onBrowse: () => setSelected('archive') }} />{started ? <output data-testid="started-assignment">Session started: {started}</output> : null}{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
+  const start = () => {
+    setLaunchCount((count) => count + 1)
+    setStarted(assignmentId)
+  }
+  return <><div data-testid="fixture-ready" hidden /> <ReactGamePlaySurface iconSet={APP_ICONS} roundViewModel={viewModel(isDailyComplete ? 'FINAL_FEEDBACK' : 'WAITING')} currentStreak={null} organizationName={null} onChangeGuess={() => {}} onSelectSuggestion={() => {}} onMoveSuggestionHighlight={() => {}} onSelectHighlightedSuggestion={() => false} onSubmit={() => {}} onReload={start} archiveContinuation={{ label, resultLabel: label, onOpen: start, onBrowse: () => setSelected('archive') }} />{started ? <output data-testid="started-assignment">Session started: {started}</output> : null}<output data-testid="launch-count">Launches: {launchCount}</output>{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}><Fixture /></QueryClientProvider></StrictMode>)
