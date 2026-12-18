@@ -34,6 +34,13 @@ jobs:
       - run: npm ci --include=optional
       - run: npx playwright install --with-deps chromium
       - run: npm run test:archive:browser
+      - name: Verify archive visual evidence
+        run: |
+          test -d test-results/visual-review
+          count=$(find test-results/visual-review -type f -name '*.png' | wc -l)
+          echo "Generated archive visual screenshots: ${count}"
+          find test-results/visual-review -type f -name '*.png' -print
+          test "${count}" -gt 0
       - if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -47,5 +54,5 @@ jobs:
         with:
           name: wardle-archive-play-visual-review
           path: doctordle-game/test-results/visual-review
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7

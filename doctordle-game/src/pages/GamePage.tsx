@@ -134,7 +134,8 @@ export default function GamePage() {
   const showPwaInstallBannerAfterCase = resultModalKey !== null
 
   useEffect(() => {
-    const routeCaseId = initialRouteRef.current.dailyCaseId
+    const route = getInitialRouteState()
+    const routeCaseId = route.activeTab === 'play' ? route.dailyCaseId : null
     if (!routeCaseId || currentArchiveDailyCaseId || archive.items.length === 0) {
       return
     }
