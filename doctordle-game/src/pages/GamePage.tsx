@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
+import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
 import { getNextArchiveCase } from '../features/game/archiveDomain'
+import { useArchiveLaunchGuard } from '../features/game/useArchiveLaunchGuard'
+import type { ArchiveContinuationCandidate } from '../features/game/game.types'
 import { useLearnLibrary } from '../features/game/useLearnLibrary'
 import { useLeaderboard } from '../features/leaderboard/leaderboard.hook'
 import type { LeaderboardMode } from '../features/leaderboard/leaderboard.types'
@@ -82,13 +85,21 @@ export default function GamePage() {
   const [learnOpenIntent, setLearnOpenIntent] = useState<LearnOpenIntent | null>(null)
   const [pwaInstallResetKey, setPwaInstallResetKey] = useState(0)
   const [archiveCatchUpActive, setArchiveCatchUpActive] = useState(false)
+  const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
   const lastArchiveBlockedRef = useRef<string | null>(null)
+  const blockedArchiveIdsRef = useRef<Set<string>>(new Set())
+  const archiveLaunchGuard = useArchiveLaunchGuard()
   const game = useGameEngine({ dailyCaseId: selectedDailyCaseId })
   const archive = useDailyCaseArchive()
+  const recommendationExclusions = useMemo(
+    () => [currentArchiveDailyCaseId, ...blockedArchiveIdsRef.current].filter((id): id is string => Boolean(id)),
+    [currentArchiveDailyCaseId, blockedArchiveVersion],
+  )
+  const recommendation = useArchiveRecommendation(recommendationExclusions)
   const leaderboard = useLeaderboard(leaderboardMode)
   const learnLibrary = useLearnLibrary()
   const organizations = useUserOrganizations()
@@ -121,6 +132,19 @@ export default function GamePage() {
     game.latestResult,
   ])
   const showPwaInstallBannerAfterCase = resultModalKey !== null
+
+  useEffect(() => {
+    const route = getInitialRouteState()
+    const routeCaseId = route.activeTab === 'play' ? route.dailyCaseId : null
+    if (!routeCaseId || currentArchiveDailyCaseId || archive.items.length === 0) {
+      return
+    }
+
+    if (archive.items.some((item) => item.dailyCaseId === routeCaseId)) {
+      setArchiveCatchUpActive(true)
+      setCurrentArchiveDailyCaseId(routeCaseId)
+    }
+  }, [archive.items, currentArchiveDailyCaseId])
 
   useEffect(() => {
     if (!resultModalKey) {
@@ -162,6 +186,11 @@ export default function GamePage() {
   const navigateToTab = (tab: AppGameTab) => {
     setActiveTab(tab)
     if (tab === 'archive') {
+      setArchiveCatchUpActive(false)
+      setCurrentArchiveDailyCaseId(null)
+      setIsResultModalOpen(false)
+      lastArchiveTerminalRef.current = null
+      lastArchiveBlockedRef.current = null
       setSelectedDailyCaseId(null)
       window.history.pushState(null, '', '/archive')
       return
@@ -179,6 +208,9 @@ export default function GamePage() {
   }
 
   const openArchiveCase = (dailyCaseId: string) => {
+    if (!archiveLaunchGuard.tryAcquire(dailyCaseId)) {
+      return
+    }
     setArchiveCatchUpActive(true)
     setCurrentArchiveDailyCaseId(dailyCaseId)
     lastArchiveTerminalRef.current = null
@@ -190,20 +222,24 @@ export default function GamePage() {
   }
 
   const openNextArchiveCase = () => {
-    const nextDailyCase = getNextArchiveCase(archive.items, [
-      currentArchiveDailyCaseId,
-    ])
-    if (nextDailyCase) {
-      openArchiveCase(nextDailyCase.dailyCaseId)
+    if (continuationCandidate) {
+      openArchiveCase(continuationCandidate.dailyCaseId)
     }
   }
 
   const exitArchiveCatchUp = () => {
     setArchiveCatchUpActive(false)
     setCurrentArchiveDailyCaseId(null)
+    setSelectedDailyCaseId(null)
     setIsResultModalOpen(false)
     setActiveTab('archive')
     window.history.pushState(null, '', '/archive')
+  }
+
+  const browseArchive = () => {
+    blockedArchiveIdsRef.current.clear()
+    setBlockedArchiveVersion((version) => version + 1)
+    exitArchiveCatchUp()
   }
 
   useEffect(() => {
@@ -238,14 +274,25 @@ export default function GamePage() {
     }
 
     lastArchiveBlockedRef.current = currentArchiveDailyCaseId
-    void archive.refetch().then((result) => {
-      const nextArchiveCase = getNextArchiveCase(result.data?.items ?? archive.items, [
-        currentArchiveDailyCaseId,
-      ])
-      if (nextArchiveCase) {
-        openArchiveCase(nextArchiveCase.dailyCaseId)
+    const reason = (game.unavailableReason ?? '').toLowerCase()
+    const isAccessOrTransportFailure =
+      reason.includes('sign in') ||
+      reason.includes('auth') ||
+      reason.includes('network') ||
+      reason.includes('premium') ||
+      reason.includes('subscription')
+    if (isAccessOrTransportFailure) {
+      return
+    }
+    blockedArchiveIdsRef.current.add(currentArchiveDailyCaseId)
+    if (blockedArchiveIdsRef.current.size > 8) {
+      const oldest = blockedArchiveIdsRef.current.values().next().value
+      if (oldest) {
+        blockedArchiveIdsRef.current.delete(oldest)
       }
-    })
+    }
+    setBlockedArchiveVersion((version) => version + 1)
+    void archive.refetch()
   }, [
     archive,
     archiveCatchUpActive,
@@ -279,15 +326,47 @@ export default function GamePage() {
     () => buildLearnLibraryWithStats(learnLibrary.library, userStats.report),
     [learnLibrary.library, userStats.report],
   )
-  const nextArchiveCase =
-    archiveCatchUpActive && isResultModalOpen
-      ? getNextArchiveCase(archive.items, [currentArchiveDailyCaseId])
-      : null
+  const continuationCandidate = useMemo<ArchiveContinuationCandidate | null>(() => {
+    const item = recommendation.recommendation
+    if (!recommendation.enabled) {
+      const fallback = getNextArchiveCase(archive.items, recommendationExclusions)
+      return fallback && fallback.status !== 'completed'
+        ? { dailyCaseId: fallback.dailyCaseId, displayLabel: fallback.displayLabel, difficulty: fallback.difficulty, status: fallback.status, releaseDate: fallback.releaseDate, track: fallback.track, recommendationReason: 'progression', recommendationVersion: 'archive-v1' }
+        : null
+    }
+    if (!item) return null
+    return {
+      dailyCaseId: item.dailyCaseId,
+      displayLabel: item.displayLabel,
+      difficulty: item.difficulty,
+      status: item.status,
+      recommendationReason: item.recommendationReason,
+      recommendationVersion: item.recommendationVersion,
+    }
+  }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
+  const archiveContinuation = continuationCandidate
+      ? {
+        label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play next case',
+        resultLabel: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Next archive case',
+        onOpen: () => openArchiveCase(continuationCandidate.dailyCaseId),
+        onBrowse: browseArchive,
+      }
+    : undefined
+  const archiveGameplayContext = useMemo(() => {
+    if (!archiveCatchUpActive || !currentArchiveDailyCaseId) return undefined
+    const item = archive.items.find((candidate) => candidate.dailyCaseId === currentArchiveDailyCaseId)
+    return {
+      casePublicNumber: item?.casePublicNumber ?? null,
+      releaseDate: item?.releaseDate ?? null,
+      difficulty: item?.difficulty ?? null,
+      onBack: exitArchiveCatchUp,
+    }
+  }, [archive.items, archiveCatchUpActive, currentArchiveDailyCaseId])
   const archiveCatchUpResultActions =
     archiveCatchUpActive && isResultModalOpen
       ? {
-          nextLabel: nextArchiveCase?.displayLabel ?? null,
-          caughtUp: !nextArchiveCase,
+          nextLabel: continuationCandidate?.displayLabel ?? null,
+          caughtUp: recommendation.exhausted,
           onNextArchiveCase: openNextArchiveCase,
           onBackToArchive: exitArchiveCatchUp,
           onExitArchive: exitArchiveCatchUp,
@@ -351,6 +430,8 @@ export default function GamePage() {
             void learnLibrary.refetch()
           }}
           archiveCatchUp={archiveCatchUpResultActions}
+          archiveContinuation={archiveContinuation}
+          archiveContext={archiveGameplayContext}
         />
       ) : null}
 
@@ -412,14 +493,30 @@ export default function GamePage() {
       {activeTab === 'archive' ? (
         <ArchiveTabPage
           items={archive.items}
+          availableMonthKeys={archive.availableMonths}
+          selectedMonthKey={archive.selectedMonthKey}
           loading={archive.loading}
           error={archive.error}
           onRetry={() => {
             void archive.refetch()
           }}
+          onSelectMonth={archive.selectMonth}
           onOpenCase={openArchiveCase}
           onPlayToday={() => navigateToTab('play')}
           onContinueArchive={openArchiveCase}
+          continuationItem={continuationCandidate}
+          recommendationLoading={recommendation.isLoading}
+          recommendationError={recommendation.error ? 'Recommendation request failed' : null}
+          recommendationEnabled={recommendation.enabled && recommendation.recommendation?.recommendationVersion === 'archive-v2-adaptive'}
+          recommendationExhausted={recommendation.exhausted}
+          recommendationTemporarilyUnavailable={recommendation.temporarilyUnavailable}
+          onRetryRecommendation={() => {
+            void recommendation.refetch()
+          }}
+          statsReport={userStats.report}
+          statsLoading={userStats.loading}
+          presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 === 'true'}
+          selectedMonthLabel={archive.selectedMonthKey}
         />
       ) : null}
     </AppGameShell>

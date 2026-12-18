@@ -33,6 +33,7 @@ type ReactResultModalProps = {
     onBackToArchive: () => void
     onExitArchive: () => void
   }
+  archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
 }
 
 export default function ReactResultModal({
@@ -45,6 +46,7 @@ export default function ReactResultModal({
   onReviewLearning,
   onContinue,
   archiveCatchUp,
+  archiveContinuation,
 }: ReactResultModalProps) {
   const shareCardRef = useRef<HTMLDivElement | null>(null)
   const [shareState, setShareState] = useState<ShareUiState>('idle')
@@ -112,9 +114,13 @@ export default function ReactResultModal({
             <Button type="button" onClick={archiveCatchUp.onNextArchiveCase}>
               {iconSet.play} Next archive case
             </Button>
-          ) : archiveCatchUp?.caughtUp ? (
+          ) : archiveCatchUp && !archiveCatchUp.nextLabel ? (
             <Button type="button" onClick={archiveCatchUp.onBackToArchive}>
               Back to Archive
+            </Button>
+          ) : archiveContinuation ? (
+            <Button type="button" onClick={archiveContinuation.onOpen}>
+              {iconSet.play} {archiveContinuation.resultLabel ?? archiveContinuation.label}
             </Button>
           ) : (
             <Button type="button" variant="secondary" onClick={onContinue}>
@@ -147,6 +153,16 @@ export default function ReactResultModal({
             {iconSet.learn} Learning Notes
           </Button>
         </div>
+        {archiveContinuation && !archiveCatchUp ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={archiveContinuation.onBrowse}
+            className="mt-3 w-full"
+          >
+            Browse archive
+          </Button>
+        ) : null}
         {archiveCatchUp?.nextLabel ? (
           <button
             type="button"

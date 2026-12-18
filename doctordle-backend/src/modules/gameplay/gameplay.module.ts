@@ -32,6 +32,10 @@ import { StreakService } from './streak.service';
 import { UserProgressService } from './user-progress.service';
 import { UserProgressController } from './user-progress.controller';
 import { XpService } from './xp.service';
+import { ArchiveRecommendationService } from './archive-recommendation.service';
+import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
+import { SpecialtyPerformanceProfileService } from './specialty-performance-profile.service';
+import { SpecialtyCandidateRankingService } from './specialty-candidate-ranking.service';
 
 @Module({
   imports: [
@@ -68,6 +72,10 @@ import { XpService } from './xp.service';
     PrismaService,
     AppLoggerService,
     MetricsService,
+    ArchiveRecommendationService,
+    AdaptiveDifficultyService,
+    SpecialtyPerformanceProfileService,
+    SpecialtyCandidateRankingService,
   ],
   exports: [
     DailyCasesModule,

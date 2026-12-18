@@ -47,14 +47,24 @@ function getTimeValue(value?: string | null) {
 }
 
 export function sortArchiveCatchUp(items: DailyCaseArchiveItem[]) {
+  const seen = new Set<string>()
   return items
     .filter((item) => item.status === 'in_progress' || item.status === 'unplayed')
+    .filter((item) => {
+      if (seen.has(item.dailyCaseId)) {
+        return false
+      }
+      seen.add(item.dailyCaseId)
+      return true
+    })
     .sort((left, right) => {
       if (left.status !== right.status) {
         return left.status === 'in_progress' ? -1 : 1
       }
 
-      return getTimeValue(right.releaseDate) - getTimeValue(left.releaseDate)
+      const releaseDelta =
+        getTimeValue(right.releaseDate) - getTimeValue(left.releaseDate)
+      return releaseDelta || left.dailyCaseId.localeCompare(right.dailyCaseId)
     })
 }
 
@@ -114,6 +124,77 @@ export function getArchiveMonths(items: DailyCaseArchiveItem[]): ArchiveMonth[] 
 
   return Array.from(monthMap.values()).sort((left, right) =>
     left.key < right.key ? 1 : -1,
+  )
+}
+
+export function getArchiveMonthsFromKeys(keys: string[]): ArchiveMonth[] {
+  return Array.from(new Set(keys))
+    .map((key) => {
+      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(key)
+      if (!match) {
+        return null
+      }
+
+      const year = Number(match[1])
+      const month = Number(match[2]) - 1
+      return {
+        key,
+        year,
+        month,
+        label: new Intl.DateTimeFormat(undefined, {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(year, month, 1))),
+      }
+    })
+    .filter((month): month is ArchiveMonth => month !== null)
+    .sort((left, right) => (left.key < right.key ? 1 : -1))
+}
+
+export function getArchiveNavigationMonthKeys(
+  oldestDate: string | null,
+  newestDate: string | null,
+  availableMonths: string[],
+): string[] {
+  const oldest = parseArchiveDate(oldestDate)
+  const newest = parseArchiveDate(newestDate)
+  if (!oldest || !newest || oldest > newest) {
+    return Array.from(new Set(availableMonths)).sort()
+  }
+
+  const keys: string[] = []
+  const cursor = new Date(
+    Date.UTC(oldest.getUTCFullYear(), oldest.getUTCMonth(), 1),
+  )
+  const end = Date.UTC(newest.getUTCFullYear(), newest.getUTCMonth(), 1)
+
+  while (cursor.getTime() <= end && keys.length < 1200) {
+    keys.push(
+      `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`,
+    )
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+  }
+
+  return keys
+}
+
+export function getArchiveYearsFromMonths(months: ArchiveMonth[]): number[] {
+  return Array.from(new Set(months.map((month) => month.year))).sort(
+    (left, right) => right - left,
+  )
+}
+
+export function getPreferredArchiveMonth(
+  months: ArchiveMonth[],
+  year: number,
+  preferredMonth: number,
+): ArchiveMonth | null {
+  const yearMonths = months.filter((month) => month.year === year)
+  return (
+    yearMonths.find((month) => month.month === preferredMonth) ??
+    yearMonths[0] ??
+    null
   )
 }
 

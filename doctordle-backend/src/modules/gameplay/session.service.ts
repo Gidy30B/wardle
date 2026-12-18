@@ -97,6 +97,12 @@ type StartDailyGameResponse =
       dailyCaseTrackDisplayLabel: string;
       clueIndex: number;
       attemptsCount: number;
+      attempts: Array<{
+        guess: string;
+        result: 'correct' | 'close' | 'wrong';
+        score: number;
+        clueIndexAtAttempt: number | null;
+      }>;
       startedAt: string;
       completedAt: string | null;
       case: ReturnType<SessionService['buildCasePayload']>;
@@ -561,6 +567,12 @@ export class SessionService {
       dailyCaseTrackDisplayLabel: trackDisplayLabel,
       clueIndex,
       attemptsCount: resumedAttempts.length,
+      attempts: result.session.attempts.map((attempt) => ({
+        guess: attempt.guess,
+        result: this.normalizeAttemptResult(attempt.result),
+        score: attempt.score,
+        clueIndexAtAttempt: attempt.clueIndexAtAttempt,
+      })),
       startedAt: result.session.startedAt.toISOString(),
       completedAt: result.session.completedAt
         ? result.session.completedAt.toISOString()

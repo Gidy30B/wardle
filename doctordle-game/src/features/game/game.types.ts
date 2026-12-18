@@ -74,6 +74,12 @@ export type StartGameResponse =
       dailyCaseTrackDisplayLabel?: string
       startedAt?: string
       completedAt?: string | null
+      attempts?: Array<{
+        guess: string
+        result: 'correct' | 'close' | 'wrong'
+        score: number
+        clueIndexAtAttempt?: number | null
+      }>
       case: GameCase
     }
   | {
@@ -126,8 +132,38 @@ export type DailyCaseArchiveItem = {
 export type DailyCaseArchiveResponse = {
   generatedAt: string
   releaseCutoffDate: string
+  entitlement: 'free' | 'premium' | 'practice'
   nextCursor?: string | null
   items: DailyCaseArchiveItem[]
+}
+
+export type DailyCaseArchiveMonthsResponse = {
+  generatedAt: string
+  releaseCutoffDate: string
+  entitlement: 'free' | 'premium' | 'practice'
+  oldestDate: string | null
+  newestDate: string | null
+  availableMonths: string[]
+}
+
+export type ArchiveRecommendation = {
+  dailyCaseId: string
+  displayLabel: string
+  difficulty: string | null
+  status: 'unplayed' | 'in_progress'
+  recommendationReason: 'resume' | 'progression' | 'fallback'
+  recommendationVersion: string
+}
+
+export type ArchiveRecommendationResponse =
+  | { state: 'available'; recommendation: ArchiveRecommendation }
+  | { state: 'exhausted' | 'temporarily_unavailable'; recommendation: null }
+
+export type ArchiveContinuationCandidate = Pick<ArchiveRecommendation, 'dailyCaseId' | 'displayLabel' | 'difficulty' | 'status'> & {
+  releaseDate?: string | null
+  track?: PublishTrack | null
+  recommendationReason?: ArchiveRecommendation['recommendationReason']
+  recommendationVersion?: string
 }
 
 export type GuessApiResponse = {

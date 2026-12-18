@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -50,7 +51,7 @@ export class GameController {
           track: body?.track ?? null,
           sequenceIndex: body?.sequenceIndex ?? null,
         }),
-      )
+      );
 
       return await this.gameSessionService.startGame({
         userId: req.user.id,
@@ -102,6 +103,8 @@ export class GameController {
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
     @Query('status') status?: string,
+    @Query('year') year?: string,
+    @Query('month') month?: string,
   ) {
     const parsedLimit = Number(limit ?? 50);
     const safeLimit = Number.isFinite(parsedLimit)
@@ -113,6 +116,19 @@ export class GameController {
       status === 'completed'
         ? status
         : 'all';
+    const hasYear = year !== undefined;
+    const hasMonth = month !== undefined;
+    if (
+      hasYear !== hasMonth ||
+      (hasYear && !/^\d{4}$/.test(year ?? '')) ||
+      (hasMonth && !/^\d{1,2}$/.test(month ?? ''))
+    ) {
+      throw new BadRequestException(
+        'Archive year and month must be supplied together as integers',
+      );
+    }
+    const parsedYear = hasYear ? Number(year) : undefined;
+    const parsedMonth = hasMonth ? Number(month) : undefined;
 
     try {
       return await this.gameSessionService.getArchiveForUser({
@@ -120,6 +136,8 @@ export class GameController {
         limit: safeLimit,
         cursor,
         status: normalizedStatus,
+        year: parsedYear,
+        month: parsedMonth,
       });
     } catch (error) {
       this.logger.error(
@@ -129,12 +147,44 @@ export class GameController {
           limit: safeLimit,
           cursor: cursor ?? null,
           status: normalizedStatus,
+          year: parsedYear ?? null,
+          month: parsedMonth ?? null,
           error: error instanceof Error ? error.message : String(error),
         }),
         error instanceof Error ? error.stack : undefined,
       );
       throw error;
     }
+  }
+
+  @Get('archive/recommendation')
+  async getArchiveRecommendation(
+    @Req() req: AuthenticatedRequest,
+    @Query('exclude') exclude?: string,
+  ) {
+    const exclusions = exclude ? exclude.split(',') : [];
+    return this.gameSessionService.getArchiveRecommendation({
+      userId: req.user.id,
+      exclusions,
+    });
+  }
+
+  @Get('archive/months')
+  async getArchiveMonths(
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+  ) {
+    const normalizedStatus =
+      status === 'unplayed' ||
+      status === 'in_progress' ||
+      status === 'completed'
+        ? status
+        : 'all';
+
+    return this.gameSessionService.getArchiveMonthsForUser({
+      userId: req.user.id,
+      status: normalizedStatus,
+    });
   }
 
   @Get('learn')
@@ -209,7 +259,10 @@ export class GameController {
   }
 
   @Post('hint')
-  async requestHint(@Req() req: AuthenticatedRequest, @Body() body: RequestHintDto) {
+  async requestHint(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: RequestHintDto,
+  ) {
     try {
       return await this.gameSessionService.requestHint({
         sessionId: body.sessionId,
@@ -260,7 +313,9 @@ export class GameController {
         }),
         error instanceof Error ? error.stack : undefined,
       );
-      throw new InternalServerErrorException('Failed to load daily leaderboard');
+      throw new InternalServerErrorException(
+        'Failed to load daily leaderboard',
+      );
     }
   }
 
@@ -295,7 +350,9 @@ export class GameController {
         }),
         error instanceof Error ? error.stack : undefined,
       );
-      throw new InternalServerErrorException('Failed to load weekly leaderboard');
+      throw new InternalServerErrorException(
+        'Failed to load weekly leaderboard',
+      );
     }
   }
 
@@ -327,7 +384,9 @@ export class GameController {
         }),
         error instanceof Error ? error.stack : undefined,
       );
-      throw new InternalServerErrorException('Failed to load user leaderboard position');
+      throw new InternalServerErrorException(
+        'Failed to load user leaderboard position',
+      );
     }
   }
 

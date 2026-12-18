@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart3,
   Check,
@@ -14,14 +14,11 @@ import BottomSheet from '../../../components/ui/BottomSheet'
 import { DifficultyBadge, TrackBadge } from './learn/archive/shared'
 import {
   buildArchiveCalendarMonth,
-  excludeArchiveAssignments,
   getAdjacentArchiveMonth,
   getArchiveDateKey,
-  getArchiveMonths,
-  getArchiveYears,
-  getLatestArchiveMonth,
-  getNextArchiveCase,
-  getPreferredArchiveMonthForYear,
+  getArchiveMonthsFromKeys,
+  getArchiveYearsFromMonths,
+  getPreferredArchiveMonth,
   groupArchiveByDate,
   parseArchiveDate,
   searchArchiveItems,
@@ -29,16 +26,34 @@ import {
   type ArchiveDateGroup,
   type ArchiveMonth,
 } from '../archiveDomain'
-import type { DailyCaseArchiveItem } from '../game.types'
+import type { ArchiveContinuationCandidate, DailyCaseArchiveItem } from '../game.types'
+import type { UserStatsReport } from '../../user-stats/userStats.types'
+import ArchiveProgressStrip from './archive/ArchiveProgressStrip'
+import ArchiveRecommendationCard from './archive/ArchiveRecommendationCard'
+import ArchiveExploreCases from './archive/ArchiveExploreCases'
 
 type ArchiveTabPageProps = {
   items: DailyCaseArchiveItem[]
+  availableMonthKeys: string[]
+  selectedMonthKey: string | null
   loading: boolean
   error: string | null
   onRetry: () => void
+  onSelectMonth: (monthKey: string) => void
   onOpenCase: (dailyCaseId: string) => void
   onPlayToday?: () => void
   onContinueArchive: (dailyCaseId: string) => void
+  continuationItem?: ArchiveContinuationCandidate | null
+  recommendationLoading?: boolean
+  recommendationError?: string | null
+  recommendationEnabled?: boolean
+  recommendationExhausted?: boolean
+  recommendationTemporarilyUnavailable?: boolean
+  onRetryRecommendation?: () => void
+  statsReport?: UserStatsReport | null
+  statsLoading?: boolean
+  presentationV2?: boolean
+  selectedMonthLabel?: string | null
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -254,37 +269,65 @@ function getCalendarCellLabel(day: ArchiveCalendarDay) {
 
 export default function ArchiveTabPage({
   items,
+  availableMonthKeys,
+  selectedMonthKey,
   loading,
   error,
   onRetry,
+  onSelectMonth,
   onOpenCase,
   onPlayToday,
   onContinueArchive,
+  continuationItem,
+  recommendationLoading = false,
+  recommendationError = null,
+  recommendationEnabled = false,
+  recommendationExhausted = false,
+  recommendationTemporarilyUnavailable = false,
+  onRetryRecommendation = onRetry,
+  statsReport = null,
+  statsLoading = false,
+  presentationV2 = true,
+  selectedMonthLabel = null,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
-  const months = useMemo(() => getArchiveMonths(items), [items])
-  const years = useMemo(() => getArchiveYears(items), [items])
+  const months = useMemo(
+    () => getArchiveMonthsFromKeys(availableMonthKeys),
+    [availableMonthKeys],
+  )
+  const years = useMemo(() => getArchiveYearsFromMonths(months), [months])
   const groups = useMemo(() => groupArchiveByDate(items), [items])
-  const latestMonth = useMemo(() => getLatestArchiveMonth(items), [items])
-  const [currentMonthKey, setCurrentMonthKey] = useState<string | null>(null)
+  const latestMonth = months[0] ?? null
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
-  const nextArchiveCase = useMemo(() => getNextArchiveCase(items), [items])
+  const [whyOpen, setWhyOpen] = useState(false)
+  const whyFocusRef = useRef<HTMLElement | null>(null)
+  const closeWhy = () => {
+    setWhyOpen(false)
+    requestAnimationFrame(() => whyFocusRef.current?.focus())
+  }
+  useEffect(() => {
+    if (!whyOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeWhy()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [whyOpen])
+  const nextArchiveCase = continuationItem ?? null
   const query = localQuery.trim()
   const searchResults = useMemo(
     () => searchArchiveItems(items, query),
     [items, query],
   )
   const currentMonth =
-    months.find((month) => month.key === currentMonthKey) ?? latestMonth
+    months.find((month) => month.key === selectedMonthKey) ?? latestMonth
   const calendar = currentMonth
     ? buildArchiveCalendarMonth(currentMonth, groups)
     : null
   const selectedGroup =
     selectedDateKey && !query ? groups.get(selectedDateKey) ?? null : null
-  const selectedGroupItems = selectedGroup
-    ? excludeArchiveAssignments(selectedGroup.items, [nextArchiveCase?.dailyCaseId])
-    : []
+  const selectedGroupItems = selectedGroup?.items ?? []
   const currentMonthIsLatest =
     Boolean(currentMonth && latestMonth && currentMonth.key === latestMonth.key)
   const olderMonth = currentMonth
@@ -303,8 +346,8 @@ export default function ArchiveTabPage({
       return
     }
 
-    const preferredMonth = getPreferredArchiveMonthForYear(
-      items,
+    const preferredMonth = getPreferredArchiveMonth(
+      months,
       year,
       currentMonth.month,
     )
@@ -312,7 +355,7 @@ export default function ArchiveTabPage({
       return
     }
 
-    setCurrentMonthKey(preferredMonth.key)
+    onSelectMonth(preferredMonth.key)
     setDateSheetOpen(false)
   }
 
@@ -325,17 +368,6 @@ export default function ArchiveTabPage({
     setSelectedDateKey(dateKey)
     setDateSheetOpen(true)
   }
-
-  useEffect(() => {
-    if (!latestMonth) {
-      setCurrentMonthKey(null)
-      return
-    }
-
-    if (!currentMonthKey || !months.some((month) => month.key === currentMonthKey)) {
-      setCurrentMonthKey(latestMonth.key)
-    }
-  }, [currentMonthKey, latestMonth, months])
 
   useEffect(() => {
     if (!selectedDateKey && nextArchiveCase) {
@@ -452,24 +484,69 @@ export default function ArchiveTabPage({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-        {error || loading || items.length === 0 ? (
+        {!query && presentationV2 && (recommendationEnabled || recommendationLoading || Boolean(nextArchiveCase) || recommendationExhausted || recommendationTemporarilyUnavailable || Boolean(recommendationError)) ? (
+          <div className="mb-4 grid gap-3">
+            <ArchiveRecommendationCard
+              item={nextArchiveCase}
+              loading={recommendationLoading}
+              error={recommendationError}
+              enabled={recommendationEnabled}
+              exhausted={recommendationExhausted}
+              temporarilyUnavailable={recommendationTemporarilyUnavailable}
+              onOpen={() => {
+                if (nextArchiveCase) onContinueArchive(nextArchiveCase.dailyCaseId)
+              }}
+              onRetry={onRetryRecommendation}
+              onBrowse={() => {
+                document.getElementById('archive-calendar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+              onExplain={() => {
+                whyFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+                setWhyOpen(true)
+              }}
+            />
+            <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
+          </div>
+        ) : null}
+        {!query && !presentationV2 && !error && !loading && items.length > 0 ? (
+          <div className="mb-4">
+            <LegacyArchiveContinuation item={nextArchiveCase} onOpen={onContinueArchive} onPlayToday={onPlayToday} />
+          </div>
+        ) : null}
+        {error || loading || !currentMonth || items.length === 0 ? (
           <ArchiveEmptyState
             title={
               error
                 ? 'Unable to load archive'
                 : loading
                   ? 'Loading archive'
-                  : "You're caught up"
+                  : currentMonth
+                    ? 'No playable cases this month'
+                    : 'No archive cases'
             }
             copy={
               error
                 ? 'The archive could not be reached.'
                 : loading
                   ? 'Fetching released Daily Cases.'
-                  : "You've played every available Daily Case."
+                  : currentMonth
+                    ? 'Try another archive month or browse the available calendar.'
+                    : 'No released Daily Cases are available yet.'
             }
-            actionLabel={error ? 'Retry' : "Play today's case"}
-            onAction={error ? onRetry : onPlayToday}
+            actionLabel={
+              error
+                ? 'Retry'
+                : currentMonth && (olderMonth || newerMonth)
+                  ? 'Explore other archive months'
+                  : "Play today's case"
+            }
+            onAction={
+              error
+                ? onRetry
+                : currentMonth && (olderMonth || newerMonth)
+                  ? () => onSelectMonth((olderMonth ?? newerMonth)!.key)
+                  : onPlayToday
+            }
           />
         ) : query ? (
           <SearchResults
@@ -479,16 +556,8 @@ export default function ArchiveTabPage({
           />
         ) : (
           <div className="grid min-w-0 gap-4 pb-6">
-            <div className="hidden sm:block">
-              <ArchiveCatchUpHero
-                item={nextArchiveCase}
-                onContinueArchive={onContinueArchive}
-                onPlayToday={onPlayToday}
-              />
-            </div>
-
             {calendar ? (
-              <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+              <div id="archive-calendar" className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
                 <MobileArchiveCalendar
                   calendar={calendar}
                   olderMonth={olderMonth}
@@ -500,19 +569,19 @@ export default function ArchiveTabPage({
                   selectedDateKey={selectedDateKey}
                   onSelectOlderMonth={() => {
                     if (olderMonth) {
-                      setCurrentMonthKey(olderMonth.key)
+                      onSelectMonth(olderMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
                   onSelectNewerMonth={() => {
                     if (newerMonth) {
-                      setCurrentMonthKey(newerMonth.key)
+                      onSelectMonth(newerMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
                   onSelectLatestMonth={() => {
                     if (latestMonth) {
-                      setCurrentMonthKey(latestMonth.key)
+                      onSelectMonth(latestMonth.key)
                       setDateSheetOpen(false)
                     }
                   }}
@@ -532,13 +601,13 @@ export default function ArchiveTabPage({
                     className="mb-3 mx-auto max-w-[440px]"
                     onOlderMonth={() => {
                       if (olderMonth) {
-                        setCurrentMonthKey(olderMonth.key)
+                        onSelectMonth(olderMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
                     onNewerMonth={() => {
                       if (newerMonth) {
-                        setCurrentMonthKey(newerMonth.key)
+                        onSelectMonth(newerMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
@@ -546,7 +615,7 @@ export default function ArchiveTabPage({
                     onNewerYear={changeArchiveYear}
                     onLatest={() => {
                       if (latestMonth) {
-                        setCurrentMonthKey(latestMonth.key)
+                        onSelectMonth(latestMonth.key)
                         setDateSheetOpen(false)
                       }
                     }}
@@ -591,12 +660,25 @@ export default function ArchiveTabPage({
               </div>
             ) : null}
 
+            {presentationV2 ? <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} /> : null}
+
             <div className="hidden sm:block">
               <ArchiveRewardNote />
             </div>
           </div>
         )}
       </div>
+      <BottomSheet isOpen={whyOpen} onClose={closeWhy} ariaLabel="Why this case">
+        <p className="text-sm leading-6 text-white/65">
+          {nextArchiveCase?.status === 'in_progress'
+            ? 'You have an unfinished case. Pick up where you left off.'
+            : nextArchiveCase?.recommendationReason === 'progression'
+              ? 'Continue with an available case you have not completed.'
+              : nextArchiveCase?.recommendationReason === 'fallback'
+                ? 'This case is available from the archive while your preferred recommendation is unavailable.'
+                : 'This case was selected using your recent practice and the available case difficulty.'}
+        </p>
+      </BottomSheet>
     </section>
   )
 }
@@ -609,6 +691,37 @@ function MobileArchiveHeader() {
         Archive
       </span>
     </header>
+  )
+}
+
+function LegacyArchiveContinuation({
+  item,
+  onOpen,
+  onPlayToday,
+}: {
+  item: ArchiveContinuationCandidate | null
+  onOpen: (dailyCaseId: string) => void
+  onPlayToday?: () => void
+}) {
+  if (!item) {
+    return (
+      <section className="rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
+        <p className="text-lg font-black text-[var(--wardle-color-mint)]">No more playable cases in this month</p>
+        <p className="mt-1 text-sm leading-6 text-white/42">Browse another archive month or review your completed cases.</p>
+        {onPlayToday ? <button type="button" onClick={onPlayToday} className="mt-3 rounded-[12px] border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.11)] px-4 py-2.5 text-sm font-black text-[var(--wardle-color-teal)]">Play today's case</button> : null}
+      </section>
+    )
+  }
+  const inProgress = item.status === 'in_progress'
+  return (
+    <section className="rounded-[18px] border border-[rgba(244,162,97,0.24)] bg-[rgba(244,162,97,0.075)] px-4 py-4">
+      <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--wardle-color-amber)]/78">Continue Archive</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-xl font-black text-[var(--wardle-color-mint)]">{item.displayLabel}</h2><p className="mt-1 text-sm font-semibold text-white/46">{inProgress ? 'In progress' : item.releaseDate ? formatReleaseDate(item.releaseDate) : 'Ready to play'}</p></div>
+        <button type="button" onClick={() => onOpen(item.dailyCaseId)} className="rounded-[13px] border border-[rgba(244,162,97,0.34)] bg-[rgba(244,162,97,0.12)] px-4 py-2.5 text-sm font-black text-[var(--wardle-color-amber)]">{inProgress ? 'Resume' : 'Play next'}</button>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">{item.track && item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}<DifficultyBadge difficulty={item.difficulty ?? ''} /></div>
+    </section>
   )
 }
 
@@ -951,71 +1064,6 @@ function CalendarLegendItem({
       <span className={`h-3 w-3 shrink-0 rounded-[4px] border ${className}`} />
       <span className="min-w-0 truncate">{label}</span>
     </div>
-  )
-}
-
-function ArchiveCatchUpHero({
-  item,
-  onContinueArchive,
-  onPlayToday,
-}: {
-  item: DailyCaseArchiveItem | null
-  onContinueArchive: (dailyCaseId: string) => void
-  onPlayToday?: () => void
-}) {
-  if (!item) {
-    return (
-      <section className="min-w-0 max-w-full rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
-        <p className="text-lg font-black text-[var(--wardle-color-mint)]">
-          You're caught up
-        </p>
-        <p className="mt-1 text-sm leading-6 text-white/42">
-          You've played every available Daily Case.
-        </p>
-        {onPlayToday ? (
-          <button
-            type="button"
-            onClick={onPlayToday}
-            className="mt-3 h-10 w-full min-w-0 rounded-[12px] border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.11)] px-4 text-sm font-black text-[var(--wardle-color-teal)] sm:w-auto"
-          >
-            Play today's case
-          </button>
-        ) : null}
-      </section>
-    )
-  }
-
-  const inProgress = item.status === 'in_progress'
-
-  return (
-    <section className="min-w-0 max-w-full rounded-[18px] border border-[rgba(244,162,97,0.24)] bg-[rgba(244,162,97,0.075)] px-4 py-4">
-      <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--wardle-color-amber)]/78">
-        Continue Archive
-      </p>
-      <div className="mt-2 flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 max-w-full">
-          <h2 className="min-w-0 break-words text-xl font-black leading-tight text-[var(--wardle-color-mint)] sm:truncate">
-            {item.displayLabel}
-          </h2>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-white/46">
-            <span className="break-words">
-              {inProgress ? 'In progress' : formatReleaseDate(item.releaseDate)}
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onContinueArchive(item.dailyCaseId)}
-          className="h-11 w-full min-w-0 rounded-[13px] border border-[rgba(244,162,97,0.34)] bg-[rgba(244,162,97,0.12)] px-4 text-sm font-black text-[var(--wardle-color-amber)] transition hover:bg-[rgba(244,162,97,0.17)] focus:outline-none focus:ring-2 focus:ring-[rgba(244,162,97,0.3)] active:scale-[0.99] sm:w-auto sm:shrink-0"
-        >
-          {inProgress ? 'Resume' : 'Play next'}
-        </button>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {item.track !== 'DAILY' ? <TrackBadge track={item.track} /> : null}
-        <DifficultyBadge difficulty={item.difficulty} />
-      </div>
-    </section>
   )
 }
 

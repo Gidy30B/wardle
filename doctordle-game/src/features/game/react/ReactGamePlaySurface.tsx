@@ -33,6 +33,8 @@ type ReactGamePlaySurfaceProps = {
   onSelectHighlightedSuggestion: () => boolean
   onSubmit: () => void
   onReload?: () => void
+  archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
+  archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
 }
 
 export default function ReactGamePlaySurface({
@@ -46,6 +48,8 @@ export default function ReactGamePlaySurface({
   onSelectHighlightedSuggestion,
   onSubmit,
   onReload,
+  archiveContinuation,
+  archiveContext,
 }: ReactGamePlaySurfaceProps) {
   const visualSlotCount = Math.max(6, roundViewModel.totalClues || 0)
   const resultCluesUsed =
@@ -142,7 +146,7 @@ export default function ReactGamePlaySurface({
           <div className="mt-3 flex items-end justify-between gap-4">
             <div className="min-w-0">
               <p className="font-brand-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--wardle-color-teal)]/85">
-                {caseCode}
+                {archiveContext ? 'ARCHIVE' : caseCode}
               </p>
               <h1 className="mt-0.5 text-[17px] font-black text-[var(--wardle-color-mint)] sm:text-[17px]">
                 What&apos;s the diagnosis?
@@ -167,18 +171,46 @@ export default function ReactGamePlaySurface({
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 pb-6 sm:px-5">
           {roundViewModel.mode === 'LOADING' ? (
             <StateCard
-              title="Loading today's case"
+              title={archiveContext ? 'Loading archive case' : "Loading today's case"}
               body="We're pulling the active clinical scenario and preparing your first clue."
             />
           ) : null}
 
+          {archiveContext && roundViewModel.mode !== 'LOADING' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--wardle-color-teal)]/20 bg-[var(--wardle-color-teal)]/[0.06] px-3 py-2 text-xs text-white/65">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-[var(--wardle-color-teal)]">Archive case</span>
+                {archiveContext.casePublicNumber != null ? <span>Case {archiveContext.casePublicNumber}</span> : null}
+                {archiveContext.releaseDate ? <span>Released {archiveContext.releaseDate}</span> : null}
+                {archiveContext.difficulty ? <span>{archiveContext.difficulty}</span> : null}
+              </div>
+              <button type="button" className="font-bold text-[var(--wardle-color-teal)]" onClick={archiveContext.onBack}>
+                Back to Archive
+              </button>
+            </div>
+          ) : null}
+
           {roundViewModel.mode === 'WAITING' ? (
             <StateCard
-              title="Next case not unlocked yet"
+              title={archiveContinuation ? 'Ready for another challenge?' : 'Next case not unlocked yet'}
               body={
                 roundViewModel.waitingCountdownText
                   ? `Next case in ${roundViewModel.waitingCountdownText}.`
                   : 'A new case will be available soon.'
+              }
+              action={
+                archiveContinuation ? (
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
+                    <Button type="button" onClick={archiveContinuation.onOpen}>
+                      {archiveContinuation.label === 'Play next case' ? 'Play archive case' : archiveContinuation.label}
+                    </Button>
+                    {archiveContinuation.label !== 'Browse archive' ? (
+                      <Button type="button" variant="secondary" onClick={archiveContinuation.onBrowse}>
+                        Browse archive
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : undefined
               }
             />
           ) : null}

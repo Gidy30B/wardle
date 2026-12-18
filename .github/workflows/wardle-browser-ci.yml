@@ -1,0 +1,66 @@
+name: Wardle browser CI
+on:
+  push:
+    branches:
+      - gameplay/next-case-recommendations
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Test-only Clerk template name. Browser fixtures stub Clerk and never
+      # contact production authentication or application APIs.
+      VITE_CLERK_JWT_AUDIENCE: wardle
+    defaults:
+      run:
+        working-directory: doctordle-game
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doctordle-game/package-lock.json
+      - run: npm ci --include=optional
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:archive:browser
+      - name: Verify archive visual evidence
+        if: always()
+        run: |
+          test -d test-results/visual-review
+          count=$(find test-results/visual-review -type f -name '*.png' | wc -l)
+          echo "Generated archive visual screenshots: ${count}"
+          find test-results/visual-review -type f -name '*.png' -print
+          test "${count}" -eq 16
+          for project in desktop mobile; do
+            for view in archive-home archive-recommendation archive-resume-card archive-calendar archive-explore-expanded archive-why-this-case archive-first-clue daily-waiting-resume; do
+              test -f "test-results/visual-review/${project}-${view}.png"
+            done
+          done
+          hashes=$(find test-results/visual-review -type f -name '*.png' -print0 | xargs -0 sha256sum | awk '{print $1}' | sort | uniq -d)
+          test -z "${hashes}"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wardle-browser-report
+          path: |
+            doctordle-game/playwright-report
+            doctordle-game/test-results
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wardle-archive-play-visual-review
+          path: doctordle-game/test-results/visual-review
+          if-no-files-found: error
+          retention-days: 7

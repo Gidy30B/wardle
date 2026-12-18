@@ -9,7 +9,11 @@ import {
   getArchiveYears,
   getLatestArchiveMonth,
   getArchiveMonths,
+  getArchiveMonthsFromKeys,
+  getArchiveNavigationMonthKeys,
+  getArchiveYearsFromMonths,
   getNextArchiveCase,
+  getPreferredArchiveMonth,
   getPreferredArchiveMonthForYear,
   groupArchiveByDate,
 } from './archiveDomain.ts'
@@ -97,6 +101,23 @@ describe('archive catch-up resolver', () => {
 
     assert.equal(next?.dailyCaseId, 'next')
   })
+
+  it('deduplicates assignments and uses a stable id tie-breaker', () => {
+    const next = getNextArchiveCase([
+      archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+      archiveItem({ dailyCaseId: 'a-case', releaseDate: '2026-08-10' }),
+      archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+    ])
+
+    assert.equal(next?.dailyCaseId, 'a-case')
+    assert.equal(
+      getNextArchiveCase([
+        archiveItem({ dailyCaseId: 'z-case', releaseDate: '2026-08-10' }),
+        archiveItem({ dailyCaseId: 'a-case', releaseDate: '2026-08-10' }),
+      ])?.dailyCaseId,
+      'a-case',
+    )
+  })
 })
 
 describe('archive month grouping', () => {
@@ -139,6 +160,36 @@ describe('archive month grouping', () => {
 })
 
 describe('archive year and month navigation helpers', () => {
+  it('uses server metadata to expose June before its cases are loaded', () => {
+    const months = getArchiveMonthsFromKeys([
+      '2026-06',
+      '2026-07',
+      '2026-08',
+      'invalid',
+    ])
+
+    assert.deepEqual(
+      months.map((month) => month.key),
+      ['2026-08', '2026-07', '2026-06'],
+    )
+    assert.equal(
+      getPreferredArchiveMonth(months, 2026, 5)?.key,
+      '2026-06',
+    )
+    assert.deepEqual(getArchiveYearsFromMonths(months), [2026])
+  })
+
+  it('keeps empty months between the oldest and newest eligible assignments navigable', () => {
+    assert.deepEqual(
+      getArchiveNavigationMonthKeys(
+        '2026-06-30',
+        '2026-08-01',
+        ['2026-06', '2026-08'],
+      ),
+      ['2026-06', '2026-07', '2026-08'],
+    )
+  })
+
   it('derives available years newest first', () => {
     const years = getArchiveYears([
       archiveItem({ dailyCaseId: 'jun-2024', releaseDate: '2024-06-01' }),
