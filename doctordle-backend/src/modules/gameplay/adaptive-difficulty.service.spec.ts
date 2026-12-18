@@ -97,4 +97,48 @@ describe('AdaptiveDifficultyService', () => {
       expect(counts.easy + counts.medium + counts.hard).toBe(1000);
     }
   });
+
+  it('matches every configured probability within a five-point tolerance', () => {
+    const distributions = [
+      { easy: 90, medium: 10, hard: 0 }, { easy: 65, medium: 30, hard: 5 },
+      { easy: 30, medium: 55, hard: 15 }, { easy: 15, medium: 50, hard: 35 },
+      { easy: 10, medium: 25, hard: 65 },
+    ];
+    for (const [distributionIndex, distribution] of distributions.entries()) {
+      const counts = { easy: 0, medium: 0, hard: 0 };
+      for (let index = 0; index < 1000; index += 1) {
+        counts[service.selectTargetForSeed(distribution, `probability-${distributionIndex}-${index}`)] += 1;
+      }
+      for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+        expect(counts[difficulty]).toBeGreaterThanOrEqual(distribution[difficulty] * 10 - 50);
+        expect(counts[difficulty]).toBeLessThanOrEqual(distribution[difficulty] * 10 + 50);
+        if (distribution[difficulty] === 0) expect(counts[difficulty]).toBe(0);
+      }
+    }
+  });
+
+  it('matches the actual failure and strong-run adaptation distributions', () => {
+    const scenarios = [
+      [
+        'failures',
+        [outcome('f2', false, 'hard'), outcome('f1', false, 'medium'), ...Array.from({ length: 8 }, (_, index) => outcome(`old-f-${index}`, true, 'medium', index + 1))],
+      ],
+      [
+        'strong-run',
+        [outcome('s3', true, 'easy'), outcome('s2', true, 'easy', 1), outcome('s1', true, 'easy', 2), ...Array.from({ length: 7 }, (_, index) => outcome(`old-s-${index}`, true, 'medium', index + 3))],
+      ],
+    ] as const;
+    for (const [label, outcomes] of scenarios) {
+      const decision = service.decide({ outcomes });
+      const counts = { easy: 0, medium: 0, hard: 0 };
+      for (let index = 0; index < 1000; index += 1) {
+        counts[service.selectTargetForSeed(decision.distribution, `adaptation-${label}-${index}`)] += 1;
+      }
+      for (const difficulty of ['easy', 'medium', 'hard'] as const) {
+        expect(counts[difficulty]).toBeGreaterThanOrEqual(decision.distribution[difficulty] * 10 - 50);
+        expect(counts[difficulty]).toBeLessThanOrEqual(decision.distribution[difficulty] * 10 + 50);
+        if (decision.distribution[difficulty] === 0) expect(counts[difficulty]).toBe(0);
+      }
+    }
+  });
 });
