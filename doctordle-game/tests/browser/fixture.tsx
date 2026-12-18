@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ReactGamePlaySurface from '../../src/features/game/react/ReactGamePlaySurface'
@@ -53,6 +53,16 @@ function Fixture() {
 
 function NativeEngineFixture({ resume }: { resume: boolean }) {
   const game = useGameEngine({ dailyCaseId: 'assignment-archive-1' })
+  const [resultModalOpen, setResultModalOpen] = useState(false)
+  const wasFinalFeedback = useRef(false)
+
+  useEffect(() => {
+    if (game.isFinalFeedback && !wasFinalFeedback.current) {
+      setResultModalOpen(true)
+    }
+    wasFinalFeedback.current = game.isFinalFeedback
+  }, [game.isFinalFeedback])
+
   return (
     <>
       <div data-testid="fixture-ready" hidden />
@@ -63,7 +73,7 @@ function NativeEngineFixture({ resume }: { resume: boolean }) {
       <PlayTabPage
         iconSet={APP_ICONS}
         roundViewModel={game.roundViewModel}
-        isResultModalOpen={game.isFinalFeedback}
+        isResultModalOpen={resultModalOpen}
         currentStreak={null}
         organizationName={null}
         onInputCharacter={game.appendGuessCharacter}
@@ -80,7 +90,7 @@ function NativeEngineFixture({ resume }: { resume: boolean }) {
         onSubmit={game.submitGuess}
         onContinue={game.continueGame}
         onReload={game.reloadSession}
-        onCloseResultModal={() => undefined}
+        onCloseResultModal={() => setResultModalOpen(false)}
         onReviewLearning={() => undefined}
         archiveContinuation={resume ? undefined : { label: 'Resume case', onOpen: game.reloadSession, onBrowse: () => undefined }}
       />
