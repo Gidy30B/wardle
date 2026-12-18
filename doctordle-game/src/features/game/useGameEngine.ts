@@ -457,7 +457,12 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         setSuggestions([])
         setHighlightedSuggestionIndex(0)
         setLatestResult(null)
-        setAttempts([])
+        setAttempts(
+          session.attempts?.map((attempt) => ({
+            guess: attempt.guess,
+            label: attempt.result,
+          })) ?? [],
+        )
         setError(null)
         setMode({ type: 'PLAYING' })
       } catch (exception) {

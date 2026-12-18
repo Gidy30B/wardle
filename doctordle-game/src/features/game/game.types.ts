@@ -74,6 +74,12 @@ export type StartGameResponse =
       dailyCaseTrackDisplayLabel?: string
       startedAt?: string
       completedAt?: string | null
+      attempts?: Array<{
+        guess: string
+        result: 'correct' | 'close' | 'wrong'
+        score: number
+        clueIndexAtAttempt?: number | null
+      }>
       case: GameCase
     }
   | {

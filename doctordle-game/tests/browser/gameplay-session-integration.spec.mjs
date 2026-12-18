@@ -1,4 +1,5 @@
 import { test, expect } from 'playwright/test'
+import { installSharedBrowserApiMocks } from './browserApiMocks.mjs'
 
 const caseData = (clueIndex = 0) => ({
   id: 'case-archive-1',
@@ -6,8 +7,9 @@ const caseData = (clueIndex = 0) => ({
   displayLabel: 'Archive integration case',
   trackDisplayLabel: 'Archive',
   clues: [
-    { id: 'clue-1', type: 'symptom', value: 'Progressive exertional dyspnoea.', order: 1 },
-    { id: 'clue-2', type: 'exam', value: 'Bibasal inspiratory crackles.', order: 2 },
+    { id: 'clue-1', type: 'symptom', value: 'Progressive exertional dyspnoea.', order: 0 },
+    { id: 'clue-2', type: 'exam', value: 'Bibasal inspiratory crackles.', order: 1 },
+    { id: 'clue-3', type: 'lab', value: 'Reduced diffusion capacity.', order: 2 },
   ],
   clueIndex,
 })
@@ -35,14 +37,19 @@ async function installGameplayApi(page, { resume = false } = {}) {
       return route.fulfill({ json: { showTimer: false, hintsEnabled: true, autocompleteEnabled: true, difficultyPreference: 'balanced', spacedRepetitionEnabled: true, leaderboardProfilePublic: false } })
     }
     if (path === '/game/start') {
+      const body = JSON.parse(request.postData() || '{}')
+      expect(body.dailyCaseId).toBe('assignment-archive-1')
       return route.fulfill({ json: {
         state: 'ready', sessionId: 'session-archive-1', dailyCaseId: 'assignment-archive-1',
-        startedAt: '2026-12-18T10:00:00.000Z', clueIndex: resume ? 1 : 0, case: caseData(resume ? 1 : 0),
+        startedAt: '2026-12-18T10:00:00.000Z', clueIndex: resume ? 1 : 0,
+        attempts: resume ? [{ guess: 'Asthma', result: 'wrong', score: 0, clueIndexAtAttempt: 0 }] : [],
+        case: caseData(resume ? 1 : 0),
       } })
     }
     if (path === '/game/guess') {
       guessCount += 1
       const body = JSON.parse(request.postData() || '{}')
+      expect(body.sessionId).toBe('session-archive-1')
       const correct = body.diagnosisRegistryId === 'dx-right'
       return route.fulfill({ json: {
         result: correct ? 'correct' : 'wrong', score: correct ? 100 : 0, isTerminalCorrect: correct,
@@ -53,6 +60,7 @@ async function installGameplayApi(page, { resume = false } = {}) {
     }
     return route.fulfill({ json: {} })
   })
+  await installSharedBrowserApiMocks(page)
 }
 
 test('native engine submits an incorrect diagnosis, advances the clue, then completes', async ({ page }) => {
@@ -60,17 +68,21 @@ test('native engine submits an incorrect diagnosis, advances the clue, then comp
   await page.goto('/fixture.html?scenario=native-engine')
   const input = page.getByPlaceholder('Type your diagnosis...')
   await expect(input).toBeVisible()
+  await expect(page.getByText('Progressive exertional dyspnoea.')).toBeVisible()
+  await expect(page.getByText('Bibasal inspiratory crackles.')).toBeHidden()
   await input.fill('Asthma')
   await page.getByRole('button', { name: 'Asthma' }).click()
   await input.press('Enter')
   await expect(page.getByTestId('engine-attempt-count')).toHaveText('1')
+  await expect(page.getByTestId('engine-clue-index')).toHaveText('1')
   await expect(page.getByText('Incorrect')).toBeVisible()
   await expect(page.getByText('Bibasal inspiratory crackles.')).toBeVisible()
+  await expect(page.getByText('Reduced diffusion capacity.')).toBeHidden()
 
   await input.fill('Interstitial')
   await page.getByRole('button', { name: 'Interstitial lung disease' }).click()
   await input.press('Enter')
-  await expect(page.getByText('Case complete')).toBeVisible()
+  await expect(page.getByText('Result is ready.')).toBeVisible()
   await expect(page.getByText('The pattern supports interstitial lung disease.')).toBeVisible()
 })
 
@@ -80,5 +92,7 @@ test('native engine resumes the same assignment at its persisted clue position',
   await expect(page.getByTestId('engine-session')).toHaveText('session-archive-1')
   await expect(page.getByTestId('engine-assignment')).toHaveText('case-archive-1')
   await expect(page.getByTestId('engine-clue-index')).toHaveText('1')
+  await expect(page.getByTestId('engine-attempt-count')).toHaveText('1')
+  await expect(page.getByText('Asthma')).toBeVisible()
   await expect(page.getByText('Bibasal inspiratory crackles.')).toBeVisible()
 })

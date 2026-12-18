@@ -3,6 +3,7 @@ import path from 'node:path'
 import { test, expect } from 'playwright/test'
 import { attachBrowserDiagnostics } from './browserDiagnostics.mjs'
 import { visibleCalendarMonth } from './archiveLocators.mjs'
+import { installSharedBrowserApiMocks } from './browserApiMocks.mjs'
 
 const visualDirectory = path.resolve(process.cwd(), 'test-results', 'visual-review')
 
@@ -18,6 +19,7 @@ async function capture(page, name, testInfo, locator = null) {
 
 async function open(page, scenario) {
   const errors = attachBrowserDiagnostics(page)
+  await installSharedBrowserApiMocks(page)
   await page.goto(`/fixture.html?scenario=${scenario}`)
   await expect(page.getByTestId('fixture-ready')).toBeAttached()
   expect(errors, `Unexpected browser runtime diagnostics:\n${errors.join('\n')}`).toEqual([])

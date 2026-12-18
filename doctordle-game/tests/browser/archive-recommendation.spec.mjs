@@ -1,9 +1,11 @@
 import { test, expect } from 'playwright/test'
 import { attachBrowserDiagnostics } from './browserDiagnostics.mjs'
 import { visibleCalendarMonth } from './archiveLocators.mjs'
+import { installSharedBrowserApiMocks } from './browserApiMocks.mjs'
 
 async function gotoFixture(page, scenario) {
   const errors = attachBrowserDiagnostics(page)
+  await installSharedBrowserApiMocks(page)
 
   await page.goto(`/fixture.html?scenario=${scenario}`)
   try {
