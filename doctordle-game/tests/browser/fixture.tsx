@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ReactGamePlaySurface from '../../src/features/game/react/ReactGamePlaySurface'
 import ArchiveTabPage from '../../src/features/game/react/ArchiveTabPage'
 import { APP_ICONS } from '../../src/theme/icons'
+import { useArchiveLaunchGuard } from '../../src/features/game/useArchiveLaunchGuard'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const scenario = new URLSearchParams(location.search).get('scenario') ?? 'waiting'
@@ -14,13 +15,16 @@ function viewModel(mode: 'WAITING' | 'FINAL_FEEDBACK') {
 }
 
 function Fixture() {
+  const archiveLaunchGuard = useArchiveLaunchGuard()
   const [started, setStarted] = useState<string | null>(null)
   const [launchCount, setLaunchCount] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
+  if (scenario === 'exhausted') return <><div data-testid="fixture-ready" hidden /> <ArchiveTabPage items={[]} availableMonthKeys={['2025-12', '2025-11']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   if (scenario === 'archive' || scenario === 'cross-month') return <><div data-testid="fixture-ready" hidden /> <ArchiveTabPage items={[{ dailyCaseId: 'assignment-december', releaseDate: '2025-12-12', status: 'unplayed', difficulty: 'EASY', track: 'DAILY', displayLabel: 'December case' } as any]} availableMonthKeys={['2025-12', '2025-11']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={scenario === 'cross-month' ? { dailyCaseId: 'assignment-november', displayLabel: 'November case', difficulty: 'MEDIUM', status: 'unplayed', releaseDate: '2025-11-12', track: 'DAILY' } : null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   const isDailyComplete = scenario === 'daily-complete'
   const label = scenario === 'resume' ? 'Resume case' : isDailyComplete ? 'Continue playing' : scenario === 'temporary' ? 'Browse archive' : scenario === 'error' ? 'Retry' : scenario === 'exhausted' ? 'Explore Learn' : 'Play archive case'
   const start = () => {
+    if (!archiveLaunchGuard.tryAcquire(assignmentId)) return
     setLaunchCount((count) => count + 1)
     setStarted(assignmentId)
   }

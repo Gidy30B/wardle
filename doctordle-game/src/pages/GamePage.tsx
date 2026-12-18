@@ -3,6 +3,7 @@ import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
 import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
 import { getNextArchiveCase } from '../features/game/archiveDomain'
+import { useArchiveLaunchGuard } from '../features/game/useArchiveLaunchGuard'
 import type { ArchiveContinuationCandidate } from '../features/game/game.types'
 import { useLearnLibrary } from '../features/game/useLearnLibrary'
 import { useLeaderboard } from '../features/leaderboard/leaderboard.hook'
@@ -91,7 +92,7 @@ export default function GamePage() {
   const lastArchiveTerminalRef = useRef<string | null>(null)
   const lastArchiveBlockedRef = useRef<string | null>(null)
   const blockedArchiveIdsRef = useRef<Set<string>>(new Set())
-  const archiveLaunchRef = useRef<string | null>(null)
+  const archiveLaunchGuard = useArchiveLaunchGuard()
   const game = useGameEngine({ dailyCaseId: selectedDailyCaseId })
   const archive = useDailyCaseArchive()
   const recommendationExclusions = useMemo(
@@ -189,10 +190,9 @@ export default function GamePage() {
   }
 
   const openArchiveCase = (dailyCaseId: string) => {
-    if (archiveLaunchRef.current === dailyCaseId) {
+    if (!archiveLaunchGuard.tryAcquire(dailyCaseId)) {
       return
     }
-    archiveLaunchRef.current = dailyCaseId
     setArchiveCatchUpActive(true)
     setCurrentArchiveDailyCaseId(dailyCaseId)
     lastArchiveTerminalRef.current = null
@@ -201,11 +201,6 @@ export default function GamePage() {
     setActiveTab('play')
     setIsResultModalOpen(false)
     window.history.pushState(null, '', `/case/${encodeURIComponent(dailyCaseId)}`)
-    window.setTimeout(() => {
-      if (archiveLaunchRef.current === dailyCaseId) {
-        archiveLaunchRef.current = null
-      }
-    }, 500)
   }
 
   const openNextArchiveCase = () => {
