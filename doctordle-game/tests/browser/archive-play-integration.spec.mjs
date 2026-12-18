@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { test, expect } from 'playwright/test'
+import { attachBrowserDiagnostics } from './browserDiagnostics.mjs'
 
 const visualDirectory = path.resolve(process.cwd(), 'test-results', 'visual-review')
 
@@ -14,8 +15,10 @@ async function capture(page, name, testInfo) {
 }
 
 async function open(page, scenario) {
+  const errors = attachBrowserDiagnostics(page)
   await page.goto(`/fixture.html?scenario=${scenario}`)
   await expect(page.getByTestId('fixture-ready')).toBeAttached()
+  expect(errors, `Unexpected browser runtime diagnostics:\n${errors.join('\n')}`).toEqual([])
 }
 
 test('Archive home and recommendation use production Archive components', async ({ page }, testInfo) => {
@@ -42,10 +45,20 @@ test('resume presentation and why-this-case remain available', async ({ page }, 
 
 test('more than thirty Explore Cases results remain incrementally accessible', async ({ page }) => {
   await open(page, 'many-cases')
-  await expect(page.getByText(/of 36/)).toBeVisible()
-  await page.getByRole('button', { name: /Show more cases/ }).click()
-  await page.getByRole('button', { name: /Show more cases/ }).click()
-  await expect(page.getByText('Case 36')).toBeVisible()
+  const explore = page.locator('details').filter({ hasText: 'Explore cases' })
+  await explore.locator('summary').click()
+  await expect(explore.getByText('8 of 36')).toBeVisible()
+  let previous = 8
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const more = explore.getByRole('button', { name: /Show more cases/ })
+    if (!(await more.isVisible())) break
+    await more.click()
+    const count = Math.min(36, previous + 8)
+    await expect(explore.getByText(new RegExp(`${count} of 36`))).toBeVisible()
+    previous = count
+  }
+  await expect(explore.getByText('36 of 36')).toBeVisible()
+  await expect(explore.getByText('Case 36', { exact: true })).toBeVisible()
 })
 
 test('V2 disabled restores the legacy archive presentation', async ({ page }) => {
