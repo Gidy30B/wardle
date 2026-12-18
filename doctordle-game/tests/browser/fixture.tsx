@@ -2,6 +2,8 @@ import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ReactGamePlaySurface from '../../src/features/game/react/ReactGamePlaySurface'
+import PlayTabPage from '../../src/features/game/react/PlayTabPage'
+import { useGameEngine } from '../../src/features/game/useGameEngine'
 import ArchiveTabPage from '../../src/features/game/react/ArchiveTabPage'
 import { APP_ICONS } from '../../src/theme/icons'
 import { useArchiveLaunchGuard } from '../../src/features/game/useArchiveLaunchGuard'
@@ -37,6 +39,7 @@ function Fixture() {
   }
   if (scenario === 'legacy' || scenario === 'legacy-empty') return <><div data-testid="fixture-ready" hidden /><ArchiveTabPage presentationV2={false} items={[{ dailyCaseId: 'legacy-case', releaseDate: '2025-12-12', status: 'unplayed', difficulty: 'EASY', track: 'DAILY', displayLabel: 'Legacy case' } as any]} availableMonthKeys={['2025-12']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={scenario === 'legacy' ? { dailyCaseId: 'legacy-case', displayLabel: 'Legacy case', difficulty: 'EASY', status: 'unplayed', releaseDate: '2025-12-12', track: 'DAILY' } : null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   if (scenario === 'archive-resume-card') return <><div data-testid="fixture-ready" hidden /><ArchiveTabPage presentationV2 items={[{ dailyCaseId: 'resume-case', releaseDate: '2025-12-10', status: 'in_progress', difficulty: 'MEDIUM', track: 'DAILY', displayLabel: 'Resume archive case' } as any]} availableMonthKeys={['2025-12']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={{ dailyCaseId: 'resume-case', displayLabel: 'Resume archive case', difficulty: 'MEDIUM', status: 'in_progress', releaseDate: '2025-12-10', track: 'DAILY' }} statsReport={archiveStats} statsLoading={false} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
+  if (scenario === 'native-engine' || scenario === 'native-engine-resume') return <NativeEngineFixture resume={scenario === 'native-engine-resume'} />
   if (scenario === 'native-playing') return <><div data-testid="fixture-ready" hidden /><ReactGamePlaySurface iconSet={APP_ICONS} roundViewModel={viewModel('PLAYING')} currentStreak={null} organizationName={null} onChangeGuess={() => {}} onSelectSuggestion={() => {}} onMoveSuggestionHighlight={() => {}} onSelectHighlightedSuggestion={() => false} onSubmit={() => {}} onReload={() => {}} archiveContext={{ casePublicNumber: 42, releaseDate: '2025-12-12', difficulty: 'EASY', onBack: () => setSelected('archive') }} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   const isDailyComplete = scenario === 'daily-complete'
   const label = scenario === 'resume' ? 'Resume case' : isDailyComplete ? 'Continue playing' : scenario === 'temporary' ? 'Browse archive' : scenario === 'error' ? 'Retry' : scenario === 'exhausted' ? 'Explore Learn' : 'Play archive case'
@@ -46,6 +49,43 @@ function Fixture() {
     setStarted(assignmentId)
   }
   return <><div data-testid="fixture-ready" hidden /> <ReactGamePlaySurface iconSet={APP_ICONS} roundViewModel={viewModel(isDailyComplete ? 'FINAL_FEEDBACK' : 'WAITING')} currentStreak={null} organizationName={null} onChangeGuess={() => {}} onSelectSuggestion={() => {}} onMoveSuggestionHighlight={() => {}} onSelectHighlightedSuggestion={() => false} onSubmit={() => {}} onReload={start} archiveContinuation={{ label, resultLabel: label, onOpen: start, onBrowse: () => setSelected('archive') }} />{started ? <output data-testid="started-assignment">Session started: {started}</output> : null}<output data-testid="launch-count">Launches: {launchCount}</output>{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
+}
+
+function NativeEngineFixture({ resume }: { resume: boolean }) {
+  const game = useGameEngine({ dailyCaseId: 'assignment-archive-1' })
+  return (
+    <>
+      <div data-testid="fixture-ready" hidden />
+      <output data-testid="engine-session">{game.sessionId ?? ''}</output>
+      <output data-testid="engine-assignment">{game.caseData?.id ?? ''}</output>
+      <output data-testid="engine-clue-index">{game.clueIndex}</output>
+      <output data-testid="engine-attempt-count">{game.attempts.length}</output>
+      <PlayTabPage
+        iconSet={APP_ICONS}
+        roundViewModel={game.roundViewModel}
+        isResultModalOpen={game.isFinalFeedback}
+        currentStreak={null}
+        organizationName={null}
+        onInputCharacter={game.appendGuessCharacter}
+        onChangeGuess={game.changeGuess}
+        onClearGuess={game.clearGuess}
+        onClearSelectedSuggestion={game.clearSelectedSuggestion}
+        onBackspace={game.backspaceGuess}
+        onMoveSuggestionHighlight={game.moveSuggestionHighlight}
+        onSelectSuggestion={(index) => {
+          const suggestion = game.suggestions[index]
+          if (suggestion) game.selectSuggestion(suggestion)
+        }}
+        onSelectHighlightedSuggestion={game.selectHighlightedSuggestion}
+        onSubmit={game.submitGuess}
+        onContinue={game.continueGame}
+        onReload={game.reloadSession}
+        onCloseResultModal={() => undefined}
+        onReviewLearning={() => undefined}
+        archiveContinuation={resume ? undefined : { label: 'Resume case', onOpen: game.reloadSession, onBrowse: () => undefined }}
+      />
+    </>
+  )
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}><Fixture /></QueryClientProvider></StrictMode>)
