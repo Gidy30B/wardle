@@ -644,7 +644,7 @@ export default function ArchiveTabPage({
               </div>
             ) : null}
 
-            <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} />
+            {presentationV2 ? <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} /> : null}
 
             <div className="hidden sm:block">
               <ArchiveRewardNote />

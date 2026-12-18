@@ -42,3 +42,10 @@ jobs:
             doctordle-game/playwright-report
             doctordle-game/test-results
           retention-days: 7
+      - if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wardle-archive-play-visual-review
+          path: doctordle-game/test-results/visual-review
+          if-no-files-found: warn
+          retention-days: 7

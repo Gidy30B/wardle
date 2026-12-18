@@ -134,6 +134,18 @@ export default function GamePage() {
   const showPwaInstallBannerAfterCase = resultModalKey !== null
 
   useEffect(() => {
+    const routeCaseId = initialRouteRef.current.dailyCaseId
+    if (!routeCaseId || currentArchiveDailyCaseId || archive.items.length === 0) {
+      return
+    }
+
+    if (archive.items.some((item) => item.dailyCaseId === routeCaseId)) {
+      setArchiveCatchUpActive(true)
+      setCurrentArchiveDailyCaseId(routeCaseId)
+    }
+  }, [archive.items, currentArchiveDailyCaseId])
+
+  useEffect(() => {
     if (!resultModalKey) {
       lastResultModalKeyRef.current = null
       return
@@ -217,6 +229,7 @@ export default function GamePage() {
   const exitArchiveCatchUp = () => {
     setArchiveCatchUpActive(false)
     setCurrentArchiveDailyCaseId(null)
+    setSelectedDailyCaseId(null)
     setIsResultModalOpen(false)
     setActiveTab('archive')
     window.history.pushState(null, '', '/archive')
