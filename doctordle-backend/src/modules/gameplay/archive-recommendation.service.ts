@@ -59,8 +59,8 @@ export class ArchiveRecommendationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly adaptiveDifficultyService: AdaptiveDifficultyService,
-    private readonly specialtyPerformanceProfileService = new SpecialtyPerformanceProfileService(),
-    private readonly specialtyCandidateRankingService = new SpecialtyCandidateRankingService(),
+    private readonly specialtyPerformanceProfileService: SpecialtyPerformanceProfileService,
+    private readonly specialtyCandidateRankingService: SpecialtyCandidateRankingService,
   ) {}
 
   async recommend(input: {

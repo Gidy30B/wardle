@@ -1,6 +1,10 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { ArchiveRecommendationService } from './archive-recommendation.service';
 import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
+import { SpecialtyCandidateRankingService } from './specialty-candidate-ranking.service';
+import { SpecialtyPerformanceProfileService } from './specialty-performance-profile.service';
+import { PrismaService } from '../../core/db/prisma.service';
 
 const candidate = (id: string, date: string, session: object | null = null, difficulty: string | null = 'medium') => ({
   id, date: new Date(date), track: 'DAILY', sequenceIndex: 0,
@@ -14,7 +18,7 @@ describe('ArchiveRecommendationService', () => {
 
   const makeService = (findFirst: jest.Mock, findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'free' })) => {
     const prisma = { user: { findUnique }, dailyCase: { findFirst } } as never;
-    return { service: new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService()), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
+    return { service: new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService()), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
   };
 
   it('returns the newest unfinished assignment before unplayed work', async () => {
@@ -94,7 +98,7 @@ describe('ArchiveRecommendationService', () => {
       dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(easy), findMany: jest.fn().mockResolvedValue([easy]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([]) },
     } as never;
-    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService());
     await expect(service.recommend({ userId: 'user-1' })).resolves.toMatchObject({
       state: 'available',
       recommendation: { dailyCaseId: 'easy-case', recommendationVersion: 'archive-v2-adaptive' },
@@ -113,7 +117,7 @@ describe('ArchiveRecommendationService', () => {
       dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01', null, 'EASY')), findMany: jest.fn().mockResolvedValue([]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([{ id: 'session-without-attempts', completedAt: new Date(), case: { difficulty: 'hard' }, attempts: [] }]) },
     } as never;
-    const service = new ArchiveRecommendationService(prisma, adaptive);
+    const service = new ArchiveRecommendationService(prisma, adaptive, new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService());
     await service.recommend({ userId: 'user-1' });
     expect((adaptive as { decide: jest.Mock }).decide).toHaveBeenCalledWith({ outcomes: [] });
   });
@@ -125,7 +129,7 @@ describe('ArchiveRecommendationService', () => {
       dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01')), findMany: jest.fn().mockResolvedValue([]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([]) },
     } as never;
-    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService());
     await service.recommend({ userId: 'user-1' });
     const query = (prisma as { gameSession: { findMany: jest.Mock } }).gameSession.findMany.mock.calls[0][0];
     expect(query.select.attempts.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
@@ -142,9 +146,24 @@ describe('ArchiveRecommendationService', () => {
       dailyCase: { findFirst, findMany: jest.fn().mockResolvedValue([]) },
       gameSession: { findMany: jest.fn().mockResolvedValue([]) },
     } as never;
-    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService());
     await expect(service.recommend({ userId: 'user-1', exclusions: ['unfinished-1'] })).resolves.toEqual({
       state: 'temporarily_unavailable', recommendation: null,
     });
+  });
+
+  it('resolves all recommendation dependencies through NestJS', async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        ArchiveRecommendationService,
+        AdaptiveDifficultyService,
+        SpecialtyPerformanceProfileService,
+        SpecialtyCandidateRankingService,
+        { provide: PrismaService, useValue: {} },
+      ],
+    }).compile();
+
+    expect(module.get(ArchiveRecommendationService)).toBeInstanceOf(ArchiveRecommendationService);
+    await module.close();
   });
 });
