@@ -159,6 +159,12 @@ export async function startGameApi(
         startedAt?: string;
         completedAt?: string | null;
         clueIndex?: number;
+        attempts?: Array<{
+          guess: string;
+          result: "correct" | "close" | "wrong";
+          score: number;
+          clueIndexAtAttempt?: number | null;
+        }>;
         case: Omit<GameCase, "clueIndex">;
       }
   >("/game/start", {
@@ -219,8 +225,9 @@ export async function startGameApi(
     displayLabel: hydratedCase.displayLabel,
     trackDisplayLabel: hydratedCase.trackDisplayLabel,
     startedAt: response.startedAt,
-    completedAt: response.completedAt ?? null,
-    case: attachClueIndex(hydratedCase, response.clueIndex ?? 0),
+      completedAt: response.completedAt ?? null,
+      attempts: response.attempts ?? [],
+      case: attachClueIndex(hydratedCase, response.clueIndex ?? 0),
   };
 }
 
