@@ -5,7 +5,7 @@ import ReactGamePlaySurface from '../../src/features/game/react/ReactGamePlaySur
 import ArchiveTabPage from '../../src/features/game/react/ArchiveTabPage'
 import { APP_ICONS } from '../../src/theme/icons'
 import { useArchiveLaunchGuard } from '../../src/features/game/useArchiveLaunchGuard'
-import '../../src/index.css'
+import './fixture.css'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const scenario = new URLSearchParams(location.search).get('scenario') ?? 'waiting'

@@ -26,19 +26,24 @@ async function assertProductionStyling(page) {
   await expect(page.locator('#archive-calendar')).toBeVisible()
   const styles = await page.locator('#archive-calendar').evaluate((element) => {
     const calendar = element.querySelector('.grid.grid-cols-7')
-    const button = element.querySelector('button')
-    const progress = element.querySelector('[aria-label="Archive progress"]')
+    const recommendation = document.querySelector('section button[aria-label*="Play next case"], section button')
     return {
       calendarDisplay: calendar ? getComputedStyle(calendar).display : '',
       calendarColumns: calendar ? getComputedStyle(calendar).gridTemplateColumns.split(' ').length : 0,
-      buttonPadding: button ? getComputedStyle(button).padding : '',
-      progressDisplay: progress ? getComputedStyle(progress).display : '',
+      recommendationPadding: recommendation ? getComputedStyle(recommendation).padding : '',
     }
   })
   expect(styles.calendarDisplay).toBe('grid')
   expect(styles.calendarColumns).toBe(7)
-  expect(styles.buttonPadding).not.toBe('0px')
-  expect(styles.progressDisplay).toBe('grid')
+  expect(styles.recommendationPadding).not.toBe('0px')
+  const progress = page.getByLabel('Archive progress')
+  await expect(progress).toBeVisible()
+  const progressStyles = await progress.evaluate((element) => ({
+    display: getComputedStyle(element).display,
+    columns: getComputedStyle(element).gridTemplateColumns.split(' ').length,
+  }))
+  expect(progressStyles.display).toBe('grid')
+  expect(progressStyles.columns).toBeGreaterThanOrEqual(2)
 }
 
 test('Archive home and recommendation use production Archive components', async ({ page }, testInfo) => {
@@ -59,20 +64,35 @@ test('Archive home and recommendation use production Archive components', async 
   await capture(page, 'archive-calendar', testInfo)
 })
 
-test('recommendation, calendar and Explore Cases launch the canonical assignment', async ({ page }) => {
+test('calendar date detail launches the canonical assignment', async ({ page }) => {
   await open(page, 'cross-month')
-  await page.getByRole('button', { name: 'Play next' }).click({ force: true })
+  await open(page, 'archive')
+  const dateTile = page.locator('button[data-archive-tile-state="available"]:visible')
+  await expect(dateTile).toHaveCount(1)
+  await dateTile.click()
+  const dateAssignment = page.getByRole('button', { name: /December case.*Play/ })
+  await expect(dateAssignment).toBeVisible()
+  await dateAssignment.click()
+  await expect(page.getByTestId('selected-assignment')).toContainText('assignment-december')
+})
+
+test('recommendation and Explore Cases launch their intended assignments', async ({ page }) => {
+  await open(page, 'cross-month')
+  await page.getByRole('button', { name: 'Play next' }).click()
   await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november')
 
   await open(page, 'archive')
-  await page.getByRole('button', { name: /December case/ }).click()
+  const explore = page.locator('details').filter({ hasText: 'Explore cases' })
+  await explore.locator('summary').click()
+  const exploreAssignment = explore.getByRole('button', { name: /December case.*Play/ })
+  await expect(exploreAssignment).toBeVisible()
+  await exploreAssignment.click()
   await expect(page.getByTestId('selected-assignment')).toContainText('assignment-december')
 })
 
 test('resume presentation and why-this-case remain available', async ({ page }, testInfo) => {
   await open(page, 'resume')
   await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
-  await capture(page, 'archive-resume', testInfo)
   await capture(page, 'daily-waiting-resume', testInfo)
   await open(page, 'archive-resume-card')
   await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
