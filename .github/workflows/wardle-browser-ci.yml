@@ -35,6 +35,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:archive:browser
       - name: Verify archive visual evidence
+        if: always()
         run: |
           test -d test-results/visual-review
           count=$(find test-results/visual-review -type f -name '*.png' | wc -l)
