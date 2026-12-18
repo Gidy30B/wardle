@@ -118,6 +118,19 @@ describe('ArchiveRecommendationService', () => {
     expect((adaptive as { decide: jest.Mock }).decide).toHaveBeenCalledWith({ outcomes: [] });
   });
 
+  it('orders equal-timestamp final attempts by stable attempt id', async () => {
+    process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED = 'true';
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
+      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01')), findMany: jest.fn().mockResolvedValue([]) },
+      gameSession: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never;
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    await service.recommend({ userId: 'user-1' });
+    const query = (prisma as { gameSession: { findMany: jest.Mock } }).gameSession.findMany.mock.calls[0][0];
+    expect(query.select.attempts.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+  });
+
   it('does not report exhaustion when an excluded unfinished assignment remains eligible', async () => {
     process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED = 'true';
     const findFirst = jest.fn()

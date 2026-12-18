@@ -129,7 +129,7 @@ export class ArchiveRecommendationService {
         id: true,
         completedAt: true,
         case: { select: { difficulty: true, diagnosisRegistry: { select: { specialty: true } } } },
-        attempts: { select: { result: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        attempts: { select: { result: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 },
       },
     });
     const outcomes: AdaptiveOutcome[] = sessions
