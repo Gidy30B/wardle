@@ -93,4 +93,41 @@ describe('ArchiveRecommendationService', () => {
       recommendation: { dailyCaseId: 'easy-case', recommendationVersion: 'archive-v2-adaptive' },
     });
   });
+
+  it('does not convert a completed session with no attempts into a failure outcome', async () => {
+    process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED = 'true';
+    const adaptive = {
+      normalizeDifficulty: jest.fn().mockReturnValue('hard'),
+      decide: jest.fn().mockReturnValue({ targetDifficulty: 'easy' }),
+      fallbackOrder: jest.fn().mockReturnValue(['easy']),
+    } as never;
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
+      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('easy-case', '2026-01-01', null, 'EASY')) },
+      gameSession: { findMany: jest.fn().mockResolvedValue([{ id: 'session-without-attempts', completedAt: new Date(), case: { difficulty: 'hard' }, attempts: [] }]) },
+    } as never;
+    const service = new ArchiveRecommendationService(prisma, adaptive);
+    await service.recommend({ userId: 'user-1' });
+    expect((adaptive as { decide: jest.Mock }).decide).toHaveBeenCalledWith({ outcomes: [] });
+  });
+
+  it('does not report exhaustion when an excluded unfinished assignment remains eligible', async () => {
+    process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED = 'true';
+    const findFirst = jest.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'unfinished' });
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
+      dailyCase: { findFirst },
+      gameSession: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never;
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    await expect(service.recommend({ userId: 'user-1', exclusions: ['unfinished-1'] })).resolves.toEqual({
+      state: 'temporarily_unavailable', recommendation: null,
+    });
+  });
 });

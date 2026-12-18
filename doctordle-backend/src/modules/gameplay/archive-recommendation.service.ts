@@ -119,7 +119,7 @@ export class ArchiveRecommendationService {
       },
     });
     const outcomes: AdaptiveOutcome[] = sessions
-      .filter((session) => session.completedAt)
+      .filter((session) => session.completedAt && session.attempts.length > 0)
       .map((session) => ({
         id: session.id,
         completedAt: session.completedAt as Date,
@@ -167,7 +167,13 @@ export class ArchiveRecommendationService {
       const withoutExclusions = { ...input.baseWhere };
       delete withoutExclusions.id;
       const anyEligible = await this.prisma.dailyCase.findFirst({
-        where: { ...withoutExclusions, sessions: { none: { userId: input.input.userId } } },
+        where: {
+          ...withoutExclusions,
+          OR: [
+            { sessions: { none: { userId: input.input.userId } } },
+            { sessions: { some: { userId: input.input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
+          ],
+        },
         select: { id: true },
       });
       if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
