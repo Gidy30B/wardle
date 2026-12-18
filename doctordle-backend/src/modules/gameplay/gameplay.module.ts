@@ -33,6 +33,7 @@ import { UserProgressService } from './user-progress.service';
 import { UserProgressController } from './user-progress.controller';
 import { XpService } from './xp.service';
 import { ArchiveRecommendationService } from './archive-recommendation.service';
+import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
 
 @Module({
   imports: [
@@ -70,6 +71,7 @@ import { ArchiveRecommendationService } from './archive-recommendation.service';
     AppLoggerService,
     MetricsService,
     ArchiveRecommendationService,
+    AdaptiveDifficultyService,
   ],
   exports: [
     DailyCasesModule,

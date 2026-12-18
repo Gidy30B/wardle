@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ArchiveRecommendationService } from './archive-recommendation.service';
+import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
 
 const candidate = (id: string, date: string, session: object | null = null, difficulty: string | null = 'medium') => ({
   id, date: new Date(date), track: 'DAILY', sequenceIndex: 0,
@@ -7,9 +8,13 @@ const candidate = (id: string, date: string, session: object | null = null, diff
 });
 
 describe('ArchiveRecommendationService', () => {
+  afterEach(() => {
+    delete process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED;
+  });
+
   const makeService = (findFirst: jest.Mock, findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'free' })) => {
     const prisma = { user: { findUnique }, dailyCase: { findFirst } } as never;
-    return { service: new ArchiveRecommendationService(prisma), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
+    return { service: new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService()), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
   };
 
   it('returns the newest unfinished assignment before unplayed work', async () => {
@@ -72,5 +77,20 @@ describe('ArchiveRecommendationService', () => {
     await service.recommend({ userId: 'user-1' });
     expect(findFirst).toHaveBeenCalledTimes(2);
     expect(findFirst.mock.calls.every(([query]) => query.orderBy || query.select?.id)).toBe(true);
+  });
+
+  it('uses the opt-in adaptive path and preserves the response contract', async () => {
+    process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED = 'true';
+    const easy = candidate('easy-case', '2026-01-01', null, 'EASY');
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ subscriptionTier: 'free' }) },
+      dailyCase: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(easy) },
+      gameSession: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never;
+    const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService());
+    await expect(service.recommend({ userId: 'user-1' })).resolves.toMatchObject({
+      state: 'available',
+      recommendation: { dailyCaseId: 'easy-case', recommendationVersion: 'archive-v2-adaptive' },
+    });
   });
 });

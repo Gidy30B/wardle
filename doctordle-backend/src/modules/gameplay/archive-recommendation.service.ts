@@ -8,8 +8,11 @@ import {
   normalizeSubscriptionTier,
 } from './daily-cases.service';
 import { formatDailyCaseDisplayLabel } from './daily-case-labels';
+import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
+import { ADAPTIVE_PERFORMANCE_WINDOW, type AdaptiveOutcome } from './adaptive-difficulty.types';
 
 export const ARCHIVE_RECOMMENDATION_VERSION = 'archive-v1';
+export const ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION = 'archive-v2-adaptive';
 export type ArchiveRecommendationStatus = 'unplayed' | 'in_progress';
 export type ArchiveRecommendationReason = 'resume' | 'progression' | 'fallback';
 
@@ -38,7 +41,10 @@ type Candidate = {
 
 @Injectable()
 export class ArchiveRecommendationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly adaptiveDifficultyService: AdaptiveDifficultyService,
+  ) {}
 
   async recommend(input: {
     userId: string;
@@ -74,6 +80,9 @@ export class ArchiveRecommendationService {
       orderBy, select,
     });
     if (unfinished) return { state: 'available', recommendation: this.map(unfinished, 'resume') };
+    if (process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED === 'true') {
+      return this.recommendAdaptive({ input, baseWhere, select });
+    }
     const unplayed = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { none: { userId: input.userId } } }, orderBy, select,
     });
@@ -86,6 +95,79 @@ export class ArchiveRecommendationService {
           { sessions: { none: { userId: input.userId } } },
           { sessions: { some: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
         ] },
+        select: { id: true },
+      });
+      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
+    }
+    return { state: 'exhausted', recommendation: null };
+  }
+
+  private async recommendAdaptive(input: {
+    input: { userId: string; exclusions?: string[]; date?: Date | string };
+    baseWhere: Prisma.DailyCaseWhereInput;
+    select: Prisma.DailyCaseSelect;
+  }): Promise<ArchiveRecommendationResponse> {
+    const sessions = await this.prisma.gameSession.findMany({
+      where: { userId: input.input.userId, status: 'completed', completedAt: { not: null } },
+      orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
+      take: ADAPTIVE_PERFORMANCE_WINDOW,
+      select: {
+        id: true,
+        completedAt: true,
+        case: { select: { difficulty: true } },
+        attempts: { select: { result: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    });
+    const outcomes: AdaptiveOutcome[] = sessions
+      .filter((session) => session.completedAt)
+      .map((session) => ({
+        id: session.id,
+        completedAt: session.completedAt as Date,
+        difficulty: this.adaptiveDifficultyService.normalizeDifficulty(session.case.difficulty),
+        correct: session.attempts[0]?.result === 'correct',
+      }));
+    const decision = this.adaptiveDifficultyService.decide({ outcomes });
+    const knownLabels = ['easy', 'medium', 'hard', 'EASY', 'MEDIUM', 'HARD'];
+    const variants: Record<'easy' | 'medium' | 'hard', string[]> = {
+      easy: ['easy', 'EASY', 'Easy'], medium: ['medium', 'MEDIUM', 'Medium'], hard: ['hard', 'HARD', 'Hard'],
+    };
+    for (const difficulty of this.adaptiveDifficultyService.fallbackOrder(decision.targetDifficulty)) {
+      const candidate = await this.prisma.dailyCase.findFirst({
+        where: {
+          ...input.baseWhere,
+          sessions: { none: { userId: input.input.userId } },
+          case: { ...((input.baseWhere.case ?? {}) as Prisma.CaseWhereInput), difficulty: { in: variants[difficulty] } },
+        },
+        orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
+        select: input.select,
+      });
+      if (candidate) {
+        return {
+          state: 'available',
+          recommendation: {
+            ...this.map(candidate, 'progression'),
+            recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION,
+          },
+        };
+      }
+    }
+    const unknown = await this.prisma.dailyCase.findFirst({
+      where: {
+        ...input.baseWhere,
+        sessions: { none: { userId: input.input.userId } },
+        case: { ...((input.baseWhere.case ?? {}) as Prisma.CaseWhereInput), difficulty: { notIn: knownLabels } },
+      },
+      orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
+      select: input.select,
+    });
+    if (unknown) {
+      return { state: 'available', recommendation: { ...this.map(unknown, 'fallback'), recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION } };
+    }
+    if (input.input.exclusions?.length) {
+      const withoutExclusions = { ...input.baseWhere };
+      delete withoutExclusions.id;
+      const anyEligible = await this.prisma.dailyCase.findFirst({
+        where: { ...withoutExclusions, sessions: { none: { userId: input.input.userId } } },
         select: { id: true },
       });
       if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
