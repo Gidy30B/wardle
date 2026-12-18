@@ -4,7 +4,7 @@ import { SpecialtyPerformanceProfileService } from '../modules/gameplay/specialt
 import type { AdaptiveDifficulty } from '../modules/gameplay/adaptive-difficulty.types';
 import type { SpecialtyPerformanceSession } from '../modules/gameplay/specialty-performance-profile.types';
 
-type InventoryCase = { id: string; difficulty: AdaptiveDifficulty; specialty: string | null };
+export type InventoryCase = { id: string; difficulty: AdaptiveDifficulty; specialty: string | null };
 type Strategy = 'chronological' | 'difficulty' | 'adaptive-specialty';
 
 const adaptive = new AdaptiveDifficultyService();
@@ -99,35 +99,70 @@ function compareStrategy(seedValue: number, strategy: Strategy, poolSize: number
   return selected;
 }
 
-function metrics(selected: InventoryCase[]) {
+type SimulationMetrics = {
+  cases: number;
+  knownUnique10: number;
+  knownUnique20: number;
+  knownUnique50: number;
+  unknownSpecialtyCases: number;
+  immediateKnownRepetitionCount: number;
+  immediateKnownTransitionCount: number;
+  tripleKnownRepetitionCount: number;
+  tripleKnownTransitionCount: number;
+  difficulty: Record<string, number>;
+};
+
+export function simulationMetrics(selected: InventoryCase[]): SimulationMetrics {
   const runs = selected.length;
-  let immediate = 0;
-  let triples = 0;
+  let immediateKnownRepetitionCount = 0;
+  let immediateKnownTransitionCount = 0;
+  let tripleKnownRepetitionCount = 0;
+  let tripleKnownTransitionCount = 0;
   for (let index = 1; index < runs; index += 1) {
-    if (selected[index].specialty === selected[index - 1].specialty) immediate += 1;
-    if (index >= 2 && selected[index].specialty !== null && selected[index].specialty === selected[index - 1].specialty && selected[index]!.specialty === selected[index - 2].specialty) triples += 1;
+    const previous = selected[index - 1].specialty;
+    const current = selected[index].specialty;
+    if (previous !== null && current !== null) {
+      immediateKnownTransitionCount += 1;
+      if (current === previous) immediateKnownRepetitionCount += 1;
+    }
+    if (index >= 2) {
+      const beforePrevious = selected[index - 2].specialty;
+      if (beforePrevious !== null && previous !== null && current !== null) {
+        tripleKnownTransitionCount += 1;
+        if (current === previous && previous === beforePrevious) tripleKnownRepetitionCount += 1;
+      }
+    }
   }
   return {
     cases: runs,
-    unique10: new Set(selected.slice(0, 10).map((item) => item.specialty ?? 'unknown')).size,
-    unique20: new Set(selected.slice(0, 20).map((item) => item.specialty ?? 'unknown')).size,
-    unique50: new Set(selected.map((item) => item.specialty ?? 'unknown')).size,
-    immediateRepetitionRate: runs > 1 ? immediate / (runs - 1) : 0,
-    tripleRepetitionRate: runs > 2 ? triples / (runs - 2) : 0,
+    knownUnique10: new Set(selected.slice(0, 10).map((item) => item.specialty).filter((specialty): specialty is string => specialty !== null)).size,
+    knownUnique20: new Set(selected.slice(0, 20).map((item) => item.specialty).filter((specialty): specialty is string => specialty !== null)).size,
+    knownUnique50: new Set(selected.map((item) => item.specialty).filter((specialty): specialty is string => specialty !== null)).size,
+    unknownSpecialtyCases: selected.filter((item) => item.specialty === null).length,
+    immediateKnownRepetitionCount,
+    immediateKnownTransitionCount,
+    tripleKnownRepetitionCount,
+    tripleKnownTransitionCount,
     difficulty: Object.fromEntries(difficulties.map((difficulty) => [difficulty, selected.filter((item) => item.difficulty === difficulty).length])),
   };
 }
 
-function summarizeRuns(runs: InventoryCase[][]) {
-  const summaries = runs.map(metrics);
-  const average = (key: 'unique10' | 'unique20' | 'unique50' | 'immediateRepetitionRate' | 'tripleRepetitionRate') =>
+export function summarizeSimulationRuns(runs: InventoryCase[][]) {
+  const summaries = runs.map(simulationMetrics);
+  const average = (key: 'knownUnique10' | 'knownUnique20' | 'knownUnique50' | 'unknownSpecialtyCases') =>
     summaries.reduce((total, item) => total + item[key], 0) / summaries.length;
+  const weightedRate = (numerator: keyof SimulationMetrics, denominator: keyof SimulationMetrics) => {
+    const totalNumerator = summaries.reduce((total, item) => total + Number(item[numerator]), 0);
+    const totalDenominator = summaries.reduce((total, item) => total + Number(item[denominator]), 0);
+    return totalDenominator > 0 ? totalNumerator / totalDenominator : 0;
+  };
   return {
-    averageUnique10: average('unique10'),
-    averageUnique20: average('unique20'),
-    averageUnique50: average('unique50'),
-    immediateRepetitionRate: average('immediateRepetitionRate'),
-    tripleRepetitionRate: average('tripleRepetitionRate'),
+    averageKnownUnique10: average('knownUnique10'),
+    averageKnownUnique20: average('knownUnique20'),
+    averageKnownUnique50: average('knownUnique50'),
+    averageUnknownSpecialtyCases: average('unknownSpecialtyCases'),
+    weightedImmediateKnownRepetitionRate: weightedRate('immediateKnownRepetitionCount', 'immediateKnownTransitionCount'),
+    weightedTripleKnownRepetitionRate: weightedRate('tripleKnownRepetitionCount', 'tripleKnownTransitionCount'),
   };
 }
 
@@ -161,11 +196,10 @@ function main() {
     for (const poolSize of [10, 30, 50, 100, comparisonInventory.length]) {
       for (const strategy of ['chronological', 'difficulty', 'adaptive-specialty'] as Strategy[]) {
         const selected = Array.from({ length: 100 }, (_, index) => compareStrategy(index + 1, strategy, poolSize, comparisonInventory));
-        const aggregate = selected.flatMap((runResult) => runResult);
-        console.log(JSON.stringify({ comparison: strategy, inventorySize, poolSize, runs: selected.length, ...summarizeRuns(selected), ...metrics(aggregate) }));
+        console.log(JSON.stringify({ comparison: strategy, inventorySize, poolSize, runs: selected.length, ...summarizeSimulationRuns(selected) }));
       }
     }
   }
 }
 
-main();
+if (require.main === module) main();

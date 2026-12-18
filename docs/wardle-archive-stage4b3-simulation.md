@@ -61,26 +61,33 @@ Stage 4A difficulty selection, and adaptive-specialty then uses the production
 ranker after the same difficulty choice. Outcomes use the same seeded random
 stream for each strategy.
 
-| Strategy / pool | Avg unique specialties, first 10 | Avg unique, first 20 | Immediate repeat | Third consecutive |
+| Strategy / pool | Avg known unique, first 10 | Avg known unique, first 20 | Weighted known immediate repeat | Weighted known third consecutive |
 |---|---:|---:|---:|---:|
 | Chronological / 10 | 1.00 | 1.00 | 100% | 100% |
-| Adaptive specialty / 10 | 1.00 | 1.00 | 96.0% | 94.7% |
+| Adaptive specialty / 10 | 1.00 | 1.00 | 96.37% | 95.56% |
 | Chronological / 30 | 1.00 | 1.00 | 100% | 100% |
-| Adaptive specialty / 30 | 4.00 | 4.00 | 5.2% | 0.9% |
-| Adaptive specialty / 50+ | 4.00 | 4.00 | 0.7% | 0% |
+| Adaptive specialty / 30 | 4.00 | 4.00 | 4.35% | 0.90% |
+| Adaptive specialty / 50+ | 4.00 | 4.00 | 0% | 0% |
 
 For the corrected clustered inventory, pool 10 adaptive selection averaged
-1.00 unique specialty in the first 10 cases, 96.0% immediate repetition and
-94.7% third-consecutive repetition. Pool 30 averaged 4.00 unique specialties,
-5.2% immediate repetition and 0.9% third-consecutive repetition. Pools 50,
-100, and full inventory averaged 4.00, 0.7%, and 0%, respectively. The 300-
-and 600-assignment runs showed the same qualitative result.
+1.00 known specialty in the first 10 cases, 96.37% weighted known immediate
+repetition and 95.56% weighted known third-consecutive repetition. Pool 30
+averaged 4.00 known specialties, 4.35% immediate repetition and 0.90%
+third-consecutive repetition. Pools 50, 100, and full inventory averaged 4.00
+known specialties and 0% for both weighted repetition measures. The 300- and
+600-assignment runs showed the same qualitative result.
 
 The clustered newest-30 scenario demonstrates material truncation effects at
 pool size 10: older specialty alternatives are missed. Increasing from 30 to
-50 or the full synthetic inventory produced no additional measurable benefit
-in this controlled inventory. This supports retaining the production pool at
-30 rather than increasing query volume without real-inventory evidence.
+50 or the full synthetic inventory did not increase known-specialty diversity
+beyond four, although it removed the remaining measured repetition in this
+controlled inventory. This does not justify increasing production query volume
+without real-inventory evidence, so the production pool remains 30.
+
+Repetition rates are weighted over valid within-player known-specialty
+transitions only. Unknown specialties are excluded from known-diversity and
+repetition denominators, while their case counts remain in the bounded player
+history. No transition is formed between players.
 
 The nearly exhausted scenario produced 500 selections across 100 seeds and
 197 difficulty fallbacks; no simulated false exhaustion or completed

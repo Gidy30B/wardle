@@ -73,6 +73,7 @@ const envSchema = z.object({
     .optional()
     .transform((value) => value === 'true'),
   ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED: optionalBooleanWithDefault(false),
+  RECOMMENDATION_ANALYTICS_ENABLED: optionalBooleanWithDefault(false),
   DIAGNOSIS_EDUCATION_API_ENABLED: optionalBooleanWithDefault(true),
   ADMIN_DIAGNOSIS_EDUCATION_ENABLED: optionalBooleanWithDefault(true),
   AI_EDUCATION_GENERATION_ENABLED: optionalBooleanWithDefault(false),
