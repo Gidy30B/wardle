@@ -94,7 +94,7 @@ export default function GamePage() {
   const blockedArchiveIdsRef = useRef<Set<string>>(new Set())
   const archiveLaunchGuard = useArchiveLaunchGuard()
   const game = useGameEngine({ dailyCaseId: selectedDailyCaseId })
-  const archive = useDailyCaseArchive()
+  const archive = useDailyCaseArchive(activeTab === 'archive')
   const recommendationExclusions = useMemo(
     () => [currentArchiveDailyCaseId, ...blockedArchiveIdsRef.current].filter((id): id is string => Boolean(id)),
     [currentArchiveDailyCaseId, blockedArchiveVersion],

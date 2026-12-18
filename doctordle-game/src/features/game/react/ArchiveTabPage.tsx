@@ -431,6 +431,7 @@ export default function ArchiveTabPage({
     return () => legacyDesktopQuery.removeListener(syncResponsiveSearchState)
   }, [])
 
+  const monthPending = items.length === 0 && (loading || Boolean(error))
   const catchUpCount = items.filter((item) => item.status !== 'completed').length
   const completedCount = items.filter((item) => item.status === 'completed').length
 
@@ -446,7 +447,7 @@ export default function ArchiveTabPage({
           Catch up
         </h1>
         <p className="mt-1 text-sm font-semibold text-white/38">
-          {catchUpCount} available · {completedCount} completed
+          {monthPending ? '—' : catchUpCount} available · {monthPending ? '—' : completedCount} completed
         </p>
 
         <label className="mt-4 flex h-11 w-full min-w-0 max-w-full items-center gap-2 rounded-[13px] border border-white/[0.09] bg-white/[0.035] px-3 transition focus-within:border-[var(--wardle-color-teal)]/40 focus-within:ring-2 focus-within:ring-[rgba(0,180,166,0.18)]">
@@ -505,15 +506,15 @@ export default function ArchiveTabPage({
                 setWhyOpen(true)
               }}
             />
-            <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
+            <ArchiveProgressStrip monthPending={monthPending} items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
           </div>
         ) : null}
-        {!query && !presentationV2 && !error && !loading && items.length > 0 ? (
+        {!query && !presentationV2 && (nextArchiveCase || (!error && !loading && items.length > 0)) ? (
           <div className="mb-4">
             <LegacyArchiveContinuation item={nextArchiveCase} onOpen={onContinueArchive} onPlayToday={onPlayToday} />
           </div>
         ) : null}
-        {error || loading || !currentMonth || items.length === 0 ? (
+        {!currentMonth || (query && (error || (loading && !items.length))) ? (
           <ArchiveEmptyState
             title={
               error
@@ -557,7 +558,12 @@ export default function ArchiveTabPage({
         ) : (
           <div className="grid min-w-0 gap-4 pb-6">
             {calendar ? (
-              <div id="archive-calendar" className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+              <div id="archive-calendar" aria-busy={loading} className="relative grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+                {loading ? (
+                  <span role="status" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-teal-400/40 motion-safe:animate-pulse">
+                    <span className="sr-only">Updating calendar</span>
+                  </span>
+                ) : null}
                 <MobileArchiveCalendar
                   calendar={calendar}
                   olderMonth={olderMonth}
@@ -660,7 +666,17 @@ export default function ArchiveTabPage({
               </div>
             ) : null}
 
-            {presentationV2 ? <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} /> : null}
+            {error ? (
+              <ArchiveEmptyState title="Unable to load archive" copy="This month could not be updated." actionLabel="Retry" onAction={onRetry} />
+            ) : !loading && items.length === 0 ? (
+              <ArchiveEmptyState
+                title="No playable cases this month"
+                copy="Try another archive month or browse the available calendar."
+                actionLabel={olderMonth || newerMonth ? 'Explore other archive months' : "Play today's case"}
+                onAction={olderMonth || newerMonth ? () => onSelectMonth((olderMonth ?? newerMonth)!.key) : onPlayToday}
+              />
+            ) : null}
+            {presentationV2 && items.length > 0 ? <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} /> : null}
 
             <div className="hidden sm:block">
               <ArchiveRewardNote />

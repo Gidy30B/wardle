@@ -31,6 +31,16 @@ function Fixture() {
   const [started, setStarted] = useState<string | null>(null)
   const [launchCount, setLaunchCount] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
+  const [monthKey, setMonthKey] = useState('2025-12')
+  if (scenario === 'month-switch') return <>
+    <div data-testid="fixture-ready" hidden />
+    <ArchiveTabPage presentationV2 recommendationEnabled continuationItem={recommendation}
+      items={monthKey === '2025-12' ? [recommendation] : []}
+      availableMonthKeys={['2025-12', '2025-11', '2025-10']}
+      selectedMonthKey={monthKey} loading={monthKey === '2025-11'} error={null}
+      onRetry={() => {}} onSelectMonth={setMonthKey} onOpenCase={setSelected}
+      onContinueArchive={setSelected} />
+  </>
   if (scenario === 'exhausted') return <><div data-testid="fixture-ready" hidden /> <ArchiveTabPage items={[]} availableMonthKeys={['2025-12', '2025-11']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={null} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   if (scenario === 'archive' || scenario === 'cross-month') return <><div data-testid="fixture-ready" hidden /> <ArchiveTabPage presentationV2 recommendationEnabled items={[recommendation]} availableMonthKeys={['2025-12', '2025-11']} selectedMonthKey="2025-12" loading={false} error={null} onRetry={() => {}} onSelectMonth={() => {}} onOpenCase={setSelected} onContinueArchive={setSelected} continuationItem={scenario === 'cross-month' ? { dailyCaseId: 'assignment-november', displayLabel: 'November case', difficulty: 'MEDIUM', status: 'unplayed', releaseDate: '2025-11-12', track: 'DAILY' } : recommendation} statsReport={archiveStats} statsLoading={false} />{selected ? <output data-testid="selected-assignment">Selected: {selected}</output> : null}</>
   if (scenario === 'many-cases') {

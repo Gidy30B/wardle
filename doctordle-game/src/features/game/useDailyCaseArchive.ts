@@ -1,5 +1,5 @@
 import { useUser } from '@clerk/clerk-react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useApi } from '../../lib/api'
 import {
@@ -11,7 +11,8 @@ import { getArchiveNavigationMonthKeys } from './archiveDomain'
 const ARCHIVE_STATUS = 'all' as const
 const MONTH_PAGE_SIZE = 100
 
-export function useDailyCaseArchive() {
+export function useDailyCaseArchive(archiveVisible = false) {
+  const client = useQueryClient()
   const { request } = useApi()
   const { user } = useUser()
   const userScope = user?.id ?? 'anonymous'
@@ -42,32 +43,41 @@ export function useDailyCaseArchive() {
     }
   }, [availableMonths, latestMonthKey, selectedMonthKey])
 
-  const [year, month] = selectedMonthKey
-    ? selectedMonthKey.split('-').map(Number)
-    : [null, null]
   const entitlement = metadataQuery.data?.entitlement ?? 'unknown'
-  const monthQuery = useInfiniteQuery({
-    queryKey: [
-      'game',
-      'archive',
-      year,
-      month,
-      ARCHIVE_STATUS,
-      entitlement,
-      userScope,
-    ],
-    queryFn: ({ pageParam }) =>
-      getDailyCaseArchiveApi(request, {
+  const monthOptions = useMemo(() => (key: string | null) => {
+    const [year, month] = key ? key.split('-').map(Number) : [0, 0]
+    return infiniteQueryOptions({
+      queryKey: ['game', 'archive', year, month, ARCHIVE_STATUS, entitlement, userScope],
+      queryFn: ({ pageParam }) => getDailyCaseArchiveApi(request, {
         status: ARCHIVE_STATUS,
         limit: MONTH_PAGE_SIZE,
         cursor: pageParam,
-        year: year as number,
-        month: month as number,
+        year,
+        month,
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: Boolean(year && month && metadataQuery.data),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    })
+  }, [entitlement, request, userScope])
+  const monthQuery = useInfiniteQuery({
+    ...monthOptions(selectedMonthKey),
+    enabled: Boolean(selectedMonthKey && metadataQuery.data),
   })
+
+  // Warm only adjacent months while browsing. Keep the normal refetch policy
+  // on selection so newly played cases are revalidated in the background.
+  useEffect(() => {
+    if (!archiveVisible || !selectedMonthKey || !monthQuery.isSuccess) return
+    const index = availableMonths.indexOf(selectedMonthKey)
+    if (index < 0) return
+    for (const key of [availableMonths[index - 1], availableMonths[index + 1]]) {
+      if (!key) continue
+      const options = monthOptions(key)
+      if (!client.getQueryState(options.queryKey)) {
+        void client.prefetchInfiniteQuery({ ...options, retry: false })
+      }
+    }
+  }, [archiveVisible, availableMonths, client, monthOptions, monthQuery.isSuccess, selectedMonthKey])
 
   useEffect(() => {
     if (monthQuery.hasNextPage && !monthQuery.isFetchingNextPage) {
