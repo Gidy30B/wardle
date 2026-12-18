@@ -85,7 +85,7 @@ test('native engine submits an incorrect diagnosis, advances the clue, then comp
   await expect(page.getByTestId('engine-attempt-count')).toHaveText('2')
   const attemptHistory = page.getByText('Your guesses').locator('..')
   await expect(attemptHistory.getByText('Interstitial lung disease')).toBeVisible()
-  await expect(attemptHistory.getByText('Correct')).toBeVisible()
+  await expect(attemptHistory.getByText('Correct', { exact: true })).toBeVisible()
   const resultModal = page.locator('div.fixed.z-50').filter({ has: page.getByRole('button', { name: 'Close result summary' }) })
   await expect(resultModal).toBeVisible()
   await expect(resultModal.getByText('Sharp Clinical Eye')).toBeVisible()
