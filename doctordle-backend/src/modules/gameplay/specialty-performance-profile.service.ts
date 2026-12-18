@@ -23,8 +23,7 @@ export class SpecialtyPerformanceProfileService {
       .slice(0, SPECIALTY_PERFORMANCE_WINDOW);
     const recent = valid.slice(0, SPECIALTY_RECENT_WINDOW);
     const recentSpecialtySequence = recent.map((session) => this.specialtyOf(session));
-    const knownRecent = recentSpecialtySequence.filter((specialty): specialty is string => specialty !== null);
-    const immediatelyPreviousSpecialty = knownRecent[0] ?? null;
+    const immediatelyPreviousSpecialty = recentSpecialtySequence[0] ?? null;
 
     const grouped = new Map<string, SpecialtyPerformanceSession[]>();
     for (const session of valid) {
@@ -100,7 +99,7 @@ export class SpecialtyPerformanceProfileService {
     return count;
   }
 
-  private consecutiveExposure(sequence: string[]) {
+  private consecutiveExposure(sequence: Array<string | null>) {
     const first = sequence[0];
     if (!first) return 0;
     let count = 0;

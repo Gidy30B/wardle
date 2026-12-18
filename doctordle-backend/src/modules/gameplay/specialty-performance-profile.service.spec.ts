@@ -59,6 +59,39 @@ describe('SpecialtyPerformanceProfileService', () => {
     expect(profile.entries.find((entry) => entry.specialty === 'Neurology')).toMatchObject({ consecutiveRecentFailures: 2, weaknessEligible: false });
   });
 
+  it('preserves unknown exposure positions and interrupts consecutive exposure', () => {
+    expect(service.buildProfile([
+      session('n1', 'Neurology', '2026-01-03'),
+      session('u1', null, '2026-01-02'),
+      session('n2', 'Neurology', '2026-01-01'),
+    ])).toMatchObject({
+      recentSpecialtySequence: ['Neurology', null, 'Neurology'],
+      immediatelyPreviousSpecialty: 'Neurology',
+      consecutiveSameSpecialtyExposure: 1,
+      unknownSpecialtyCount: 1,
+    });
+
+    expect(service.buildProfile([
+      session('u1', null, '2026-01-03'),
+      session('n1', 'Neurology', '2026-01-02'),
+      session('n2', 'Neurology', '2026-01-01'),
+    ])).toMatchObject({
+      immediatelyPreviousSpecialty: null,
+      consecutiveSameSpecialtyExposure: 0,
+    });
+
+    expect(service.buildProfile([
+      session('n1', 'Neurology', '2026-01-03'),
+      session('n2', 'Neurology', '2026-01-02'),
+      session('u1', null, '2026-01-01'),
+    ]).consecutiveSameSpecialtyExposure).toBe(2);
+
+    expect(service.buildProfile([
+      session('u1', null, '2026-01-02'),
+      session('u2', null, '2026-01-01'),
+    ]).consecutiveSameSpecialtyExposure).toBe(0);
+  });
+
   it('counts unknown specialties but never makes them weakness eligible', () => {
     const profile = service.buildProfile([
       session('unknown', null, '2026-01-02', 'wrong'),

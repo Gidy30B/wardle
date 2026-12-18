@@ -29,7 +29,7 @@ export type SpecialtyPerformanceEntry = {
 
 export type SpecialtyPerformanceProfile = {
   totalValidCompletedSessions: number;
-  recentSpecialtySequence: string[];
+  recentSpecialtySequence: Array<string | null>;
   immediatelyPreviousSpecialty: string | null;
   consecutiveSameSpecialtyExposure: number;
   unknownSpecialtyCount: number;

@@ -129,7 +129,7 @@ describe('AdaptiveDifficultyService', () => {
       ],
     ] as const;
     for (const [label, outcomes] of scenarios) {
-      const decision = service.decide({ outcomes });
+      const decision = service.decide({ outcomes: [...outcomes] });
       const counts = { easy: 0, medium: 0, hard: 0 };
       for (let index = 0; index < 1000; index += 1) {
         counts[service.selectTargetForSeed(decision.distribution, `adaptation-${label}-${index}`)] += 1;
