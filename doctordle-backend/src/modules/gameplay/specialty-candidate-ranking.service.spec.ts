@@ -33,6 +33,38 @@ describe('SpecialtyCandidateRankingService', () => {
     expect(result?.reasonCodes).toContain('specialty_recent_diversity');
   });
 
+  it('enforces the repetition safeguard before weakness scoring', () => {
+    const result = service.rank(
+      [{ id: 'repeat', specialty: 'Neurology' }, { id: 'alternative', specialty: 'Cardiology' }],
+      profile({
+        immediatelyPreviousSpecialty: 'Neurology',
+        recentSpecialtySequence: ['Neurology', 'Neurology'],
+        consecutiveSameSpecialtyExposure: 2,
+        entries: [{ specialty: 'Neurology', completedCount: 5, solvedCount: 1, missedCount: 4, accuracy: 0.2, recentCompletedCount: 2, recentSolvedCount: 0, recentAccuracy: 0, lastSeenAt: new Date(), consecutiveRecentFailures: 2, sufficientEvidence: true, weaknessEligible: true }],
+      }),
+    );
+    expect(result?.id).toBe('alternative');
+    expect(new Set(result?.reasonCodes).size).toBe(result?.reasonCodes.length);
+  });
+
+  it('relaxes repetition when the inventory has one known specialty', () => {
+    const result = service.rank(
+      [{ id: 'only', specialty: 'Neurology' }],
+      profile({ immediatelyPreviousSpecialty: 'Neurology', consecutiveSameSpecialtyExposure: 2 }),
+    );
+    expect(result?.id).toBe('only');
+    expect(result?.reasonCodes).toContain('specialty_repeat_relaxed');
+  });
+
+  it('normalizes candidate aliases and blank labels without granting unknown bonuses', () => {
+    const result = service.rank(
+      [{ id: 'alias', specialty: '  Orthopedic  ' }, { id: 'unknown', specialty: '   ' }],
+      profile({ immediatelyPreviousSpecialty: 'Orthopaedics', recentSpecialtySequence: ['Orthopaedics'] }),
+    );
+    expect(result?.id).toBe('alias');
+    expect(result?.specialty).toBe('Orthopaedics');
+  });
+
   it('keeps unknown specialties eligible without bonuses', () => {
     const result = service.rank([{ id: 'unknown', specialty: null }], profile({ recentSpecialtySequence: ['Neurology'], immediatelyPreviousSpecialty: 'Neurology' }));
     expect(result?.reasonCodes).toContain('specialty_unknown_fallback');

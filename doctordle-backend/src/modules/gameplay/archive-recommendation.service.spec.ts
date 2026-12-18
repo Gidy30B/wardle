@@ -35,6 +35,13 @@ describe('ArchiveRecommendationService', () => {
     expect(JSON.stringify(result)).not.toMatch(/diagnosis|clue|answer|explanation/i);
   });
 
+  it('keeps archive-v1 projection free of specialty metadata when adaptive mode is disabled', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('case-1', '2025-02-01'));
+    const { service } = makeService(findFirst);
+    await service.recommend({ userId: 'user-1' });
+    expect(findFirst.mock.calls[0][0].select.case.select).not.toHaveProperty('diagnosisRegistry');
+  });
+
   it('returns temporary unavailability when exclusions hide an eligible case', async () => {
     const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'hidden' });
     const { service } = makeService(findFirst);

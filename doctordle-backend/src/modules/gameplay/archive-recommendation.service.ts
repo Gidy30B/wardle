@@ -11,7 +11,7 @@ import { formatDailyCaseDisplayLabel } from './daily-case-labels';
 import { AdaptiveDifficultyService } from './adaptive-difficulty.service';
 import { ADAPTIVE_PERFORMANCE_WINDOW, type AdaptiveOutcome } from './adaptive-difficulty.types';
 import { SpecialtyCandidateRankingService, SPECIALTY_CANDIDATE_POOL_SIZE } from './specialty-candidate-ranking.service';
-import { SpecialtyPerformanceProfileService, } from './specialty-performance-profile.service';
+import { SpecialtyPerformanceProfileService } from './specialty-performance-profile.service';
 import type { SpecialtyPerformanceSession } from './specialty-performance-profile.types';
 
 export const ARCHIVE_RECOMMENDATION_VERSION = 'archive-v1';
@@ -33,14 +33,26 @@ export type ArchiveRecommendation = {
   recommendationVersion: string;
 };
 
-type Candidate = {
-  id: string;
-  date: Date;
-  track: PublishTrack;
-  sequenceIndex: number;
-  case: { difficulty: string | null; publicNumber: number | null; diagnosisRegistry: { specialty: string | null } | null };
-  sessions: Array<{ status: string; completedAt: Date | null }>;
-};
+const archiveV1Select = {
+  id: true,
+  date: true,
+  track: true,
+  sequenceIndex: true,
+  case: { select: { difficulty: true, publicNumber: true } },
+  sessions: {
+    select: { status: true, completedAt: true },
+    orderBy: [{ startedAt: 'desc' as const }, { id: 'desc' as const }],
+    take: 1,
+  },
+} satisfies Prisma.DailyCaseSelect;
+
+const adaptiveCandidateSelect = {
+  ...archiveV1Select,
+  case: { select: { difficulty: true, publicNumber: true, diagnosisRegistry: { select: { specialty: true } } } },
+} satisfies Prisma.DailyCaseSelect;
+
+type ArchiveV1Candidate = Prisma.DailyCaseGetPayload<{ select: typeof archiveV1Select }>;
+type AdaptiveCandidate = Prisma.DailyCaseGetPayload<{ select: typeof adaptiveCandidateSelect }>;
 
 @Injectable()
 export class ArchiveRecommendationService {
@@ -70,15 +82,9 @@ export class ArchiveRecommendationService {
       track: { in: getAllowedTracksForTier(entitlement) },
       case: { editorialStatus: { in: ARCHIVE_EDITORIAL_STATUSES } },
     };
-    const select = {
-      id: true, date: true, track: true, sequenceIndex: true,
-      case: { select: { difficulty: true, publicNumber: true, diagnosisRegistry: { select: { specialty: true } } } },
-      sessions: {
-        where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } },
-        select: { status: true, completedAt: true },
-        orderBy: [{ startedAt: 'desc' as const }, { id: 'desc' as const }], take: 1,
-      },
-    } satisfies Prisma.DailyCaseSelect;
+    const select = process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED === 'true'
+      ? { ...adaptiveCandidateSelect, sessions: { ...adaptiveCandidateSelect.sessions, where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } }
+      : { ...archiveV1Select, sessions: { ...archiveV1Select.sessions, where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } };
     const orderBy = [{ date: 'desc' as const }, { track: 'asc' as const }, { sequenceIndex: 'asc' as const }, { id: 'desc' as const }];
     const unfinished = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { some: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
@@ -86,7 +92,7 @@ export class ArchiveRecommendationService {
     });
     if (unfinished) return { state: 'available', recommendation: this.map(unfinished, 'resume') };
     if (process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED === 'true') {
-      return this.recommendAdaptive({ input, baseWhere, select });
+      return this.recommendAdaptive({ input, baseWhere });
     }
     const unplayed = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { none: { userId: input.userId } } }, orderBy, select,
@@ -110,8 +116,11 @@ export class ArchiveRecommendationService {
   private async recommendAdaptive(input: {
     input: { userId: string; exclusions?: string[]; date?: Date | string };
     baseWhere: Prisma.DailyCaseWhereInput;
-    select: Prisma.DailyCaseSelect;
   }): Promise<ArchiveRecommendationResponse> {
+    const select = {
+      ...adaptiveCandidateSelect,
+      sessions: { ...adaptiveCandidateSelect.sessions, where: { userId: input.input.userId, NOT: { status: 'completed', completedAt: { not: null } } } },
+    } satisfies Prisma.DailyCaseSelect;
     const sessions = await this.prisma.gameSession.findMany({
       where: { userId: input.input.userId, status: 'completed', completedAt: { not: null } },
       orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
@@ -152,7 +161,7 @@ export class ArchiveRecommendationService {
         },
         orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
         take: SPECIALTY_CANDIDATE_POOL_SIZE,
-        select: input.select,
+        select,
       });
       const ranked = this.specialtyCandidateRankingService.rank(
         candidates.map((candidate) => ({ id: candidate.id, specialty: candidate.case.diagnosisRegistry?.specialty ?? null })),
@@ -176,7 +185,7 @@ export class ArchiveRecommendationService {
         case: { ...((input.baseWhere.case ?? {}) as Prisma.CaseWhereInput), difficulty: { notIn: knownLabels } },
       },
       orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
-      select: input.select,
+      select,
     });
     if (unknown) {
       return { state: 'available', recommendation: { ...this.map(unknown, 'fallback'), recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION } };
@@ -207,7 +216,7 @@ export class ArchiveRecommendationService {
     return unique;
   }
 
-  private map(candidate: Candidate, reason: ArchiveRecommendationReason): ArchiveRecommendation {
+  private map(candidate: ArchiveV1Candidate | AdaptiveCandidate, reason: ArchiveRecommendationReason): ArchiveRecommendation {
     const session = candidate.sessions[0];
     return {
       dailyCaseId: candidate.id,

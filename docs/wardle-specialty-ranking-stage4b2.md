@@ -32,8 +32,12 @@ Weakness support still requires the Stage 4B.1 minimum of five valid outcomes
 and accuracy strictly below 60%. Exploration means no exposure in the bounded
 20-session profile; it does not claim lifetime novelty.
 
-Unknown specialties receive no positive ranking signals and remain eligible as
-fallback inventory. Unknown positions interrupt exposure streaks.
+Unknown specialties receive no positive ranking signals. With valid history,
+known candidates are preferred even when their score is negative; unknown
+inventory is used only when no suitable known candidate remains. Unknown
+positions interrupt exposure streaks. Candidate labels use the shared
+specialty normalizer, so aliases, whitespace and blank values cannot create
+artificial exploration bonuses.
 
 ## Ordering and fallback
 
@@ -43,7 +47,14 @@ players preserve the first candidate in that order. Difficulty fallback remains
 the Stage 4A fallback order, followed by unknown runtime difficulty.
 
 Specialty scarcity never changes the selected difficulty band. If specialty
-preferences cannot be satisfied, the bounded eligible pool is still used.
+preferences cannot be satisfied, the bounded eligible pool is still used. Two
+consecutive exposures to a known specialty temporarily exclude that specialty
+when another known candidate exists; if no alternative exists, the restriction
+is relaxed and the internal `specialty_repeat_relaxed` reason is recorded.
+
+Archive-v1 uses a minimal projection without registry specialty metadata. The
+adaptive path alone selects registry specialty and bounded session history;
+both paths retain the same eligibility predicates and public response.
 
 ## Query costs and inventory bias
 

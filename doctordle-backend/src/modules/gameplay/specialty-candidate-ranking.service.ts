@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeSpecialtyDisplayName } from '../diagnosis-registry/diagnosis-registry-specialty';
 import type { SpecialtyPerformanceProfile } from './specialty-performance-profile.types';
 
 export const SPECIALTY_CANDIDATE_POOL_SIZE = 30;
@@ -25,14 +26,32 @@ export class SpecialtyCandidateRankingService {
     profile: SpecialtyPerformanceProfile,
   ): RankedSpecialtyCandidate | null {
     if (!candidates.length) return null;
+    const normalizedCandidates = candidates.map((candidate) => ({
+      ...candidate,
+      specialty: normalizeSpecialtyDisplayName(candidate.specialty),
+    }));
     if (!profile.totalValidCompletedSessions) {
-      return { ...candidates[0], score: 0, reasonCodes: ['specialty_cold_start'] };
+      return { ...normalizedCandidates[0], score: 0, reasonCodes: ['specialty_cold_start'] };
     }
 
-    const hasAlternativeKnownSpecialty = candidates.some(
+    const hasAlternativeKnownSpecialty = normalizedCandidates.some(
       (candidate) => candidate.specialty !== null && candidate.specialty !== profile.immediatelyPreviousSpecialty,
     );
-    const ranked = candidates.map((candidate, index) => {
+    const repetitionSafeguard = Boolean(
+      profile.immediatelyPreviousSpecialty &&
+      profile.consecutiveSameSpecialtyExposure >= SPECIALTY_MAX_CONSECUTIVE_EXPOSURE &&
+      hasAlternativeKnownSpecialty,
+    );
+    const knownCandidates = normalizedCandidates.filter((candidate) => candidate.specialty !== null);
+    const safeguardCandidates = repetitionSafeguard
+      ? knownCandidates.filter((candidate) => candidate.specialty !== profile.immediatelyPreviousSpecialty)
+      : knownCandidates;
+    const eligibleCandidates = safeguardCandidates.length
+      ? safeguardCandidates
+      : knownCandidates.length
+        ? knownCandidates
+        : normalizedCandidates;
+    const ranked = eligibleCandidates.map((candidate, index) => {
       const entry = candidate.specialty
         ? profile.entries.find((item) => item.specialty === candidate.specialty)
         : undefined;
@@ -55,12 +74,11 @@ export class SpecialtyCandidateRankingService {
         reasonCodes.push('specialty_repeat_penalty');
       }
       if (
-        candidate.specialty &&
         candidate.specialty === profile.immediatelyPreviousSpecialty &&
-        profile.consecutiveSameSpecialtyExposure >= SPECIALTY_MAX_CONSECUTIVE_EXPOSURE &&
-        hasAlternativeKnownSpecialty
+        !repetitionSafeguard &&
+        profile.consecutiveSameSpecialtyExposure >= SPECIALTY_MAX_CONSECUTIVE_EXPOSURE
       ) {
-        reasonCodes.push('specialty_repeat_penalty');
+        reasonCodes.push('specialty_repeat_relaxed');
       }
       if (!candidate.specialty) reasonCodes.push('specialty_unknown_fallback');
       return { ...candidate, score, reasonCodes, index };
