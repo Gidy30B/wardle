@@ -24,9 +24,10 @@ async function open(page, scenario) {
 async function assertProductionStyling(page) {
   await page.evaluate(() => document.fonts?.ready)
   await expect(page.locator('#archive-calendar')).toBeVisible()
-  const styles = await page.locator('#archive-calendar').evaluate((element) => {
-    const calendar = element.querySelector('.grid.grid-cols-7')
-    const recommendation = document.querySelector('section button[aria-label*="Play next case"], section button')
+  const visibleCalendar = page.locator('#archive-calendar .grid.grid-cols-7:visible')
+  await expect(visibleCalendar).toHaveCount(1)
+  const styles = await visibleCalendar.evaluate((calendar) => {
+    const recommendation = document.querySelector('section button')
     return {
       calendarDisplay: calendar ? getComputedStyle(calendar).display : '',
       calendarColumns: calendar ? getComputedStyle(calendar).gridTemplateColumns.split(' ').length : 0,
@@ -66,12 +67,14 @@ test('Archive home and recommendation use production Archive components', async 
 
 test('calendar date detail launches the canonical assignment', async ({ page }) => {
   await open(page, 'cross-month')
-  await open(page, 'archive')
-  const dateTile = page.locator('button[data-archive-tile-state="available"]:visible')
+  const dateTile = page.locator('#archive-calendar button[data-archive-tile-state="available"]:visible')
   await expect(dateTile).toHaveCount(1)
   await dateTile.click()
-  const dateAssignment = page.getByRole('button', { name: /December case.*Play/ })
-  await expect(dateAssignment).toBeVisible()
+  const isDesktop = await page.evaluate(() => window.innerWidth >= 640)
+  const dateAssignment = isDesktop
+    ? page.locator('#archive-calendar section:visible').filter({ hasText: 'December case' }).getByRole('button', { name: 'Play' })
+    : page.getByRole('dialog').getByRole('button', { name: /December case.*Play case/ })
+  await expect(dateAssignment).toHaveCount(1)
   await dateAssignment.click()
   await expect(page.getByTestId('selected-assignment')).toContainText('assignment-december')
 })
@@ -82,6 +85,7 @@ test('recommendation and Explore Cases launch their intended assignments', async
   await expect(page.getByTestId('selected-assignment')).toContainText('assignment-november')
 
   await open(page, 'archive')
+  await expect(page.locator('#archive-calendar:visible').getByText('December', { exact: true })).toBeVisible()
   const explore = page.locator('details').filter({ hasText: 'Explore cases' })
   await explore.locator('summary').click()
   const exploreAssignment = explore.getByRole('button', { name: /December case.*Play/ })
@@ -92,10 +96,11 @@ test('recommendation and Explore Cases launch their intended assignments', async
 
 test('resume presentation and why-this-case remain available', async ({ page }, testInfo) => {
   await open(page, 'resume')
-  await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
+  await expect(page.locator('section').filter({ hasText: 'Resume case' }).getByRole('button', { name: 'Resume case' })).toBeVisible()
   await capture(page, 'daily-waiting-resume', testInfo)
   await open(page, 'archive-resume-card')
-  await expect(page.getByRole('button', { name: 'Resume case' })).toBeVisible()
+  const resumeHero = page.locator('section').filter({ hasText: 'Continue your case' })
+  await expect(resumeHero.getByRole('button', { name: 'Resume case' })).toBeVisible()
   await capture(page, 'archive-resume-card', testInfo)
 })
 

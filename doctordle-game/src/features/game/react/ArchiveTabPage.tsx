@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart3,
   Check,
@@ -301,6 +301,19 @@ export default function ArchiveTabPage({
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
   const [whyOpen, setWhyOpen] = useState(false)
+  const whyFocusRef = useRef<HTMLElement | null>(null)
+  const closeWhy = () => {
+    setWhyOpen(false)
+    requestAnimationFrame(() => whyFocusRef.current?.focus())
+  }
+  useEffect(() => {
+    if (!whyOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeWhy()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [whyOpen])
   const nextArchiveCase = continuationItem ?? null
   const query = localQuery.trim()
   const searchResults = useMemo(
@@ -487,7 +500,10 @@ export default function ArchiveTabPage({
               onBrowse={() => {
                 document.getElementById('archive-calendar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }}
-              onExplain={() => setWhyOpen(true)}
+              onExplain={() => {
+                whyFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+                setWhyOpen(true)
+              }}
             />
             <ArchiveProgressStrip items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
           </div>
@@ -652,7 +668,7 @@ export default function ArchiveTabPage({
           </div>
         )}
       </div>
-      <BottomSheet isOpen={whyOpen} onClose={() => setWhyOpen(false)} ariaLabel="Why this case">
+      <BottomSheet isOpen={whyOpen} onClose={closeWhy} ariaLabel="Why this case">
         <p className="text-sm leading-6 text-white/65">
           {nextArchiveCase?.status === 'in_progress'
             ? 'You have an unfinished case. Pick up where you left off.'
