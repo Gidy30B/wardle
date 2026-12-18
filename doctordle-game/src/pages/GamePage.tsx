@@ -173,6 +173,11 @@ export default function GamePage() {
   const navigateToTab = (tab: AppGameTab) => {
     setActiveTab(tab)
     if (tab === 'archive') {
+      setArchiveCatchUpActive(false)
+      setCurrentArchiveDailyCaseId(null)
+      setIsResultModalOpen(false)
+      lastArchiveTerminalRef.current = null
+      lastArchiveBlockedRef.current = null
       setSelectedDailyCaseId(null)
       window.history.pushState(null, '', '/archive')
       return
@@ -327,12 +332,22 @@ export default function GamePage() {
   }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
   const archiveContinuation = continuationCandidate
       ? {
-        label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play archive case',
-        resultLabel: 'Continue playing',
+        label: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Play next case',
+        resultLabel: continuationCandidate.status === 'in_progress' ? 'Resume case' : 'Next archive case',
         onOpen: () => openArchiveCase(continuationCandidate.dailyCaseId),
         onBrowse: browseArchive,
       }
     : undefined
+  const archiveGameplayContext = useMemo(() => {
+    if (!archiveCatchUpActive || !currentArchiveDailyCaseId) return undefined
+    const item = archive.items.find((candidate) => candidate.dailyCaseId === currentArchiveDailyCaseId)
+    return {
+      casePublicNumber: item?.casePublicNumber ?? null,
+      releaseDate: item?.releaseDate ?? null,
+      difficulty: item?.difficulty ?? null,
+      onBack: exitArchiveCatchUp,
+    }
+  }, [archive.items, archiveCatchUpActive, currentArchiveDailyCaseId])
   const archiveCatchUpResultActions =
     archiveCatchUpActive && isResultModalOpen
       ? {
@@ -402,6 +417,7 @@ export default function GamePage() {
           }}
           archiveCatchUp={archiveCatchUpResultActions}
           archiveContinuation={archiveContinuation}
+          archiveContext={archiveGameplayContext}
         />
       ) : null}
 
@@ -485,7 +501,7 @@ export default function GamePage() {
           }}
           statsReport={userStats.report}
           statsLoading={userStats.loading}
-          presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 !== 'false'}
+          presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 === 'true'}
           selectedMonthLabel={archive.selectedMonthKey}
         />
       ) : null}

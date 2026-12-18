@@ -206,8 +206,11 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
   const didInitRef = useRef(false)
   const isMountedRef = useRef(true)
   const sessionRequestRef = useRef<Promise<void> | null>(null)
+  const sessionRequestGenerationRef = useRef(-1)
+  const gameplayGenerationRef = useRef(0)
   const registryRequestRef = useRef<Promise<DiagnosisDictionaryIndex> | null>(null)
   const submitRequestRef = useRef(false)
+  const submitGenerationRef = useRef(-1)
   const targetDailyCaseId = input.dailyCaseId?.trim() || null
   const targetDailyCaseIdRef = useRef<string | null>(targetDailyCaseId)
 
@@ -363,6 +366,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
   }, [clearDiagnosisSelectionState, queryClient, request])
 
   const startSession = useCallback(async () => {
+    const generation = gameplayGenerationRef.current
     if (sessionRequestRef.current) {
       return sessionRequestRef.current
     }
@@ -377,7 +381,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
           dailyCaseId: targetDailyCaseId ?? undefined,
         })
 
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
           return
         }
 
@@ -457,7 +461,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         setError(null)
         setMode({ type: 'PLAYING' })
       } catch (exception) {
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
           return
         }
 
@@ -474,10 +478,14 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         setError(message)
         setMode({ type: 'BLOCKED', reason: null })
       } finally {
-        sessionRequestRef.current = null
+        if (generation === gameplayGenerationRef.current && sessionRequestGenerationRef.current === generation) {
+          sessionRequestRef.current = null
+          sessionRequestGenerationRef.current = -1
+        }
       }
     })()
 
+    sessionRequestGenerationRef.current = generation
     sessionRequestRef.current = task
     return task
   }, [
@@ -494,8 +502,12 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
     }
 
     targetDailyCaseIdRef.current = targetDailyCaseId
+    gameplayGenerationRef.current += 1
     didInitRef.current = false
     sessionRequestRef.current = null
+    sessionRequestGenerationRef.current = -1
+    submitRequestRef.current = false
+    submitGenerationRef.current = -1
     clearGameplayState()
     setError(null)
     setMode({ type: 'LOADING' })
@@ -506,6 +518,11 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
 
     return () => {
       isMountedRef.current = false
+      gameplayGenerationRef.current += 1
+      sessionRequestRef.current = null
+      sessionRequestGenerationRef.current = -1
+      submitRequestRef.current = false
+      submitGenerationRef.current = -1
     }
   }, [])
 
@@ -678,6 +695,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
   }, [autocompleteEnabled, registryIndex, selectedDiagnosis, staleSelection])
 
   const submitGuess = useCallback(async () => {
+    const generation = gameplayGenerationRef.current
     const trimmed = guess.trim()
 
     if (
@@ -690,13 +708,14 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
     }
 
     submitRequestRef.current = true
+    submitGenerationRef.current = generation
     setMode({ type: 'SUBMITTING' })
     setError(null)
 
     try {
       const currentRegistryIndex = await ensureCurrentDiagnosisDictionaryIndex(request)
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
         return undefined
       }
 
@@ -725,7 +744,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         guess: trimmed || selectedDiagnosis!.displayLabel,
       })
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
         return response
       }
 
@@ -770,7 +789,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
 
       await delay(SUBMIT_ACK_DELAY_MS)
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
         return response
       }
 
@@ -782,7 +801,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
 
         await delay(FINAL_TRANSITION_DELAY_MS)
 
-        if (!isMountedRef.current) {
+        if (!isMountedRef.current || generation !== gameplayGenerationRef.current) {
           return response
         }
 
@@ -798,7 +817,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
       setMode({ type: 'PLAYING' })
       return response
     } catch (exception) {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && generation === gameplayGenerationRef.current) {
         if (isDiagnosisSelectionApiError(exception)) {
           clearDiagnosisDictionaryCache()
           clearDiagnosisSelectionState()
@@ -816,7 +835,10 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
 
       throw exception instanceof Error ? exception : new Error('Unknown error')
     } finally {
-      submitRequestRef.current = false
+      if (submitGenerationRef.current === generation) {
+        submitRequestRef.current = false
+        submitGenerationRef.current = -1
+      }
     }
   }, [
     diagnosisSubmitMode,

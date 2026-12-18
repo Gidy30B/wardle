@@ -30,6 +30,7 @@ type PlayTabPageProps = {
     onExitArchive: () => void
   }
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
+  archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
 }
 
 export default function PlayTabPage({
@@ -53,6 +54,7 @@ export default function PlayTabPage({
   onReviewLearning,
   archiveCatchUp,
   archiveContinuation,
+  archiveContext,
 }: PlayTabPageProps) {
   return (
     <>
@@ -73,6 +75,7 @@ export default function PlayTabPage({
         onContinue={onContinue}
         onReload={onReload}
         archiveContinuation={archiveContinuation}
+        archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}
       />

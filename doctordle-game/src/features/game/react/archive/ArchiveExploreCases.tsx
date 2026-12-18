@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { DailyCaseArchiveItem } from '../../game.types'
 
 type Filter = 'all' | 'unplayed' | 'in_progress' | 'completed'
@@ -15,17 +15,22 @@ export default function ArchiveExploreCases({
   const [filter, setFilter] = useState<Filter>('all')
   const [difficulty, setDifficulty] = useState('all')
   const [expanded, setExpanded] = useState(false)
+  const [visibleLimit, setVisibleLimit] = useState(8)
   const difficulties = useMemo(() => [...new Set(items.map((item) => item.difficulty).filter(Boolean))].sort(), [items])
   const visible = useMemo(
     () => items.filter((item) => (filter === 'all' || item.status === filter) && (difficulty === 'all' || item.difficulty === difficulty)),
     [difficulty, filter, items],
   )
 
+  useEffect(() => {
+    setVisibleLimit(8)
+  }, [difficulty, filter, monthLabel])
+
   return (
     <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)} className="rounded-[18px] border border-white/[0.07] bg-white/[0.025]">
       <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-sm font-black text-white/80">
         <span>Explore cases <span className="ml-1 text-xs font-semibold text-white/35">{monthLabel ? `· ${monthLabel}` : ''}</span></span>
-        <span className="text-xs font-bold text-white/35">{visible.length} shown</span>
+        <span className="text-xs font-bold text-white/35">{Math.min(visible.length, visibleLimit)} of {visible.length}</span>
       </summary>
       <div className="border-t border-white/[0.06] px-4 pb-4 pt-3">
         <div className="flex flex-wrap gap-2">
@@ -40,12 +45,17 @@ export default function ArchiveExploreCases({
           </select>
         </div>
         <div className="mt-3 grid gap-1">
-          {visible.slice(0, expanded ? 30 : 8).map((item) => (
+          {visible.slice(0, visibleLimit).map((item) => (
             <button key={item.dailyCaseId} type="button" onClick={() => onOpenCase(item.dailyCaseId)} className="flex items-center justify-between gap-3 rounded-[10px] px-2 py-2.5 text-left transition hover:bg-white/[0.05]">
               <span className="min-w-0 truncate text-sm font-bold text-white/70">{item.displayLabel}</span>
               <span className="shrink-0 text-[11px] font-semibold text-white/38">{item.status === 'in_progress' ? 'Resume' : item.status === 'completed' ? 'Review' : 'Play'}</span>
             </button>
           ))}
+          {visibleLimit < visible.length ? (
+            <button type="button" onClick={() => setVisibleLimit((current) => Math.min(current + 8, visible.length))} className="mt-2 rounded-[10px] border border-white/10 px-3 py-2 text-xs font-bold text-[var(--wardle-color-teal)]">
+              Show more cases ({visible.length - visibleLimit} remaining)
+            </button>
+          ) : null}
           {!visible.length ? <p className="py-3 text-sm font-semibold text-white/40">No cases match these filters in the selected month.</p> : null}
         </div>
       </div>
