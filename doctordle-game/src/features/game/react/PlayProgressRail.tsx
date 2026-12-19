@@ -10,7 +10,7 @@ type Props = { stats: UserStatsReport | null; session: PracticeSession; onViewPr
 export default function PlayProgressRail({ stats, session, onViewProgress, onSetGoal, practicePanel }: Props) {
   const summary = practiceSummary(session)
   const progress = Math.min(100, (summary.completed / session.goal) * 100)
-  return <aside className="hidden min-h-0 min-w-0 flex-col gap-4 xl:flex xl:w-[31%] xl:max-w-[340px] [&>section:nth-of-type(1)]:order-1 [&>section:nth-of-type(2)]:order-3 [&>section:nth-of-type(3)]:order-4"><div className="order-2">{practicePanel}</div>
+  return <aside className="hidden min-h-0 min-w-0 overflow-y-auto flex-col gap-4 xl:flex xl:w-[31%] xl:max-w-[340px] [&>section:nth-of-type(1)]:order-1 [&>section:nth-of-type(2)]:order-3 [&>section:nth-of-type(3)]:order-4"><div className="order-2">{practicePanel}</div>
     <section data-play-rank className="order-1 rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white">
       <div className="flex items-center gap-4">
         <div aria-hidden="true" className="relative grid h-20 w-20 shrink-0 place-items-center">

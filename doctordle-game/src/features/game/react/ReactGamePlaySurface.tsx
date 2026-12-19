@@ -196,7 +196,7 @@ export default function ReactGamePlaySurface({
             </div>
           ) : null}
 
-          {practicePanel}
+          {roundViewModel.mode !== 'FINAL_FEEDBACK' ? practicePanel : null}
           {practicePanel && roundViewModel.mode === 'WAITING' && roundViewModel.waitingCountdownText ? (
             <p className="text-center text-sm text-white/60">Next daily case in {roundViewModel.waitingCountdownText}</p>
           ) : null}
@@ -317,6 +317,8 @@ export default function ReactGamePlaySurface({
               </div>
             </section>
           ) : null}
+
+          {roundViewModel.mode === 'FINAL_FEEDBACK' ? practicePanel : null}
 
           {shareCardData ? (
             <section className="pt-1">

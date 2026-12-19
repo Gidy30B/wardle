@@ -81,7 +81,6 @@ export default function PlayTabPage({
   onSetPracticeGoal,
 }: PlayTabPageProps) {
   const [progressOpen, setProgressOpen] = useState(false)
-  const [reviewOpen, setReviewOpen] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const restoreFocusRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -100,10 +99,7 @@ export default function PlayTabPage({
     document.addEventListener('keydown', handleKeyDown)
     return () => { document.removeEventListener('keydown', handleKeyDown); restoreFocusRef.current?.focus() }
   }, [progressOpen])
-  const reviewable = Boolean(practiceCard && roundViewModel.mode === 'FINAL_FEEDBACK')
-  useEffect(() => {
-    setReviewOpen(false)
-  }, [roundViewModel.caseId, roundViewModel.sessionId])
+  const useRailForPractice = Boolean(playerStats && practiceSession && roundViewModel.mode === 'FINAL_FEEDBACK')
   const progressSession = practiceCard?.session ?? practiceSession
   const summary = progressSession
     ? {
@@ -137,10 +133,6 @@ export default function PlayTabPage({
       ) : null}
       <div className="mx-auto flex min-h-0 w-full max-w-[1160px] flex-1 flex-col gap-4 xl:flex-row xl:items-stretch">
       <div className="min-h-0 min-w-0 flex-1 xl:w-[69%]">
-      <details className="min-w-0" open={!reviewable || reviewOpen} onToggle={(event) => reviewable && setReviewOpen(event.currentTarget.open)}>
-      {reviewable ? <summary className="mb-3 flex min-h-11 cursor-pointer list-none items-center justify-between rounded-2xl border border-white/10 bg-[#151d2d] px-4 text-sm font-bold text-white marker:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--wardle-color-teal)]" aria-expanded={reviewOpen}>
-        <span>Review case</span><span aria-hidden="true" className="text-[var(--wardle-color-teal)]">{reviewOpen ? '⌃' : '⌄'}</span>
-      </summary> : null}
       <GamePlaySection
         iconSet={iconSet}
         roundViewModel={roundViewModel}
@@ -157,15 +149,14 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        practicePanel={practiceCard ? <div className="xl:hidden"><PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /></div> : null}
+        practicePanel={practiceCard ? <div className={useRailForPractice ? "xl:hidden" : undefined}><PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /></div> : null}
         archiveContinuation={isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}
       />
-      </details>
       </div>
-      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
+      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice && practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
       </div>
 
       <ReactResultModal
