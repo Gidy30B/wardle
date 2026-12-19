@@ -93,7 +93,8 @@ test('native engine submits an incorrect diagnosis, advances the clue, then comp
   await expect(resultModal.getByText('100')).toBeVisible()
   await expect(resultModal.getByRole('button', { name: 'Learning Notes' })).toBeVisible()
   await expect(resultModal.getByRole('button', { name: 'Close result summary' })).toBeVisible()
-  await resultModal.getByRole('button', { name: 'Close result summary' }).click()
+  // Click the exposed backdrop. The result card covers the button centre.
+  await resultModal.getByRole('button', { name: 'Close result summary' }).click({ position: { x: 6, y: 6 } })
   await expect(resultModal).toBeHidden()
 })
 

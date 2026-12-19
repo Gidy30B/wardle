@@ -1,3 +1,4 @@
+import './archive/practice.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart3,
@@ -436,7 +437,7 @@ export default function ArchiveTabPage({
   const completedCount = items.filter((item) => item.status === 'completed').length
 
   return (
-    <section className="flex min-h-0 w-full flex-col overflow-hidden">
+    <section data-practice={presentationV2 || undefined} className="flex min-h-0 w-full flex-col overflow-hidden">
       <MobileArchiveHeader />
 
       <header className="hidden shrink-0 border-b border-white/[0.07] px-4 pb-3 pt-2 sm:block sm:px-5">
@@ -484,9 +485,13 @@ export default function ArchiveTabPage({
         </label>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+      <div className="practiceScroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        {presentationV2 && <div className="practiceTitle">
+          <h1>Practice</h1>
+          <p>Solve a fresh case at your own pace.</p>
+        </div>}
         {!query && presentationV2 && (recommendationEnabled || recommendationLoading || Boolean(nextArchiveCase) || recommendationExhausted || recommendationTemporarilyUnavailable || Boolean(recommendationError)) ? (
-          <div className="mb-4 grid gap-3">
+          <div className="mb-4 grid gap-4">
             <ArchiveRecommendationCard
               item={nextArchiveCase}
               loading={recommendationLoading}
@@ -556,7 +561,7 @@ export default function ArchiveTabPage({
             onOpenCase={onOpenCase}
           />
         ) : (
-          <div className="grid min-w-0 gap-4 pb-6">
+          <div className="practiceBody grid min-w-0 gap-4 pb-6">
             {calendar ? (
               <div id="archive-calendar" aria-busy={loading} className="relative grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
                 {loading ? (
@@ -595,7 +600,7 @@ export default function ArchiveTabPage({
                   onSelectDate={selectArchiveDate}
                 />
 
-                <section className="hidden min-w-0 max-w-full rounded-[18px] border border-white/[0.06] bg-white/[0.025] p-3 sm:block sm:p-4">
+                <section className="monthPanel hidden min-w-0 max-w-full rounded-[18px] border border-white/[0.06] bg-white/[0.025] p-3 sm:block sm:p-4">
                   <ArchiveCalendarStepperNav
                     monthName={getMonthName(calendar.year, calendar.month)}
                     year={calendar.year}
@@ -771,7 +776,7 @@ function MobileArchiveCalendar({
   onSelectDate: (dateKey: string) => void
 }) {
   return (
-    <section className="min-w-0 max-w-full sm:hidden">
+    <section className="monthPanel min-w-0 max-w-full sm:hidden">
       <ArchiveCalendarStepperNav
         monthName={getMonthName(calendar.year, calendar.month)}
         year={calendar.year}
@@ -841,7 +846,7 @@ function ArchiveCalendarStepperNav({
   onLatest: () => void
 }) {
   return (
-    <div className={`mb-4 grid min-w-0 gap-2 ${className}`}>
+    <div className={`dateStepper mb-4 grid min-w-0 gap-2 ${className}`}>
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)] items-center gap-4">
         <div className="grid min-w-0 grid-cols-[38px_minmax(0,1fr)_38px] items-center">
           <button
@@ -1023,7 +1028,7 @@ function MobileCalendarCell({
 
 function MobileArchiveTileLegend() {
   return (
-    <div className="mb-3 flex items-center justify-center gap-4 font-brand-mono text-[9px] font-bold uppercase tracking-[0.08em] text-white/42 sm:hidden">
+    <div className="practiceKey mb-3 flex items-center justify-center gap-4 font-brand-mono text-[9px] font-bold uppercase tracking-[0.08em] text-white/42 sm:hidden">
       <span className="inline-flex items-center gap-1.5">
         <span
           className="h-2.5 w-2.5 rounded-[3px] border border-white bg-white"
@@ -1051,7 +1056,7 @@ function MobileArchiveTileLegend() {
 
 function ArchiveCalendarLegend() {
   return (
-    <div className="mb-3 grid min-w-0 grid-cols-2 gap-1.5 text-[10px] font-bold text-white/46 sm:flex sm:flex-wrap sm:items-center">
+    <div className="practiceKey mb-3 grid min-w-0 grid-cols-2 gap-1.5 text-[10px] font-bold text-white/46 sm:flex sm:flex-wrap sm:items-center">
       <CalendarLegendItem
         label="Ready to play"
         className="border-white bg-white"
