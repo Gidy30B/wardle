@@ -139,7 +139,7 @@ export default function ReactGamePlaySurface({
           <div className="flex items-start justify-between gap-4">
             <WardleLogo size="sm" />
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {streakValue != null ? <Pill tone="amber">{iconSet.streak}<span>{streakValue}</span></Pill> : null}
+              {streakValue != null ? <div data-play-streak className="lg:hidden"><Pill tone="amber">{iconSet.streak}<span>{streakValue}</span></Pill></div> : null}
               {roundViewModel.elapsedTimeText ? (
                 <Pill tone="navy">{roundViewModel.elapsedTimeText}</Pill>
               ) : null}

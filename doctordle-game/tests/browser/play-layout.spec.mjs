@@ -17,6 +17,14 @@ for (const state of ['active', 'waiting', 'completed']) {
         }
         return null
       })).toBeNull()
+      const rank = page.locator('[data-play-rank]')
+      await expect(page.locator('[data-sidebar-progress]')).toBeVisible({ visible: width >= 1024 && width < 1280 })
+      await expect(page.locator('[data-play-streak]')).toBeVisible({ visible: width < 1024 })
+      await expect(rank).toBeVisible({ visible: width >= 1280 })
+      if (width >= 1280) {
+        await expect(rank.locator('b').first()).toHaveText('4')
+        await expect(rank.getByText('Level 4')).toBeVisible()
+      }
       const primary = scroll.getByRole('button', {name: /^(Start practice|Play next case|Play archive case)$/})
       await expect(primary).toHaveCount(state === 'active' ? 0 : 1)
       if (state !== 'active') await expect(primary).toBeInViewport()
