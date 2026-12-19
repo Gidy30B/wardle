@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useMemo, useState, type ReactNode } from "react";
+import { SpecialtyIcon } from "../../../specialties/SpecialtyIcon";
 import { coerceStructuredExplanation } from "../../../../gameExplanation";
 import type { ClinicalClue, LearnLibraryCase } from "../../../../game.types";
 import type {
@@ -114,6 +115,8 @@ export function DiagnosisRecallSurface({
     updater: (current: LearnReviewState) => LearnReviewState,
   ) => void;
 }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [desktop, setDesktop] = useState(false);
   const [recallPhase, setRecallPhase] = useState<
     "question" | "answer" | "complete"
   >("question");
@@ -155,7 +158,7 @@ export function DiagnosisRecallSurface({
     () => sortClues(item.case.clues),
     [item.case.clues],
   );
-  const remainingClues = Math.max(0, sortedClues.length - visibleClueCount);
+
   const matchingOptions = useMemo(() => {
     const registryOptions = searchDiagnosisAutocomplete(
       diagnosisIndex,
@@ -237,9 +240,25 @@ export function DiagnosisRecallSurface({
     setRecallPhase("complete");
   };
 
-  if (recallPhase === "complete") {
+  const complete = recallPhase === "complete";
+  useEffect(() => {
+    const node = host.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const screen = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(screen.matches && node.clientWidth >= 900);
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    screen.addEventListener("change", update);
+    update();
+    return () => {
+      observer.disconnect();
+      screen.removeEventListener("change", update);
+    };
+  }, [complete]);
+
+  if (complete) {
     return (
-      <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#0e0f1a] px-4">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-y-auto bg-[#0e0f1a] px-4 lg:mx-auto lg:w-full lg:max-w-xl lg:overflow-y-auto">
         <RecallCompletionScreen
           queue={allCases}
           reviewStateByCaseKey={reviewStateByCaseKey}
@@ -249,59 +268,23 @@ export function DiagnosisRecallSurface({
     );
   }
 
-  return (
-    <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#0e0f1a]">
-      <div className="shrink-0 border-b border-white/[0.07] bg-[#11121e] px-4 pb-3 pt-3.5">
-        <div className="mb-3 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowExitConfirm(true)}
-            aria-label="Exit recall"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.1] bg-white/[0.04] font-bold text-white/40 transition hover:bg-white/[0.07] active:scale-[0.97]"
-          >
-            ×
-          </button>
-          <span className="min-w-0 flex-1 text-center font-brand-mono text-[10px] font-bold uppercase tracking-[0.18em] text-white/28">
-            Adaptive recall
-          </span>
-          <span className="shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-brand-mono text-[9px] font-bold text-white/30">
-            {ratedCount}/{queueSize}
-          </span>
-        </div>
-
-        <RecallProgressTrack
-          queue={allCases}
-          queueIndex={queueIndex}
-          queueSize={queueSize}
-          reviewStateByCaseKey={reviewStateByCaseKey}
-        />
-      </div>
-
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5">
-        {recallPhase === "question" ? (
-          <RecallQuestionContent
-            item={item}
-            sortedClues={sortedClues}
-            visibleClueCount={visibleClueCount}
-          />
-        ) : (
+  const answer = (
           <RecallAnswerCard
             key={`${item.dailyCaseId}-answer`}
             item={item}
+            inlineRating={desktop}
             committedAnswer={committedAnswer}
             wasCorrect={wasCorrect}
             reviewState={reviewState}
             onRateConfidence={rateRecallConfidence}
           />
-        )}
-      </div>
-
-      {recallPhase === "question" ? (
+  );
+  const composer = (
         <RecallAnswerComposer
           query={query}
           selectedOption={selectedOption}
           matchingOptions={matchingOptions}
-          remainingClues={remainingClues}
+          remainingClues={0}
           canCommit={Boolean(committedLabel)}
           onChangeQuery={(value) => {
             setQuery(value);
@@ -318,7 +301,8 @@ export function DiagnosisRecallSurface({
           }
           onCommit={handleCommitAnswer}
         />
-      ) : (
+  );
+  const footer = (
         <RecallAnswerFooter
           canAdvance={canAdvanceFromAnswer}
           isFinal={isFinalCase}
@@ -327,11 +311,37 @@ export function DiagnosisRecallSurface({
           onNext={goNext}
           onPrevious={goPrevious}
         />
-      )}
+  );
 
+  return (
+    <div ref={host} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#0e0f1a]">
+      <RecallWorkspace
+        key={item.sessionId}
+        desktop={desktop}
+        specialty={getCaseSpecialty(item).label}
+        position={queueIndex + 1}
+        total={queueSize}
+        clues={sortedClues}
+        shown={visibleClueCount}
+        onReveal={() => setVisibleClueCount((n) => Math.min(n + 1, sortedClues.length))}
+        onExit={() => setShowExitConfirm(true)}
+        reviewing={recallPhase === "answer"}
+        panel={recallPhase === "answer" ? <>{answer}{desktop && footer}</> : composer}
+        ratingBar={
+          <RecallRatingBar
+            selected={hasRatedCurrentCard ? reviewState.confidence : undefined}
+            onRate={rateRecallConfidence}
+            onRetry={resetCard}
+            onPrevious={onPrevious ? goPrevious : undefined}
+            onNext={goNext}
+            canAdvance={canAdvanceFromAnswer}
+            isFinal={isFinalCase}
+          />
+        }
+      />
       {showExitConfirm && (
         <div className="wardle-learn-fade absolute inset-0 z-50 flex items-end justify-center bg-black/60 px-5 pb-8">
-          <div className="wardle-learn-slide-up w-full rounded-[22px] border border-white/[0.1] bg-[#1a1b2c] p-5">
+          <div className="wardle-learn-slide-up max-h-full overflow-y-auto w-full lg:max-w-md rounded-[22px] border border-white/[0.1] bg-[#1a1b2c] p-5">
             <p className="text-[15px] font-black text-white/90">
               Exit review queue?
             </p>
@@ -586,7 +596,7 @@ export function RecallAnswerComposer({
   const showOptions = query.trim().length > 0 && matchingOptions.length > 0;
 
   return (
-    <div className="shrink-0 border-t border-[rgba(0,180,166,0.14)] bg-[#11121e]/95 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-3 shadow-[0_-18px_45px_rgba(0,0,0,0.28)] backdrop-blur">
+    <div className="group-[.recall-mobile]/mobile:p-0 group-[.recall-mobile]/mobile:border-none group-[.recall-mobile]/mobile:shadow-none shrink-0 border-t border-[rgba(0,180,166,0.14)] bg-[#11121e]/95 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-3 shadow-[0_-18px_45px_rgba(0,0,0,0.28)] backdrop-blur">
       {remainingClues > 0 && (
         <button
           type="button"
@@ -611,7 +621,7 @@ export function RecallAnswerComposer({
       )}
 
       {showOptions && (
-        <div className="mb-2 overflow-hidden rounded-[14px] border border-[rgba(0,180,166,0.16)] bg-[#191b2a]">
+        <div className="mb-2 max-h-[var(--recall-list-height,180px)] overflow-y-auto overscroll-contain rounded-[14px] border border-[rgba(0,180,166,0.16)] bg-[#191b2a]">
           {matchingOptions.map((option, index) => {
             const active = selectedOption?.id === option.id;
             return (
@@ -644,7 +654,7 @@ export function RecallAnswerComposer({
       )}
 
       <div
-        className={`flex h-[52px] items-stretch overflow-hidden rounded-[15px] border transition-colors ${
+        className={`flex h-[52px] items-stretch overflow-hidden group-[.recall-desk]/desk:h-auto group-[.recall-desk]/desk:flex-col group-[.recall-desk]/desk:gap-3 group-[.recall-desk]/desk:overflow-visible group-[.recall-desk]/desk:border-none group-[.recall-desk]/desk:bg-transparent rounded-[15px] border transition-colors ${
           canCommit
             ? "border-[rgba(0,180,166,0.34)] bg-[rgba(0,180,166,0.06)]"
             : "border-white/[0.09] bg-[#191b2a]"
@@ -656,18 +666,19 @@ export function RecallAnswerComposer({
           onKeyDown={(event) => {
             if (event.key === "Enter" && canCommit) onCommit();
           }}
+          aria-label="Your diagnosis"
           placeholder="Enter diagnosis…"
           autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent px-4 text-[14px] font-bold text-[var(--wardle-color-mint)] outline-none placeholder:text-white/24"
+          className="min-w-0 flex-1 bg-transparent px-3 text-base focus:ring-2 focus:ring-inset focus:ring-teal-300 font-bold text-[var(--wardle-color-mint)] outline-none placeholder:text-white/60 group-[.recall-desk]/desk:min-h-14 group-[.recall-desk]/desk:rounded-xl group-[.recall-desk]/desk:border group-[.recall-desk]/desk:border-slate-600 group-[.recall-desk]/desk:bg-[#101421]"
         />
-        <div className="my-[10px] w-px shrink-0 bg-white/[0.09]" />
+        <div className="my-[10px] w-px shrink-0 bg-white/[0.09] group-[.recall-desk]/desk:hidden" />
         <button
           type="button"
           onClick={onCommit}
           disabled={!canCommit}
-          className={`shrink-0 px-5 text-[13px] font-black tracking-[0.01em] transition disabled:opacity-30 active:scale-[0.97] ${
+          className={`shrink-0 px-5 text-[13px] font-black tracking-[0.01em] group-[.recall-desk]/desk:min-h-12 group-[.recall-desk]/desk:rounded-xl group-[.recall-desk]/desk:bg-teal-300 group-[.recall-desk]/desk:text-base group-[.recall-desk]/desk:text-teal-950 transition disabled:opacity-30 active:scale-[0.97] ${
             canCommit
-              ? "bg-[var(--wardle-color-teal)] text-white"
+              ? "bg-teal-300 text-teal-950"
               : "text-white/30"
           }`}
         >
@@ -675,7 +686,7 @@ export function RecallAnswerComposer({
         </button>
       </div>
 
-      <p className="mt-2 text-center font-brand-mono text-[10px] text-white/22">
+      <p className="mt-2 text-center font-brand-mono text-[10px] text-white/65 group-[.recall-mobile]/mobile:hidden">
         {canCommit
           ? "Submit locks your answer"
           : "Commit a diagnosis when ready"}
@@ -812,6 +823,7 @@ export function RecallClueCard({
 // ─── RecallAnswerCard ─────────────────────────────────────────────────────────
 
 export function RecallAnswerCard({
+  inlineRating = true,
   item,
   committedAnswer,
   wasCorrect,
@@ -819,6 +831,7 @@ export function RecallAnswerCard({
   onRateConfidence,
 }: {
   item: LearnLibraryCase;
+  inlineRating?: boolean;
   committedAnswer: string;
   wasCorrect: boolean;
   reviewState: LearnReviewState;
@@ -873,7 +886,7 @@ export function RecallAnswerCard({
           >
             {wasCorrect ? "Correct" : "Incorrect"}
           </p>
-          <p className="mt-0.5 truncate text-[13px] text-white/50">
+          <p className="mt-0.5 break-words text-[13px] text-white/50">
             You answered:{" "}
             <span className="font-bold text-white/80">{committedAnswer}</span>
           </p>
@@ -1011,10 +1024,10 @@ export function RecallAnswerCard({
         </RecallDisclosure>
       ) : null}
 
-      <RecallConfidenceRater
+      {inlineRating && <RecallConfidenceRater
         reviewState={reviewState}
         onRate={onRateConfidence}
-      />
+      />}
     </section>
   );
 }
@@ -1168,7 +1181,7 @@ export function RecallConfidenceRater({
         </p>
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-white/[0.06] p-0">
+      <div className="grid grid-cols-4 divide-x divide-white/[0.06] p-0 group-[.recall-desk]/desk:grid-cols-2 group-[.recall-desk]/desk:gap-1 group-[.recall-desk]/desk:p-1">
         {(Object.keys(CONFIDENCE_COPY) as LearnConfidence[]).map(
           (confidence) => (
             <RecallConfidenceButton
@@ -1264,6 +1277,7 @@ export function RecallConfidenceButton({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`relative flex flex-col items-center gap-2 pb-4 pt-3.5 text-center transition active:scale-[0.97] ${
         active ? bgActive : "hover:bg-white/[0.03]"
       }`}
@@ -1300,3 +1314,191 @@ export function RecallConfidenceButton({
 }
 
 // ─── Desktop header ───────────────────────────────────────────────────────────
+
+const deskIllustrations: Record<string, string> = {
+  cardiology: 'M67 44Q41 35 32 65T41 126Q71 166 121 170Q150 135 145 95Q142 64 108 57L96 78Q72 82 67 44ZM73 68Q60 4 118 26L126 47Q99 39 94 68M77 34L71 15M89 26L87 7M103 24L108 8M49 49L45 26L58 23L64 45M93 78Q90 47 144 37L149 50Q113 58 110 74M38 115Q52 76 89 83T128 160M89 83L75 105L49 119M75 105L82 134L95 149M82 134L65 131M111 101L128 106L141 125M111 101L106 124L116 139M44 76Q50 52 68 64M51 92L66 82',
+  neurology: 'M89 30Q65 5 50 34Q25 37 26 63Q1 83 22 107Q16 136 48 137Q65 168 90 143Q113 170 132 140Q164 139 157 109Q175 86 154 65Q162 39 129 32Q111 6 89 30L90 143M50 34Q44 53 64 56T74 89M26 63Q47 64 47 88T70 103M22 107Q36 89 51 110T48 137M89 58Q67 54 68 37M90 122Q66 111 65 139M129 32Q137 50 117 62T115 92M154 65Q134 70 132 87T109 112M157 109Q137 89 126 116T132 140M90 57Q112 60 108 38M90 124Q108 115 110 140',
+  endocrinology: 'M74 39L73 154M106 39L107 154M73 48H106M73 59H106M73 70H106M73 81H106M73 116H106M73 127H106M73 138H106M72 85C36 9 10 39 34 113C49 156 76 154 74 109Q90 103 106 109C116 157 145 141 153 85C161 20 130 40 107 85ZM43 65Q70 81 63 126M134 62Q110 82 119 126M50 101L60 95M130 87L118 98M89 39L90 20',
+};
+
+function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues, shown, onReveal, onExit, reviewing, panel }: {
+  desktop: boolean;
+  ratingBar: ReactNode;
+  specialty: string;
+  position: number;
+  total: number;
+  clues: ClinicalClue[];
+  shown: number;
+  onReveal: () => void;
+  onExit: () => void;
+  reviewing: boolean;
+  panel: ReactNode;
+}) {
+  const illustration = deskIllustrations[specialty.toLowerCase()];
+  const count = Math.min(shown, clues.length);
+  const scroll = useRef<HTMLDivElement>(null);
+  const current = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reviewing || shown <= 1) scroll.current?.scrollTo(0, 0);
+    else current.current?.scrollIntoView({ block: "nearest" });
+  }, [shown, reviewing]);
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = frame.current;
+    const viewport = window.visualViewport;
+    if (desktop || !node || !viewport) return;
+    // Keep the dock above mobile keyboards that resize only the visual viewport.
+    const fit = () => {
+      if (viewport.scale !== 1) return;
+      const top = node.getBoundingClientRect().top;
+      const available = Math.max(0, viewport.height - Math.max(0, top - viewport.offsetTop));
+      node.style.maxHeight = available + "px";
+      node.style.setProperty("--recall-list-height", Math.max(46, Math.min(155, available * 0.55 - 135)) + "px");
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+      node.style.maxHeight = "";
+      node.style.removeProperty("--recall-list-height");
+    };
+  }, [desktop]);
+
+  const sheet = (
+          <article className="overflow-hidden rounded-3xl border border-teal-200/20 bg-gradient-to-br from-[#163235] to-[#131c28] px-4 pb-2 pt-4 sm:px-7 sm:pb-5 sm:pt-7 shadow-[0_5px_0_#214143,0_10px_0_#13292e]">
+            <header className="flex items-center justify-between gap-3 border-b border-teal-100/15 pb-4">
+              <span className="rounded-full bg-teal-200/10 min-w-0 break-words px-3 py-1.5 text-sm font-bold text-teal-200">{specialty}</span>
+              <span className="shrink-0 font-brand-mono text-xs uppercase tracking-widest text-slate-300">Case file / {String(position).padStart(2,"0")}</span>
+            </header>
+            <div className="flex items-center gap-2 py-5 sm:gap-3 sm:py-8">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-brand-mono text-xs font-bold uppercase tracking-widest text-teal-200">01 · Presentation</h2>
+                <p className="mt-3 break-words font-serif text-[22px] sm:text-[clamp(24px,2.1vw,32px)] leading-[1.32] text-[#f1faf6]">{clues[0]?.value || "No presentation available"}</p>
+              </div>
+              {illustration ? (
+                <svg className="w-[25%] shrink-0 sm:w-[28%] -rotate-6 text-teal-300" aria-hidden="true" viewBox="0 0 180 190" fill="none" stroke="currentColor">
+                  <circle cx="90" cy="93" r="77" strokeDasharray="1 5" opacity=".6" />
+                  <path d={illustration} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" fill="currentColor" fillOpacity=".08" />
+                </svg>
+              ) : <SpecialtyIcon specialty={specialty} className="size-14 shrink-0 sm:size-20 text-teal-200/60" />}
+            </div>
+            <div aria-live="polite">
+              {clues.slice(1).map((clue, index) => {
+                const visible = reviewing || index + 1 < count;
+                return (
+                  <div key={clue.id} ref={index + 2 === count ? current : undefined} className="flex items-center gap-2 sm:gap-4 border-t border-dashed border-white/20 py-3 sm:py-5">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full border border-white/20 font-brand-mono text-xs text-teal-100">{String(index + 2).padStart(2, "0")}</span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-bold text-slate-200">{visible ? CLUE_TYPE_COPY[clue.type].label : "Clue " + (index + 2)}</h3>
+                      {visible && <p className="mt-1 break-words text-base leading-7 text-slate-200">{clue.value}</p>}
+                    </div>
+                    {!visible && index + 1 === count && <button type="button" onClick={onReveal} aria-label={"Reveal clue " + (index + 2)} className="min-h-11 rounded-xl border border-teal-200/30 bg-teal-200/10 px-4 font-bold text-teal-200 hover:bg-teal-200/20">Reveal +</button>}
+                  </div>
+                );
+              })}
+            </div>
+          </article>
+  );
+
+  if (!desktop) {
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col bg-[#0e101b] text-white [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-300">
+        <header className="shrink-0 border-b border-white/10 bg-[#111522] px-4 pb-2 pt-[max(6px,env(safe-area-inset-top))]">
+          <div className="mx-auto flex max-w-xl items-center gap-3">
+            <h1 className="flex-1 text-[17px] font-extrabold tracking-tight">Practice recall</h1>
+            <span className="font-brand-mono text-xs text-teal-200">Case {position}/{total}</span>
+            <button type="button" className="size-11 rounded-xl border border-white/10 text-xl text-slate-200" aria-label="Exit recall" onClick={onExit}>×</button>
+          </div>
+          <div className="mx-auto mt-2 h-1 max-w-xl overflow-hidden rounded-full bg-white/10">
+            <div className="h-full bg-teal-300" style={{width: (position / Math.max(total, 1)) * 100 + "%"}} />
+          </div>
+        </header>
+        <div ref={scroll} data-recall-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-7 pt-4">
+          <div className="mx-auto max-w-xl">
+            {reviewing ? <><div className="mb-3 text-xs font-bold tracking-wider text-teal-200">CASE REVIEW · {count} / {clues.length} CLUES USED</div>{panel}</> : sheet}
+          </div>
+        </div>
+        <div data-recall-dock="" className="max-h-[55%] shrink-0 overflow-y-auto overscroll-contain border-t border-teal-200/20 bg-[#11121e] pb-[max(10px,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_#0002]">
+          <div className="mx-auto max-w-xl">
+            {reviewing ? ratingBar : (
+              <div className="group/mobile recall-mobile px-3 pt-2">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h2 className="font-bold">Your diagnosis</h2>
+                  <span className="text-xs text-teal-200">{count} of {clues.length} clues</span>
+                </div>
+                {panel}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[radial-gradient(ellipse_at_70%_0%,#15323788,transparent_60%)] text-white [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-300">
+      <div className="mx-auto max-w-[1180px] px-8 py-9">
+        <header className="mb-7 flex items-center justify-between gap-6">
+          <h1 className="text-4xl font-black tracking-tight">Practice recall</h1>
+          <div className="ml-auto w-44">
+            <p className="font-brand-mono text-xs uppercase tracking-widest text-slate-300">Case {position} of {total}</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-teal-300" style={{width: (position / Math.max(total, 1)) * 100 + "%"}} />
+            </div>
+          </div>
+          <button type="button" className="min-h-11 rounded-xl border border-white/15 px-4 font-bold text-slate-200 hover:bg-white/10" onClick={onExit}>Exit recall</button>
+        </header>
+        <div className="grid grid-cols-[minmax(0,1.42fr)_minmax(358px,1fr)] items-start gap-6">
+          {sheet}
+          <section className="group/desk recall-desk min-w-0 rounded-3xl border border-white/10 bg-[#191d2b] p-5 shadow-xl [&_input]:text-base [&_input]:placeholder:text-slate-400 [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal-300 [&_button_span]:text-slate-200 [&_button:disabled]:opacity-60">
+            <div className="mb-4 flex items-center justify-between gap-2 font-brand-mono text-xs uppercase tracking-wider text-teal-200">
+              <span>{reviewing ? "Case review" : "Your diagnosis"}</span>
+              <span className="text-slate-300">{count} of {clues.length} clues used</span>
+            </div>
+            {!reviewing && <>
+              <h2 className="text-2xl font-bold tracking-tight">What fits best?</h2>
+              <p className="mb-5 mt-2 text-sm text-slate-300">{count < clues.length ? "Try answering before the next clue." : "Choose the most likely diagnosis."}</p>
+            </>}
+            <div className="rounded-2xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-200 [&>div]:rounded-2xl [&>div>p]:text-slate-300">{panel}</div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RecallRatingBar({selected, onRate, onRetry, onPrevious, onNext, canAdvance, isFinal}: {
+  selected?: LearnConfidence | null;
+  onRate: (value: LearnConfidence) => void;
+  onRetry: () => void;
+  onPrevious?: () => void;
+  onNext: () => void;
+  canAdvance: boolean;
+  isFinal: boolean;
+}) {
+  return (
+    <div className="px-3 pt-2">
+      <p className="mb-2 text-sm font-bold">How well did you recall this?</p>
+      <div role="group" aria-label="Recall confidence" className="grid grid-cols-4 gap-1.5">
+        {(["again", "hard", "good", "easy"] as const).map((grade) => {
+          const days = CONFIDENCE_REVIEW_DAYS[grade];
+          return (
+            <button type="button" key={grade} onClick={() => onRate(grade)} aria-pressed={selected === grade}
+              className="min-h-14 rounded-xl border border-white/15 bg-white/5 py-1 text-sm font-bold aria-pressed:border-teal-300 aria-pressed:bg-teal-300/15 aria-pressed:text-teal-200">
+              {CONFIDENCE_COPY[grade].label}
+              <span className="block text-xs font-normal text-slate-300">{days} {days === 1 ? "day" : "days"}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex gap-2">
+        {onPrevious && <button type="button" onClick={onPrevious} aria-label="Previous case" className="size-11 rounded-xl border border-white/15">←</button>}
+        <button type="button" onClick={onRetry} className="min-h-11 rounded-xl border border-white/15 px-4 text-sm font-bold">Retry</button>
+        <button type="button" disabled={!canAdvance} onClick={onNext} className="min-h-11 flex-1 rounded-xl bg-teal-300 px-2 text-sm font-bold text-teal-950 disabled:bg-white/10 disabled:text-slate-300">
+          {canAdvance ? (isFinal ? "Finish session" : "Next case →") : "Select a rating"}
+        </button>
+      </div>
+    </div>
+  );
+}
