@@ -145,7 +145,40 @@ export function LearningStats(props: Props) {
   const [queue, setQueue] = useState<Entry[]>([]),
     [index, setIndex] = useState(0)
   const [stored, update] = useState(() => readLearnReviewState())
+  const tabBarRef = useRef<HTMLElement>(null)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const [tabEdges, setTabEdges] = useState({ left: false, right: false })
   const now = useToday()
+  const updateTabEdges = () => {
+    const element = tabBarRef.current
+    if (!element) return
+    setTabEdges({
+      left: element.scrollLeft > 1,
+      right: element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
+    })
+  }
+  useEffect(() => {
+    const element = tabBarRef.current
+    if (!element) return
+    const selected = tabRefs.current[tab]
+    if (selected) {
+      const left = selected.offsetLeft - element.scrollLeft
+      const right = left + selected.offsetWidth
+      if (left < 0) element.scrollBy({ left, behavior: 'smooth' })
+      else if (right > element.clientWidth) {
+        element.scrollBy({ left: right - element.clientWidth, behavior: 'smooth' })
+      }
+    }
+    updateTabEdges()
+  }, [tab])
+  useEffect(() => {
+    updateTabEdges()
+    const element = tabBarRef.current
+    if (!element) return
+    const onResize = () => updateTabEdges()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const all = useMemo(() => history(library?.cases ?? []), [library])
   const reviews = useMemo(
     () =>
@@ -329,15 +362,23 @@ export function LearningStats(props: Props) {
             </select>
           )}
         </div>
-        <nav aria-label="Learning stats sections">
+        <nav
+          ref={tabBarRef}
+          aria-label="Learning stats sections"
+          data-fade-left={tabEdges.left || undefined}
+          data-fade-right={tabEdges.right || undefined}
+          onScroll={updateTabEdges}
+        >
           {sections.map((s, i) => {
             const Icon = icons[i]
             return (
               <button
                 key={s}
+                ref={(element) => {
+                  tabRefs.current[i] = element
+                }}
                 aria-pressed={tab === i}
-                onClick={(e) => {
-                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                onClick={() => {
                   go(i)
                 }}
               >
