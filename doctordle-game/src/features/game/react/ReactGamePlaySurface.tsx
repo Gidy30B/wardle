@@ -67,6 +67,10 @@ export default function ReactGamePlaySurface({
   const caseCode = roundViewModel.caseTrackDisplayLabel.toUpperCase()
   const isInteractive =
     roundViewModel.mode === 'PLAYING' || roundViewModel.mode === 'SUBMITTING'
+  const hasCaseSurface =
+    roundViewModel.mode === 'PLAYING' ||
+    roundViewModel.mode === 'SUBMITTING' ||
+    roundViewModel.mode === 'FINAL_FEEDBACK'
   const shareCardData =
     roundViewModel.mode === 'FINAL_FEEDBACK'
       ? buildShareCardDataFromRound(roundViewModel, {
@@ -152,18 +156,18 @@ export default function ReactGamePlaySurface({
                 What&apos;s the diagnosis?
               </h1>
             </div>
-            <div className="shrink-0 text-right">
+            {hasCaseSurface ? <div className="shrink-0 text-right">
               <p className="text-[10px] uppercase tracking-[0.16em] text-white/42">Attempts</p>
               <p className="mt-0.5 text-xl font-black text-[var(--wardle-color-mint)]">
                 {roundViewModel.attemptsCount}
                 <span className="ml-1 text-[13px] font-normal text-white/40">/6</span>
               </p>
-            </div>
+            </div> : null}
           </div>
 
-          <div className="mt-2.5">
+          {hasCaseSurface ? <div className="mt-2.5">
             <ReactGameProgress states={progressStates} />
-          </div>
+          </div> : null}
         </div>
       </header>
 
@@ -230,7 +234,7 @@ export default function ReactGamePlaySurface({
             />
           ) : null}
 
-          <section className="space-y-3">
+          {hasCaseSurface ? <section className="space-y-3">
             {Array.from({ length: clueCardCount }, (_, index) => {
               const clue = roundViewModel.visibleClues[index]
 
@@ -273,7 +277,7 @@ export default function ReactGamePlaySurface({
                 />
               )
             })}
-          </section>
+          </section> : null}
 
           {roundViewModel.attemptHistory.length > 0 ? (
             <section className="pt-1">

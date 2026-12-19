@@ -9,6 +9,7 @@ export type PracticeOutcome = {
 
 export type PracticeSession = {
   startedAt: string
+  lastActivityAt: string
   goal: 1 | 2 | 3 | 4 | 5
   completions: PracticeOutcome[]
 }
@@ -25,7 +26,7 @@ function validGoal(value: unknown): value is PracticeSession['goal'] {
 }
 
 export function emptyPracticeSession(now = new Date().toISOString()): PracticeSession {
-  return { startedAt: now, goal: 3, completions: [] }
+  return { startedAt: now, lastActivityAt: now, goal: 3, completions: [] }
 }
 
 export function readPracticeSession(userId: string | null | undefined, now = Date.now()): PracticeSession {
@@ -34,10 +35,12 @@ export function readPracticeSession(userId: string | null | undefined, now = Dat
     const raw = sessionStorage.getItem(key(userId))
     if (!raw) return emptyPracticeSession()
     const parsed = JSON.parse(raw) as Partial<PracticeSession>
-    const started = Date.parse(parsed.startedAt ?? '')
-    if (!Number.isFinite(started) || now - started >= TTL_MS) return emptyPracticeSession()
+    const lastActivityAt = parsed.lastActivityAt ?? parsed.startedAt
+    const lastActivity = Date.parse(lastActivityAt ?? '')
+    if (!Number.isFinite(lastActivity) || now - lastActivity >= TTL_MS) return emptyPracticeSession()
     return {
       startedAt: parsed.startedAt!,
+      lastActivityAt: lastActivityAt!,
       goal: validGoal(parsed.goal) ? parsed.goal : 3,
       completions: Array.isArray(parsed.completions) ? parsed.completions : [],
     }
@@ -57,7 +60,11 @@ export function writePracticeSession(userId: string | null | undefined, session:
 
 export function recordPracticeCompletion(session: PracticeSession, outcome: PracticeOutcome): PracticeSession {
   if (session.completions.some((item) => item.sessionId === outcome.sessionId)) return session
-  return { ...session, completions: [...session.completions, outcome] }
+  return { ...session, lastActivityAt: outcome.completedAt, completions: [...session.completions, outcome] }
+}
+
+export function touchPracticeSession(session: PracticeSession, now = new Date().toISOString()): PracticeSession {
+  return { ...session, lastActivityAt: now }
 }
 
 export function practiceSummary(session: PracticeSession) {

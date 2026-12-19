@@ -25,6 +25,7 @@ import {
   emptyPracticeSession,
   readPracticeSession,
   recordPracticeCompletion,
+  touchPracticeSession,
   writePracticeSession,
   type PracticeSession,
 } from '../features/game/practiceSession'
@@ -97,6 +98,7 @@ export default function GamePage() {
   const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
   const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession())
+  const practiceHydratedUserRef = useRef<string | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
@@ -119,12 +121,27 @@ export default function GamePage() {
   const organizationName = organizations.primaryOrganization?.name ?? null
 
   useEffect(() => {
+    practiceHydratedUserRef.current = userId ?? null
     setPracticeSession(readPracticeSession(userId))
   }, [userId])
 
   useEffect(() => {
+    if (practiceHydratedUserRef.current !== (userId ?? null)) return
     writePracticeSession(userId, practiceSession)
   }, [practiceSession, userId])
+
+  useEffect(() => {
+    if (!userId) return
+    const touch = () => setPracticeSession((current) => touchPracticeSession(current))
+    window.addEventListener('pointerdown', touch, { passive: true })
+    window.addEventListener('keydown', touch)
+    window.addEventListener('visibilitychange', touch)
+    return () => {
+      window.removeEventListener('pointerdown', touch)
+      window.removeEventListener('keydown', touch)
+      window.removeEventListener('visibilitychange', touch)
+    }
+  }, [userId])
 
   const isArchiveCompletion = archiveCatchUpActive && game.isFinalFeedback && Boolean(game.latestResult)
   useEffect(() => {
@@ -479,6 +496,9 @@ export default function GamePage() {
           archiveContinuation={archiveContinuation}
           archiveContext={archiveGameplayContext}
           practiceCard={practiceCard}
+          playerStats={userStats.report}
+          practiceSession={practiceSession}
+          onSetPracticeGoal={(goal) => setPracticeSession((current) => ({ ...current, goal }))}
         />
       ) : null}
 
