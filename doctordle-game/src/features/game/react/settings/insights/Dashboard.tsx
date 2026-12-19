@@ -2,20 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNo
 import { createPortal } from 'react-dom'
 import {
   ArrowRight,
-  Brain,
   CalendarDays,
   ChevronRight,
   Crosshair,
   Grid2X2,
-  HeartPulse,
   LayoutGrid,
   ScanSearch,
-  Stethoscope,
   X,
-  Wind,
-  Eye,
-  Baby,
-  Dna,
   Timer,
   Target,
   Layers,
@@ -24,6 +17,7 @@ import { SettingsShell } from '../components/SettingsShell'
 import { SettingsBackHeader } from '../components/SettingsBackHeader'
 import { StatsSettingsScreen } from '../screens/StatsSettingsScreen'
 import { DiagnosisRecallSurface } from '../../learn/recall/components'
+import { SpecialtyIcon } from '../../specialties/SpecialtyIcon'
 import {
   buildAdaptiveRecallQueue,
   createEmptyLearnReviewState,
@@ -58,22 +52,13 @@ import './insights.css'
 
 type Props = ComponentProps<typeof StatsSettingsScreen>
 const sections = ['Overview', 'Specialties', 'Efficiency', 'Exposure', 'Retention', 'Activity']
-const icons = [LayoutGrid, Stethoscope, ScanSearch, Grid2X2, Brain, CalendarDays]
+const icons = [LayoutGrid, Crosshair, ScanSearch, Grid2X2, Layers, CalendarDays]
 const palette = ['#fb9296', '#b6a2ff', '#54c9ff', '#ffb76d', '#6dd9c0', '#ef96d7', '#9babff']
 function specialty(x: Entry) {
   const d = x.case.diagnosis
   if (!x.case.specialty?.trim() && !(typeof d === 'object' && d?.specialty?.trim()))
     return 'Unclassified'
   return getCaseSpecialty(x).label
-}
-function symbol(name: string) {
-  if (/cardio/i.test(name)) return HeartPulse
-  if (/neuro|psych/i.test(name)) return Brain
-  if (/pulm|respir/i.test(name)) return Wind
-  if (/ophthal/i.test(name)) return Eye
-  if (/paed|pediat/i.test(name)) return Baby
-  if (/endocr/i.test(name)) return Dna
-  return Stethoscope
 }
 function Meter({ value, color }: { value: number; color?: string }) {
   return (
@@ -235,12 +220,11 @@ export function LearningStats(props: Props) {
   )
   function list(groups: Group[]) {
     return groups.map((g, i) => {
-      const Icon = symbol(g.name)
       const color = palette[i % palette.length]
       return (
         <button key={g.name} className="line" onClick={() => inspect(g.name, g.items)}>
           <span className="symbol" style={{ color, background: color + '17' }}>
-            <Icon />
+            <SpecialtyIcon specialty={g.name} />
           </span>
           <span className="grow">
             <span className="spread">
