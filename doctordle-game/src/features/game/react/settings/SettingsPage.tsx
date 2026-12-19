@@ -18,6 +18,7 @@ import { SettingsHomeScreen } from './screens/SettingsHomeScreen'
 import { LearningStats } from './insights/Dashboard'
 
 export default function SettingsPage({
+  initialScreen,
   currentStreak,
   bestStreak,
   xpTotal,
@@ -30,7 +31,7 @@ export default function SettingsPage({
 }: SettingsPageProps) {
   const { isLoaded, isSignedIn, signOut, userId } = useAuth()
   const { request } = useApi()
-  const [subScreen, setSubScreen] = useState<SettingsScreenId | null>(null)
+  const [subScreen, setSubScreen] = useState<SettingsScreenId | null>(initialScreen ?? null)
 
   const profileQuery = useQuery({
     queryKey: ['profile', 'me', userId],

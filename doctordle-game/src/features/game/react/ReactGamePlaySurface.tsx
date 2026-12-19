@@ -33,6 +33,7 @@ type ReactGamePlaySurfaceProps = {
   onSelectHighlightedSuggestion: () => boolean
   onSubmit: () => void
   onReload?: () => void
+  practicePanel?: ReactNode
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
   archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
 }
@@ -48,6 +49,7 @@ export default function ReactGamePlaySurface({
   onSelectHighlightedSuggestion,
   onSubmit,
   onReload,
+  practicePanel,
   archiveContinuation,
   archiveContext,
 }: ReactGamePlaySurfaceProps) {
@@ -67,6 +69,10 @@ export default function ReactGamePlaySurface({
   const caseCode = roundViewModel.caseTrackDisplayLabel.toUpperCase()
   const isInteractive =
     roundViewModel.mode === 'PLAYING' || roundViewModel.mode === 'SUBMITTING'
+  const hasCaseSurface =
+    roundViewModel.mode === 'PLAYING' ||
+    roundViewModel.mode === 'SUBMITTING' ||
+    roundViewModel.mode === 'FINAL_FEEDBACK'
   const shareCardData =
     roundViewModel.mode === 'FINAL_FEEDBACK'
       ? buildShareCardDataFromRound(roundViewModel, {
@@ -149,25 +155,25 @@ export default function ReactGamePlaySurface({
                 {archiveContext ? 'ARCHIVE' : caseCode}
               </p>
               <h1 className="mt-0.5 text-[17px] font-black text-[var(--wardle-color-mint)] sm:text-[17px]">
-                What&apos;s the diagnosis?
+                {roundViewModel.mode === 'WAITING' ? 'Practice' : roundViewModel.mode === 'FINAL_FEEDBACK' ? 'Case complete' : "What's the diagnosis?"}
               </h1>
             </div>
-            <div className="shrink-0 text-right">
+            {hasCaseSurface ? <div className="shrink-0 text-right">
               <p className="text-[10px] uppercase tracking-[0.16em] text-white/42">Attempts</p>
               <p className="mt-0.5 text-xl font-black text-[var(--wardle-color-mint)]">
                 {roundViewModel.attemptsCount}
                 <span className="ml-1 text-[13px] font-normal text-white/40">/6</span>
               </p>
-            </div>
+            </div> : null}
           </div>
 
-          <div className="mt-2.5">
+          {hasCaseSurface ? <div className="mt-2.5">
             <ReactGameProgress states={progressStates} />
-          </div>
+          </div> : null}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div key={practicePanel ? "continuation" : "case"} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 pb-6 sm:px-5">
           {roundViewModel.mode === 'LOADING' ? (
             <StateCard
@@ -190,7 +196,11 @@ export default function ReactGamePlaySurface({
             </div>
           ) : null}
 
-          {roundViewModel.mode === 'WAITING' ? (
+          {practicePanel}
+          {practicePanel && roundViewModel.mode === 'WAITING' && roundViewModel.waitingCountdownText ? (
+            <p className="text-center text-sm text-white/60">Next daily case in {roundViewModel.waitingCountdownText}</p>
+          ) : null}
+          {!practicePanel && roundViewModel.mode === 'WAITING' ? (
             <StateCard
               title={
                 archiveContinuation?.label === 'Resume case'
@@ -230,7 +240,7 @@ export default function ReactGamePlaySurface({
             />
           ) : null}
 
-          <section className="space-y-3">
+          {hasCaseSurface ? <section className="space-y-3">
             {Array.from({ length: clueCardCount }, (_, index) => {
               const clue = roundViewModel.visibleClues[index]
 
@@ -273,7 +283,7 @@ export default function ReactGamePlaySurface({
                 />
               )
             })}
-          </section>
+          </section> : null}
 
           {roundViewModel.attemptHistory.length > 0 ? (
             <section className="pt-1">

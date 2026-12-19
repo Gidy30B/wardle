@@ -7,6 +7,7 @@ import type {
 } from '../../../profile/profile.types'
 
 export type SettingsPageProps = {
+  initialScreen?: SettingsScreenId
   currentStreak: number | null
   bestStreak: number | null
   xpTotal: number | null

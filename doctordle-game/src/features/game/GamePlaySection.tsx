@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import PhaserGameSession from './phaser/PhaserGameSession'
 import type { PhaserGameSessionIntents, PhaserGameSessionSnapshot } from './phaser/gameSessionBridge'
 import { resolveGameStageFrame, resolveResponsiveGameLayout } from './gameLayout'
@@ -22,6 +22,7 @@ type GamePlaySectionProps = {
   onSubmit: () => void
   onContinue?: () => void
   onReload?: () => void
+  practicePanel?: ReactNode
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
   archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
   onOpenMenu: () => void
@@ -47,6 +48,7 @@ export default function GamePlaySection({
   onSubmit,
   onContinue,
   onReload,
+  practicePanel,
   archiveContinuation,
   archiveContext,
   onOpenMenu,
@@ -185,6 +187,7 @@ export default function GamePlaySection({
               onSelectHighlightedSuggestion={onSelectHighlightedSuggestion}
               onSubmit={onSubmit}
               onReload={onReload}
+              practicePanel={practicePanel}
               archiveContinuation={archiveContinuation}
               archiveContext={archiveContext}
             />

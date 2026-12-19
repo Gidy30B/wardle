@@ -30,7 +30,7 @@ export default function AppGameShell({
 }: AppGameShellProps) {
   const visibleStreak = getVisibleStreak(streak)
   const contentWidthClass =
-    activeTab === 'learn' ? 'max-w-none' : 'max-w-5xl'
+    activeTab === 'learn' ? 'max-w-none' : activeTab === 'play' ? 'max-w-[1160px]' : 'max-w-5xl'
 
   return (
     <div className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-[var(--wardle-color-charcoal)] text-[var(--wardle-color-mint)]">
