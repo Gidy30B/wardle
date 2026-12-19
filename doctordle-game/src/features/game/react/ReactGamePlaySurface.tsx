@@ -173,7 +173,7 @@ export default function ReactGamePlaySurface({
         </div>
       </header>
 
-      <div key={practicePanel ? "continuation" : "case"} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto">
+      <div key={roundViewModel.caseId ?? 'no-case'} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 pb-6 sm:px-5">
           {roundViewModel.mode === 'LOADING' ? (
             <StateCard
