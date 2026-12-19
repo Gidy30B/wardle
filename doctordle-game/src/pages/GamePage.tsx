@@ -85,6 +85,7 @@ function buildLearnLibraryWithStats<T extends { performanceSummary?: unknown }>(
 export default function GamePage() {
   const { userId } = useAuth()
   const initialRouteRef = useRef(getInitialRouteState())
+  const [showStatsOnEntry, setShowStatsOnEntry] = useState(false)
   const [activeTab, setActiveTab] = useState<AppGameTab>(
     initialRouteRef.current.activeTab,
   )
@@ -246,6 +247,7 @@ export default function GamePage() {
   }, [currentArchiveDailyCaseId])
 
   const navigateToTab = (tab: AppGameTab) => {
+    setShowStatsOnEntry(false)
     setActiveTab(tab)
     if (tab === 'archive') {
       setArchiveCatchUpActive(false)
@@ -447,16 +449,24 @@ export default function GamePage() {
     hasContinuation: Boolean(continuationCandidate),
     recommendationError: Boolean(recommendation.error),
     temporarilyUnavailable: recommendation.temporarilyUnavailable,
-    exhausted: recommendation.exhausted && game.isBlocked,
-    noDailyScheduled: game.isBlocked && !selectedDailyCaseId && !recommendation.error && !recommendation.temporarilyUnavailable && !recommendation.exhausted,
+    exhausted: recommendation.exhausted && game.isWaiting,
+    noDailyScheduled: game.isWaiting && !selectedDailyCaseId,
   })
+  const waitingForDaily = presentationState === 'no-daily' && !archiveCatchUpActive
+  const completed = presentationState === 'daily-completed' || presentationState === 'archive-completed'
   const practiceCard =
-    presentationState === 'exhausted' && !archiveCatchUpActive
-      ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => setActiveTab('learn'), onViewProgress: () => setActiveTab('learn') }
-      : (presentationState === 'daily-completed' || presentationState === 'archive-completed') && !isResultModalOpen && continuationCandidate
-        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSessionForUser, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: setPracticeGoal }
-      : presentationState === 'archive-resume' && archiveContinuation
-        ? { mode: 'practice' as const, candidate: continuationCandidate, session: practiceSessionForUser, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: setPracticeGoal }
+    presentationState === 'exhausted' && !archiveCatchUpActive && !selectedDailyCaseId
+      ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => navigateToTab('learn'), onViewProgress: () => navigateToTab('learn') }
+      : (waitingForDaily || completed) && !isResultModalOpen && continuationCandidate
+        ? {
+            mode: waitingForDaily ? 'practice' as const : archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const,
+            candidate: continuationCandidate,
+            session: practiceSessionForUser,
+            onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId),
+            onReview: browseArchive,
+            onViewProgress: () => navigateToTab('learn'),
+            onSetGoal: setPracticeGoal,
+          }
         : undefined
 
   return (
@@ -517,6 +527,7 @@ export default function GamePage() {
           }}
           onOpenLearningStats={() => {
             setIsResultModalOpen(false)
+            setShowStatsOnEntry(true)
             setActiveTab('settings')
             window.history.pushState(null, '', '/')
           }}
@@ -571,6 +582,7 @@ export default function GamePage() {
 
       {activeTab === 'settings' ? (
         <SettingsPage
+          initialScreen={showStatsOnEntry ? "stats" : undefined}
           currentStreak={currentStreak}
           bestStreak={bestStreak}
           xpTotal={shellXpTotal}

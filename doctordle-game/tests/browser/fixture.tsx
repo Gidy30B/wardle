@@ -1,3 +1,4 @@
+import AppGameShell from '../../src/features/game/react/AppGameShell'
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -24,6 +25,20 @@ const recommendation = { dailyCaseId: 'assignment-december', releaseDate: '2025-
 function viewModel(mode: 'WAITING' | 'FINAL_FEEDBACK' | 'PLAYING') {
   const isPlaying = mode === 'PLAYING'
   return { mode, loopState: mode === 'WAITING' ? 'waiting_next_case' : mode === 'PLAYING' ? 'playing' : 'round_complete', sessionId: 'session-archive', caseId: 'daily-case', casePublicNumber: 42, caseDisplayLabel: 'Archive fixture', caseTrackDisplayLabel: 'Archive', isLoading: false, totalClues: 6, revealedClueCount: isPlaying ? 1 : 0, cluesRemaining: isPlaying ? 5 : 6, visibleClues: isPlaying ? [{ id: 'clue-1', type: 'symptom', value: 'Patient has progressive exertional dyspnoea.', isNewest: true }] : [], guess: '', selectedSuggestion: null, selectedDiagnosisLabel: null, suggestions: [], suggestionsStatus: 'idle', suggestionsStatusLabel: null, highlightedSuggestionIndex: -1, canEditGuess: isPlaying, canSubmit: false, submitDisabled: true, latestAttempt: null, attemptHistory: [], attemptsCount: 0, resultAttemptsUsed: mode === 'FINAL_FEEDBACK' ? 3 : null, resultCluesUsed: mode === 'FINAL_FEEDBACK' ? 3 : null, resultWasCorrect: mode === 'FINAL_FEEDBACK' ? true : null, latestResult: null, feedbackLabel: null, finalDiagnosis: null, finalExplanation: null, outcomeTone: null, reward: { status: 'idle' }, elapsedSeconds: 0, elapsedTimeText: null, waitingCountdownText: '02:00:00', nextCaseAction: mode === 'FINAL_FEEDBACK' ? { kind: 'countdown', countdownText: '02:00:00' } : { kind: 'none' }, unavailableReason: null, canRetry: false, canOpenExplanation: false, explanationAvailable: false, diagnosisInputMode: 'registry', diagnosisSubmitMode: 'submit', dictionaryAvailability: 'available', diagnosisStatusLabel: null, diagnosisStatusTone: 'neutral', submitPromptLabel: null, hud: { statusLabel: null, xpTotal: null, level: null, viabilityRemaining: 6, viabilityTotal: 6 } } as any
+}
+
+const noop=()=>{}
+function PlayLayoutFixture(){
+ const scenario = new URLSearchParams(location.search).get('scenario')?.slice(7)
+ const [goal,set]=useState(3)
+ const mode=scenario==='active'?'PLAYING':scenario==='completed'?'FINAL_FEEDBACK':'WAITING'
+ const vm=viewModel(mode)
+ vm.caseTrackDisplayLabel='Daily'
+ if(mode==='FINAL_FEEDBACK'){vm.visibleClues=viewModel('PLAYING').visibleClues;vm.attemptsCount=3;vm.revealedClueCount=1}
+ const session={ownerUserId:'test',goal,completions:[1,2].map(n=>({sessionId:'s'+n,dailyCaseId:'c'+n,solved:n===1,attempts:n+1,completedAt:new Date().toISOString(),specialty:'Neurology'}))}
+ const c={label:'Play next case',onOpen:noop,onBrowse:noop}
+ const props:any={iconSet:APP_ICONS,roundViewModel:vm,isResultModalOpen:false,currentStreak:3,organizationName:null,archiveContinuation:mode==='PLAYING'?undefined:c,practiceCard:scenario!=='active'?{mode:scenario==='waiting'?'practice':'daily-completed',candidate:recommendation,session,onPrimary:noop,onReview:noop,onViewProgress:noop,onSetGoal:set}:undefined,playerStats:{...archiveStats,progress:{...archiveStats.progress,rank:"Registrar"}},practiceSession:session,onSetPracticeGoal:set,onOpenLearningStats:noop}
+ return <AppGameShell activeTab="play" canOpenLearn onChangeTab={noop} showPwaInstallBannerAfterCase={false} streak={3} xpTotal={1240}><PlayTabPage {...props}/></AppGameShell>
 }
 
 function Fixture() {
@@ -108,4 +123,4 @@ function NativeEngineFixture({ resume }: { resume: boolean }) {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}><Fixture /></QueryClientProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={queryClient}>{scenario?.startsWith('layout-') ? <PlayLayoutFixture /> : <Fixture />}</QueryClientProvider></StrictMode>)

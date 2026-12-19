@@ -33,6 +33,7 @@ type ReactGamePlaySurfaceProps = {
   onSelectHighlightedSuggestion: () => boolean
   onSubmit: () => void
   onReload?: () => void
+  practicePanel?: ReactNode
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
   archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
 }
@@ -48,6 +49,7 @@ export default function ReactGamePlaySurface({
   onSelectHighlightedSuggestion,
   onSubmit,
   onReload,
+  practicePanel,
   archiveContinuation,
   archiveContext,
 }: ReactGamePlaySurfaceProps) {
@@ -153,7 +155,7 @@ export default function ReactGamePlaySurface({
                 {archiveContext ? 'ARCHIVE' : caseCode}
               </p>
               <h1 className="mt-0.5 text-[17px] font-black text-[var(--wardle-color-mint)] sm:text-[17px]">
-                What&apos;s the diagnosis?
+                {roundViewModel.mode === 'WAITING' ? 'Practice' : roundViewModel.mode === 'FINAL_FEEDBACK' ? 'Case complete' : "What's the diagnosis?"}
               </h1>
             </div>
             {hasCaseSurface ? <div className="shrink-0 text-right">
@@ -171,7 +173,7 @@ export default function ReactGamePlaySurface({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div key={practicePanel ? "continuation" : "case"} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 pb-6 sm:px-5">
           {roundViewModel.mode === 'LOADING' ? (
             <StateCard
@@ -194,7 +196,11 @@ export default function ReactGamePlaySurface({
             </div>
           ) : null}
 
-          {roundViewModel.mode === 'WAITING' ? (
+          {practicePanel}
+          {practicePanel && roundViewModel.mode === 'WAITING' && roundViewModel.waitingCountdownText ? (
+            <p className="text-center text-sm text-white/60">Next daily case in {roundViewModel.waitingCountdownText}</p>
+          ) : null}
+          {!practicePanel && roundViewModel.mode === 'WAITING' ? (
             <StateCard
               title={
                 archiveContinuation?.label === 'Resume case'
