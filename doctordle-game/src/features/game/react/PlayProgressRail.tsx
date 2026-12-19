@@ -8,7 +8,7 @@ type Props = { stats: UserStatsReport | null; session: PracticeSession; onViewPr
 export default function PlayProgressRail({ stats, session, onViewProgress, onSetGoal }: Props) {
   const summary = practiceSummary(session)
   const progress = Math.min(100, (summary.completed / session.goal) * 100)
-  return <aside className="hidden min-w-0 flex-col gap-4 lg:flex lg:w-[31%] lg:max-w-[340px]">
+  return <aside className="hidden min-w-0 flex-col gap-4 xl:flex xl:w-[31%] xl:max-w-[340px]">
     <section className="rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white">
       <div className="flex items-center gap-4"><img src="/src/features/game/react/settings/insights/progression.svg" alt="" className="h-16 w-16" /><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--wardle-color-teal)]">Wardle rank</p><h2 className="mt-1 text-xl font-black">{stats?.progress.rank ?? 'Rank unavailable'}</h2><p className="text-xs text-white/55">Level {stats?.progress.level ?? '—'}</p></div></div>
       <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/10 pt-4"><Metric label="XP" value={stats?.progress.xpTotal ?? '—'} /><Metric label="Streak" value={stats?.progress.currentStreak ?? '—'} /></div>

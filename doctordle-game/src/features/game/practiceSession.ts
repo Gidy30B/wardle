@@ -8,6 +8,7 @@ export type PracticeOutcome = {
 }
 
 export type PracticeSession = {
+  ownerUserId: string | null
   startedAt: string
   lastActivityAt: string
   goal: 1 | 2 | 3 | 4 | 5
@@ -25,32 +26,38 @@ function validGoal(value: unknown): value is PracticeSession['goal'] {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5
 }
 
-export function emptyPracticeSession(now = new Date().toISOString()): PracticeSession {
-  return { startedAt: now, lastActivityAt: now, goal: 3, completions: [] }
+export function emptyPracticeSession(ownerUserId: string | null = null, now?: string): PracticeSession {
+  if (ownerUserId && Number.isFinite(Date.parse(ownerUserId)) && !now) {
+    now = ownerUserId
+    ownerUserId = null
+  }
+  now ??= new Date().toISOString()
+  return { ownerUserId, startedAt: now, lastActivityAt: now, goal: 3, completions: [] }
 }
 
 export function readPracticeSession(userId: string | null | undefined, now = Date.now()): PracticeSession {
-  if (!userId || typeof sessionStorage === 'undefined') return emptyPracticeSession()
+  if (!userId || typeof sessionStorage === 'undefined') return emptyPracticeSession(userId ?? null)
   try {
     const raw = sessionStorage.getItem(key(userId))
-    if (!raw) return emptyPracticeSession()
+    if (!raw) return emptyPracticeSession(userId)
     const parsed = JSON.parse(raw) as Partial<PracticeSession>
     const lastActivityAt = parsed.lastActivityAt ?? parsed.startedAt
     const lastActivity = Date.parse(lastActivityAt ?? '')
-    if (!Number.isFinite(lastActivity) || now - lastActivity >= TTL_MS) return emptyPracticeSession()
+    if (!Number.isFinite(lastActivity) || now - lastActivity >= TTL_MS) return emptyPracticeSession(userId, new Date(now).toISOString())
     return {
+      ownerUserId: userId,
       startedAt: parsed.startedAt!,
       lastActivityAt: lastActivityAt!,
       goal: validGoal(parsed.goal) ? parsed.goal : 3,
       completions: Array.isArray(parsed.completions) ? parsed.completions : [],
     }
   } catch {
-    return emptyPracticeSession()
+    return emptyPracticeSession(userId)
   }
 }
 
 export function writePracticeSession(userId: string | null | undefined, session: PracticeSession) {
-  if (!userId || typeof sessionStorage === 'undefined') return
+  if (!userId || session.ownerUserId !== userId || typeof sessionStorage === 'undefined') return
   try {
     sessionStorage.setItem(key(userId), JSON.stringify(session))
   } catch {
@@ -64,6 +71,8 @@ export function recordPracticeCompletion(session: PracticeSession, outcome: Prac
 }
 
 export function touchPracticeSession(session: PracticeSession, now = new Date().toISOString()): PracticeSession {
+  const lastActivity = Date.parse(session.lastActivityAt || session.startedAt)
+  if (!Number.isFinite(lastActivity) || Date.parse(now) - lastActivity >= TTL_MS) return emptyPracticeSession(session.ownerUserId, now)
   return { ...session, lastActivityAt: now }
 }
 

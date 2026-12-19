@@ -97,7 +97,7 @@ export default function GamePage() {
   const [archiveCatchUpActive, setArchiveCatchUpActive] = useState(false)
   const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
-  const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession())
+  const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession(userId ?? null))
   const practiceHydratedUserRef = useRef<string | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
@@ -132,13 +132,17 @@ export default function GamePage() {
 
   useEffect(() => {
     if (!userId) return
-    const touch = () => setPracticeSession((current) => touchPracticeSession(current))
+    let lastTouch = 0
+    const touch = () => {
+      const now = Date.now()
+      if (now - lastTouch < 60_000) return
+      lastTouch = now
+      setPracticeSession((current) => touchPracticeSession(current, new Date(now).toISOString()))
+    }
     window.addEventListener('pointerdown', touch, { passive: true })
-    window.addEventListener('keydown', touch)
     window.addEventListener('visibilitychange', touch)
     return () => {
       window.removeEventListener('pointerdown', touch)
-      window.removeEventListener('keydown', touch)
       window.removeEventListener('visibilitychange', touch)
     }
   }, [userId])
@@ -491,6 +495,11 @@ export default function GamePage() {
             setIsResultModalOpen(false)
             setActiveTab('learn')
             void learnLibrary.refetch()
+          }}
+          onOpenLearningStats={() => {
+            setIsResultModalOpen(false)
+            setActiveTab('settings')
+            window.history.pushState(null, '', '/')
           }}
           archiveCatchUp={archiveCatchUpResultActions}
           archiveContinuation={archiveContinuation}
