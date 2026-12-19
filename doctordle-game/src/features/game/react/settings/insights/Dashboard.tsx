@@ -2,20 +2,13 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNo
 import { createPortal } from 'react-dom'
 import {
   ArrowRight,
-  Brain,
   CalendarDays,
   ChevronRight,
   Crosshair,
   Grid2X2,
-  HeartPulse,
   LayoutGrid,
   ScanSearch,
-  Stethoscope,
   X,
-  Wind,
-  Eye,
-  Baby,
-  Dna,
   Timer,
   Target,
   Layers,
@@ -24,6 +17,7 @@ import { SettingsShell } from '../components/SettingsShell'
 import { SettingsBackHeader } from '../components/SettingsBackHeader'
 import { StatsSettingsScreen } from '../screens/StatsSettingsScreen'
 import { DiagnosisRecallSurface } from '../../learn/recall/components'
+import { SpecialtyIcon } from '../../specialties/SpecialtyIcon'
 import {
   buildAdaptiveRecallQueue,
   createEmptyLearnReviewState,
@@ -58,22 +52,13 @@ import './insights.css'
 
 type Props = ComponentProps<typeof StatsSettingsScreen>
 const sections = ['Overview', 'Specialties', 'Efficiency', 'Exposure', 'Retention', 'Activity']
-const icons = [LayoutGrid, Stethoscope, ScanSearch, Grid2X2, Brain, CalendarDays]
+const icons = [LayoutGrid, Crosshair, ScanSearch, Grid2X2, Layers, CalendarDays]
 const palette = ['#fb9296', '#b6a2ff', '#54c9ff', '#ffb76d', '#6dd9c0', '#ef96d7', '#9babff']
 function specialty(x: Entry) {
   const d = x.case.diagnosis
   if (!x.case.specialty?.trim() && !(typeof d === 'object' && d?.specialty?.trim()))
     return 'Unclassified'
   return getCaseSpecialty(x).label
-}
-function symbol(name: string) {
-  if (/cardio/i.test(name)) return HeartPulse
-  if (/neuro|psych/i.test(name)) return Brain
-  if (/pulm|respir/i.test(name)) return Wind
-  if (/ophthal/i.test(name)) return Eye
-  if (/paed|pediat/i.test(name)) return Baby
-  if (/endocr/i.test(name)) return Dna
-  return Stethoscope
 }
 function Meter({ value, color }: { value: number; color?: string }) {
   return (
@@ -145,7 +130,40 @@ export function LearningStats(props: Props) {
   const [queue, setQueue] = useState<Entry[]>([]),
     [index, setIndex] = useState(0)
   const [stored, update] = useState(() => readLearnReviewState())
+  const tabBarRef = useRef<HTMLElement>(null)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const [tabEdges, setTabEdges] = useState({ left: false, right: false })
   const now = useToday()
+  const updateTabEdges = () => {
+    const element = tabBarRef.current
+    if (!element) return
+    setTabEdges({
+      left: element.scrollLeft > 1,
+      right: element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
+    })
+  }
+  useEffect(() => {
+    const element = tabBarRef.current
+    if (!element) return
+    const selected = tabRefs.current[tab]
+    if (selected) {
+      const left = selected.offsetLeft - element.scrollLeft
+      const right = left + selected.offsetWidth
+      if (left < 0) element.scrollBy({ left, behavior: 'smooth' })
+      else if (right > element.clientWidth) {
+        element.scrollBy({ left: right - element.clientWidth, behavior: 'smooth' })
+      }
+    }
+    updateTabEdges()
+  }, [tab])
+  useEffect(() => {
+    updateTabEdges()
+    const element = tabBarRef.current
+    if (!element) return
+    const onResize = () => updateTabEdges()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const all = useMemo(() => history(library?.cases ?? []), [library])
   const reviews = useMemo(
     () =>
@@ -202,12 +220,11 @@ export function LearningStats(props: Props) {
   )
   function list(groups: Group[]) {
     return groups.map((g, i) => {
-      const Icon = symbol(g.name)
       const color = palette[i % palette.length]
       return (
         <button key={g.name} className="line" onClick={() => inspect(g.name, g.items)}>
           <span className="symbol" style={{ color, background: color + '17' }}>
-            <Icon />
+            <SpecialtyIcon specialty={g.name} />
           </span>
           <span className="grow">
             <span className="spread">
@@ -329,15 +346,23 @@ export function LearningStats(props: Props) {
             </select>
           )}
         </div>
-        <nav aria-label="Learning stats sections">
+        <nav
+          ref={tabBarRef}
+          aria-label="Learning stats sections"
+          data-fade-left={tabEdges.left || undefined}
+          data-fade-right={tabEdges.right || undefined}
+          onScroll={updateTabEdges}
+        >
           {sections.map((s, i) => {
             const Icon = icons[i]
             return (
               <button
                 key={s}
+                ref={(element) => {
+                  tabRefs.current[i] = element
+                }}
                 aria-pressed={tab === i}
-                onClick={(e) => {
-                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                onClick={() => {
                   go(i)
                 }}
               >

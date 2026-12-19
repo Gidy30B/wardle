@@ -100,10 +100,34 @@
     margin: 10px 0;
   }
   & nav {
+    position: relative;
     overflow: auto;
     margin-bottom: 16px;
     border-bottom: 1px solid var(--edge);
     scrollbar-width: thin;
+  }
+  & nav::before,
+  & nav::after {
+    content: '';
+    display: none;
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 1px;
+    width: 18px;
+    pointer-events: none;
+  }
+  & nav::before {
+    left: 0;
+    background: linear-gradient(90deg, var(--card), transparent);
+  }
+  & nav::after {
+    right: 0;
+    background: linear-gradient(270deg, var(--card), transparent);
+  }
+  & nav[data-fade-left='true']::before,
+  & nav[data-fade-right='true']::after {
+    display: block;
   }
   & nav button {
     flex: none;
@@ -421,18 +445,31 @@
       gap: 4px;
     }
     & nav {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 2px;
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+      max-width: 100%;
+      touch-action: pan-x;
+    }
+    & nav::-webkit-scrollbar {
+      display: none;
     }
     & nav button {
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      min-height: 44px;
       justify-content: center;
-      font-size: 12px;
-      padding: 8px 0;
-      gap: 4px;
+      padding: 10px 12px;
+      color: var(--dim);
+      font-size: 14px;
+      font-weight: 600;
+      gap: 0;
     }
     & nav svg {
-      width: 15px;
+      display: none;
     }
   }
 }
