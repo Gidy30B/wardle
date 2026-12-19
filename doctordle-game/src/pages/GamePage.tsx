@@ -158,7 +158,10 @@ export default function GamePage() {
     return { ...active, ownerUserId: userId ?? null, goal }
   })
 
-  const isArchiveCompletion = archiveCatchUpActive && game.isFinalFeedback && Boolean(game.latestResult)
+  const isArchiveCompletion = archiveCatchUpActive
+    && game.isFinalFeedback
+    && game.finalFeedbackSource === 'live_finish'
+    && Boolean(game.latestResult)
   useEffect(() => {
     if (!isArchiveCompletion || !game.latestResult || !game.roundViewModel.sessionId || !currentArchiveDailyCaseId) return
     setPracticeSession((current) => recordPracticeCompletion(current, {
