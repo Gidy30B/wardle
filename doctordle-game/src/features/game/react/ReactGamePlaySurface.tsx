@@ -173,7 +173,7 @@ export default function ReactGamePlaySurface({
         </div>
       </header>
 
-      <div key={practicePanel ? "continuation" : "case"} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto">
+      <div key={roundViewModel.caseId ?? 'no-case'} data-play-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 py-4 pb-6 sm:px-5">
           {roundViewModel.mode === 'LOADING' ? (
             <StateCard
@@ -196,7 +196,7 @@ export default function ReactGamePlaySurface({
             </div>
           ) : null}
 
-          {practicePanel}
+          {roundViewModel.mode !== 'FINAL_FEEDBACK' ? practicePanel : null}
           {practicePanel && roundViewModel.mode === 'WAITING' && roundViewModel.waitingCountdownText ? (
             <p className="text-center text-sm text-white/60">Next daily case in {roundViewModel.waitingCountdownText}</p>
           ) : null}
@@ -317,6 +317,8 @@ export default function ReactGamePlaySurface({
               </div>
             </section>
           ) : null}
+
+          {roundViewModel.mode === 'FINAL_FEEDBACK' ? practicePanel : null}
 
           {shareCardData ? (
             <section className="pt-1">
