@@ -3,13 +3,14 @@ import Button from '../../../components/ui/Button'
 import type { UserStatsReport } from '../../user-stats/userStats.types'
 import type { PracticeSession } from '../practiceSession'
 import { practiceSummary } from '../practiceSession'
+import type { ReactNode } from 'react'
 
-type Props = { stats: UserStatsReport | null; session: PracticeSession; onViewProgress: () => void; onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => void }
+type Props = { stats: UserStatsReport | null; session: PracticeSession; onViewProgress: () => void; onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => void; practicePanel?: ReactNode }
 
-export default function PlayProgressRail({ stats, session, onViewProgress, onSetGoal }: Props) {
+export default function PlayProgressRail({ stats, session, onViewProgress, onSetGoal, practicePanel }: Props) {
   const summary = practiceSummary(session)
   const progress = Math.min(100, (summary.completed / session.goal) * 100)
-  return <aside className="hidden min-h-0 overflow-y-auto min-w-0 flex-col gap-4 xl:flex xl:w-[31%] xl:max-w-[340px]">
+  return <aside className="hidden min-h-0 overflow-y-auto min-w-0 flex-col gap-4 xl:flex xl:w-[31%] xl:max-w-[340px]">{practicePanel}
     <section data-play-rank className="rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white">
       <div className="flex items-center gap-4">
         <div aria-hidden="true" className="relative grid h-20 w-20 shrink-0 place-items-center">
