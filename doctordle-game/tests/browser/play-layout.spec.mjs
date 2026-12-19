@@ -40,7 +40,7 @@ for (const state of ['active', 'waiting', 'completed']) {
         await expect(scroll).toBeInViewport({ratio:0.98})
         await scroll.evaluate(el => {el.scrollTop = 0})
       }
-      if (width >= 1280) await expect.poll(() => page.locator('main aside img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
+      if (width >= 1280) await expect.poll(() => page.locator('[data-play-rank] img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
       await page.screenshot({path:testInfo.outputPath(state+'-'+width+'.png'),animations:'disabled'})
     }
   })
