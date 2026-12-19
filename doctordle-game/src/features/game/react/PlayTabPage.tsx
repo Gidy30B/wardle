@@ -2,6 +2,9 @@ import GamePlaySection from '../GamePlaySection'
 import type { RoundViewModel } from '../round.types'
 import ReactResultModal from './ReactResultModal'
 import type { AppIconSet } from '../../../theme/icons'
+import PlayPracticeCard from './PlayPracticeCard'
+import type { PracticeSession } from '../practiceSession'
+import type { ArchiveContinuationCandidate } from '../game.types'
 
 type PlayTabPageProps = {
   iconSet: AppIconSet
@@ -31,6 +34,14 @@ type PlayTabPageProps = {
   }
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
   archiveContext?: { casePublicNumber?: number | null; releaseDate?: string | null; difficulty?: string | null; onBack: () => void }
+  practiceCard?: {
+    mode: 'daily-available' | 'daily-completed' | 'practice' | 'archive-completed' | 'exhausted'
+    candidate?: ArchiveContinuationCandidate | null
+    session?: PracticeSession
+    onPrimary: () => void
+    onReview: () => void
+    onViewProgress: () => void
+  }
 }
 
 export default function PlayTabPage({
@@ -55,9 +66,11 @@ export default function PlayTabPage({
   archiveCatchUp,
   archiveContinuation,
   archiveContext,
+  practiceCard,
 }: PlayTabPageProps) {
   return (
     <>
+      {practiceCard ? <PlayPracticeCard {...practiceCard} /> : null}
       <GamePlaySection
         iconSet={iconSet}
         roundViewModel={roundViewModel}

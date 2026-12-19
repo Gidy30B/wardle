@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from '@clerk/clerk-react'
 import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
 import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
@@ -20,6 +21,13 @@ import { useUserOrganizations } from '../features/organizations/useUserOrganizat
 import { useUserStats } from '../features/user-stats/useUserStats'
 import type { UserStatsReport } from '../features/user-stats/userStats.types'
 import { APP_ICONS } from '../theme/icons'
+import {
+  emptyPracticeSession,
+  readPracticeSession,
+  recordPracticeCompletion,
+  writePracticeSession,
+  type PracticeSession,
+} from '../features/game/practiceSession'
 
 function getInitialRouteState(): {
   activeTab: AppGameTab
@@ -73,6 +81,7 @@ function buildLearnLibraryWithStats<T extends { performanceSummary?: unknown }>(
 }
 
 export default function GamePage() {
+  const { userId } = useAuth()
   const initialRouteRef = useRef(getInitialRouteState())
   const [activeTab, setActiveTab] = useState<AppGameTab>(
     initialRouteRef.current.activeTab,
@@ -87,6 +96,7 @@ export default function GamePage() {
   const [archiveCatchUpActive, setArchiveCatchUpActive] = useState(false)
   const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
+  const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession())
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
@@ -107,6 +117,27 @@ export default function GamePage() {
   const currentStreak = game.progress?.currentStreak ?? null
   const bestStreak = game.progress?.longestStreak ?? null
   const organizationName = organizations.primaryOrganization?.name ?? null
+
+  useEffect(() => {
+    setPracticeSession(readPracticeSession(userId))
+  }, [userId])
+
+  useEffect(() => {
+    writePracticeSession(userId, practiceSession)
+  }, [practiceSession, userId])
+
+  const isArchiveCompletion = archiveCatchUpActive && game.isFinalFeedback && Boolean(game.latestResult)
+  useEffect(() => {
+    if (!isArchiveCompletion || !game.latestResult || !game.roundViewModel.sessionId || !currentArchiveDailyCaseId) return
+    setPracticeSession((current) => recordPracticeCompletion(current, {
+      sessionId: game.roundViewModel.sessionId!,
+      dailyCaseId: currentArchiveDailyCaseId,
+      solved: game.latestResult?.gameOverReason === 'correct',
+      attempts: game.latestResult?.attemptsCount ?? game.roundViewModel.attemptsCount ?? null,
+      completedAt: game.latestResult?.completedAt ?? new Date().toISOString(),
+      specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
+    }))
+  }, [currentArchiveDailyCaseId, game.latestResult, game.roundViewModel.attemptsCount, game.roundViewModel.sessionId, isArchiveCompletion])
   const shellXpTotal =
     typeof game.roundViewModel.hud.xpTotal === 'number'
       ? game.roundViewModel.hud.xpTotal
@@ -379,6 +410,14 @@ export default function GamePage() {
           onExitArchive: exitArchiveCatchUp,
         }
       : undefined
+  const practiceCard =
+    game.isBlocked && recommendation.exhausted && !archiveCatchUpActive
+      ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => setActiveTab('learn'), onViewProgress: () => setActiveTab('learn') }
+      : game.isFinalFeedback && !isResultModalOpen && continuationCandidate
+        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn') }
+      : game.roundViewModel.mode === 'WAITING' && archiveContinuation
+        ? { mode: archiveContinuation.label === 'Resume case' ? 'practice' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn') }
+        : undefined
 
   return (
     <AppGameShell
@@ -439,6 +478,7 @@ export default function GamePage() {
           archiveCatchUp={archiveCatchUpResultActions}
           archiveContinuation={archiveContinuation}
           archiveContext={archiveGameplayContext}
+          practiceCard={practiceCard}
         />
       ) : null}
 
