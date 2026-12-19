@@ -111,7 +111,6 @@ export default function PlayTabPage({
     : null
   return (
     <>
-      {practiceCard ? <PlayPracticeCard {...practiceCard} onViewProgress={() => setProgressOpen(true)} /> : null}
       {progressOpen && progressSession ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="practice-progress-title">
           <div ref={dialogRef} className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white shadow-2xl">
@@ -133,6 +132,7 @@ export default function PlayTabPage({
       ) : null}
       <div className="mx-auto flex min-h-0 w-full max-w-[1160px] flex-1 flex-col gap-4 xl:flex-row xl:items-stretch">
       <div className="min-h-0 min-w-0 flex-1 xl:w-[69%]">
+      {practiceCard ? <PlayPracticeCard {...practiceCard} onViewProgress={() => setProgressOpen(true)} /> : null}
       <GamePlaySection
         iconSet={iconSet}
         roundViewModel={roundViewModel}
