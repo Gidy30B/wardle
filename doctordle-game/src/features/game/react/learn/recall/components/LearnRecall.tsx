@@ -934,27 +934,27 @@ export function RecallAnswerCard({
         open={showClues}
         onToggle={() => setShowClues((value) => !value)}
       >
-        <div className="flex flex-wrap gap-1.5">
+        <div className="space-y-2">
           {sortedClues.map((clue, index) => {
             const typeCopy = CLUE_TYPE_COPY[clue.type];
             const wasUsed = index < item.playerResult.attemptsUsed;
             return (
               <span
                 key={clue.id}
-                className={`inline-flex max-w-full items-center gap-1.5 rounded-[8px] border px-2 py-1 text-[11px] ${
+                className={`flex w-full min-w-0 items-start gap-2 rounded-xl border p-3 text-[15px] leading-6 ${
                   wasUsed
-                    ? "border-white/[0.09] bg-white/[0.045] text-white/60"
-                    : "border-white/[0.04] bg-white/[0.02] text-white/20"
+                    ? "border-white/[0.09] bg-white/[0.045] text-slate-100"
+                    : "border-white/[0.04] bg-white/[0.02] text-slate-300"
                 }`}
               >
                 <span
-                  className={`font-brand-mono text-[9px] font-black ${
-                    wasUsed ? CLUE_TYPE_TEXT_TONES[clue.type] : "text-white/22"
+                  className={`shrink-0 font-brand-mono text-[11px] font-black ${
+                    wasUsed ? CLUE_TYPE_TEXT_TONES[clue.type] : "text-slate-400"
                   }`}
                 >
                   {typeCopy.abbr}
                 </span>
-                <span className="truncate">{clue.value}</span>
+                <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{clue.value}</span>
               </span>
             );
           })}
@@ -1338,9 +1338,24 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
   const count = Math.min(shown, clues.length);
   const scroll = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLDivElement>(null);
+  const opening = clues[0]?.value || "No presentation available";
+  const longOpening = opening.length > 120 || opening.includes("\n");
   useEffect(() => {
-    if (reviewing || shown <= 1) scroll.current?.scrollTo(0, 0);
-    else current.current?.scrollIntoView({ block: "nearest" });
+    const pane = scroll.current;
+    if (!pane) return;
+    if (reviewing || shown <= 1) {
+      pane.scrollTop = 0;
+      return;
+    }
+    const clue = current.current;
+    if (!clue) return;
+    const bounds = pane.getBoundingClientRect();
+    const row = clue.getBoundingClientRect();
+    // Preserve reading context for short clues. Align long clues at their start.
+    if (row.top < bounds.top || row.bottom > bounds.bottom) {
+      pane.scrollTop += row.top - bounds.top - 8;
+    }
+    clue.focus({ preventScroll: true });
   }, [shown, reviewing]);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1366,39 +1381,51 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
     };
   }, [desktop]);
 
+  const art = illustration ? (
+                <svg className={longOpening ? "size-12 shrink-0 -rotate-6 text-teal-300" : "w-[25%] shrink-0 sm:w-[28%] -rotate-6 text-teal-300"} aria-hidden="true" viewBox="0 0 180 190" fill="none" stroke="currentColor">
+                  <circle cx="90" cy="93" r="77" strokeDasharray="1 5" opacity=".6" />
+                  <path d={illustration} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" fill="currentColor" fillOpacity=".08" />
+                </svg>
+              ) : <SpecialtyIcon specialty={specialty} className={longOpening ? "size-9 shrink-0 text-teal-200/70" : "size-14 shrink-0 sm:size-20 text-teal-200/60"} />;
+
   const sheet = (
-          <article className="overflow-hidden rounded-3xl border border-teal-200/20 bg-gradient-to-br from-[#163235] to-[#131c28] px-4 pb-2 pt-4 sm:px-7 sm:pb-5 sm:pt-7 shadow-[0_5px_0_#214143,0_10px_0_#13292e]">
+          <article className="min-w-0 rounded-3xl border border-teal-200/20 bg-gradient-to-br from-[#163235] to-[#131c28] px-4 pb-2 pt-4 sm:px-7 sm:pb-5 sm:pt-7 shadow-[0_5px_0_#214143,0_10px_0_#13292e]">
             <header className="flex items-center justify-between gap-3 border-b border-teal-100/15 pb-4">
-              <span className="rounded-full bg-teal-200/10 min-w-0 break-words px-3 py-1.5 text-sm font-bold text-teal-200">{specialty}</span>
+              {longOpening && art}
+              <span className="mr-auto rounded-full bg-teal-200/10 min-w-0 break-words px-3 py-1.5 text-sm font-bold text-teal-200">{specialty}</span>
               <span className="shrink-0 font-brand-mono text-xs uppercase tracking-widest text-slate-300">Case file / {String(position).padStart(2,"0")}</span>
             </header>
             <div className="flex items-center gap-2 py-5 sm:gap-3 sm:py-8">
               <div className="min-w-0 flex-1">
                 <h2 className="font-brand-mono text-xs font-bold uppercase tracking-widest text-teal-200">01 · Presentation</h2>
-                <p className="mt-3 break-words font-serif text-[22px] sm:text-[clamp(24px,2.1vw,32px)] leading-[1.32] text-[#f1faf6]">{clues[0]?.value || "No presentation available"}</p>
+                <p data-recall-clue="1" className={`mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-[#f1faf6] ${longOpening
+                  ? "text-base leading-7 sm:text-[17px] sm:leading-8"
+                  : "font-serif text-[22px] sm:text-[clamp(24px,2.1vw,32px)] leading-[1.32]"
+                }`}>{opening}</p>
               </div>
-              {illustration ? (
-                <svg className="w-[25%] shrink-0 sm:w-[28%] -rotate-6 text-teal-300" aria-hidden="true" viewBox="0 0 180 190" fill="none" stroke="currentColor">
-                  <circle cx="90" cy="93" r="77" strokeDasharray="1 5" opacity=".6" />
-                  <path d={illustration} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" fill="currentColor" fillOpacity=".08" />
-                </svg>
-              ) : <SpecialtyIcon specialty={specialty} className="size-14 shrink-0 sm:size-20 text-teal-200/60" />}
+              {!longOpening && art}
             </div>
             <div aria-live="polite">
-              {clues.slice(1).map((clue, index) => {
-                const visible = reviewing || index + 1 < count;
-                return (
-                  <div key={clue.id} ref={index + 2 === count ? current : undefined} className="flex items-center gap-2 sm:gap-4 border-t border-dashed border-white/20 py-3 sm:py-5">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full border border-white/20 font-brand-mono text-xs text-teal-100">{String(index + 2).padStart(2, "0")}</span>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-bold text-slate-200">{visible ? CLUE_TYPE_COPY[clue.type].label : "Clue " + (index + 2)}</h3>
-                      {visible && <p className="mt-1 break-words text-base leading-7 text-slate-200">{clue.value}</p>}
-                    </div>
-                    {!visible && index + 1 === count && <button type="button" onClick={onReveal} aria-label={"Reveal clue " + (index + 2)} className="min-h-11 rounded-xl border border-teal-200/30 bg-teal-200/10 px-4 font-bold text-teal-200 hover:bg-teal-200/20">Reveal +</button>}
-                  </div>
-                );
-              })}
+              {clues.slice(1, reviewing ? clues.length : count).map((clue, index) => (
+                <div key={clue.id} ref={index + 2 === count ? current : undefined}
+                  tabIndex={-1} data-recall-clue={index + 2}
+                  className="border-t border-teal-100/15 py-5 focus:outline-none">
+                  <h3 className="font-brand-mono text-xs font-bold uppercase tracking-widest text-teal-200">
+                    {String(index + 2).padStart(2, "0")} · {CLUE_TYPE_COPY[clue.type].label}
+                  </h3>
+                  <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-slate-100 [overflow-wrap:anywhere] sm:text-[17px] sm:leading-8">{clue.value}</p>
+                </div>
+              ))}
             </div>
+            {!reviewing && count < clues.length && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-white/20 py-4">
+                <span className="text-sm text-slate-300">{count} of {clues.length} clues</span>
+                <button type="button" onClick={onReveal} aria-label={"Reveal clue " + (count + 1)}
+                  className="min-h-11 rounded-xl border border-teal-200/30 bg-teal-200/10 px-4 font-bold text-teal-200 hover:bg-teal-200/20">
+                  Reveal clue {count + 1} +
+                </button>
+              </div>
+            )}
           </article>
   );
 
@@ -1437,7 +1464,7 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
     );
   }
   return (
-    <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[radial-gradient(ellipse_at_70%_0%,#15323788,transparent_60%)] text-white [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-300">
+    <div ref={scroll} data-recall-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[radial-gradient(ellipse_at_70%_0%,#15323788,transparent_60%)] text-white [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-300">
       <div className="mx-auto max-w-[1180px] px-8 py-9">
         <header className="mb-7 flex items-center justify-between gap-6">
           <h1 className="text-4xl font-black tracking-tight">Practice recall</h1>
@@ -1451,7 +1478,7 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
         </header>
         <div className="grid grid-cols-[minmax(0,1.42fr)_minmax(358px,1fr)] items-start gap-6">
           {sheet}
-          <section className="group/desk recall-desk min-w-0 rounded-3xl border border-white/10 bg-[#191d2b] p-5 shadow-xl [&_input]:text-base [&_input]:placeholder:text-slate-400 [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal-300 [&_button_span]:text-slate-200 [&_button:disabled]:opacity-60">
+          <section key={reviewing ? "feedback" : "diagnosis"} className="group/desk recall-desk sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0 rounded-3xl border border-white/10 bg-[#191d2b] p-5 shadow-xl [&_input]:text-base [&_input]:placeholder:text-slate-400 [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal-300 [&_button_span]:text-slate-200 [&_button:disabled]:opacity-60">
             <div className="mb-4 flex items-center justify-between gap-2 font-brand-mono text-xs uppercase tracking-wider text-teal-200">
               <span>{reviewing ? "Case review" : "Your diagnosis"}</span>
               <span className="text-slate-300">{count} of {clues.length} clues used</span>
