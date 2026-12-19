@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNo
 import { createPortal } from 'react-dom'
 import {
   ArrowRight,
-  Award,
   Brain,
   CalendarDays,
   ChevronRight,
@@ -40,7 +39,7 @@ import {
   calendar,
   difficulty,
   duration,
-  estimate,
+  wardleRank,
   group,
   history,
   percent,
@@ -48,7 +47,6 @@ import {
   ratio,
   recall,
   solved,
-  stages,
   time,
   validAttempts,
   type Entry,
@@ -161,7 +159,6 @@ export function LearningStats(props: Props) {
   const groups = useMemo(() => group(rows, specialty), [rows])
   const focus = priority(groups)
   const least = groups.filter((g) => g.name !== 'Unclassified').at(-1)
-  const profile = useMemo(() => estimate(all), [all])
   const due = useMemo(
     () => buildAdaptiveRecallQueue(getDueReviewCases(all, reviews), reviews),
     [all, reviews, now],
@@ -288,6 +285,29 @@ export function LearningStats(props: Props) {
   const detail = sheet?.rows
   const attemptsOnWins = solved(rows).filter(validAttempts)
   const buckets = group(attemptsOnWins, (x) => String(x.playerResult.attemptsUsed))
+  const rank = wardleRank(progress?.rank)
+  const rankProfile = (
+    <div className="profile">
+      <div className="rankShield" aria-hidden="true">
+        <img src={badge} alt="" />
+        <b>{progress?.level ?? 'W'}</b>
+      </div>
+      <div className="grow">
+        <div className="eyebrow">Wardle rank</div>
+        <h2>{rank ?? (props.loading ? 'Loading rank…' : 'Rank unavailable')}</h2>
+        {progress && (
+          <div className="rankFacts">
+            {progress.level != null && <span>Level {progress.level}</span>}
+            {progress.xpTotal != null && <span>{progress.xpTotal.toLocaleString()} total XP</span>}
+          </div>
+        )}
+        {progress?.currentLevelXp != null && (
+          <small>{progress.currentLevelXp.toLocaleString()} XP this level</small>
+        )}
+        {!rank && !props.loading && !props.error && link('Refresh rank', props.onRetry)}
+      </div>
+    </div>
+  )
   const total = props.statsReport?.totals.casesCompleted
   return (
     <SettingsShell>
@@ -336,6 +356,7 @@ export function LearningStats(props: Props) {
             })}
           </div>
         )}
+        {tab === 0 && !all.length && <section className="panel hero">{rankProfile}</section>}
         {loading && !library ? (
           <p role="status">Loading your learning history…</p>
         ) : !all.length ? (
@@ -358,27 +379,7 @@ export function LearningStats(props: Props) {
               {tab === 0 && (
                 <>
                   <section className="panel hero">
-                    <div className="profile">
-                      <img src={badge} alt="" />
-                      <div className="grow">
-                        <div className="eyebrow">Estimated stage</div>
-                        <h2>{profile.count ? stages[profile.stage][0] : 'Getting started'}</h2>
-                        <div className="steps">
-                          {stages.map(([label], i) => (
-                            <i
-                              key={label}
-                              className={profile.count && i <= profile.stage ? 'lit' : ''}
-                            />
-                          ))}
-                        </div>
-                        <div className="spread">
-                          <small>
-                            {profile.count ? 'Stage ' + (profile.stage + 1) + ' of 5' : 'No attempts'}
-                          </small>
-                          {link('Milestones', () => open({ name: 'Progression milestones' }))}
-                        </div>
-                      </div>
-                    </div>
+                    {rankProfile}
                     <div className="metrics">
                       {[
                         rows.length,
@@ -594,7 +595,7 @@ export function LearningStats(props: Props) {
                       ['Current streak', props.currentStreak ?? progress?.currentStreak],
                       ['Best streak', props.bestStreak ?? progress?.bestStreak],
                       ['Total XP', progress?.xpTotal ?? props.xpTotal],
-                      ['Rank', progress?.rank],
+                      ['Rank', rank],
                     ].map(([label, v]) => (
                       <div className="line" key={label}>
                         {label}
@@ -623,8 +624,8 @@ export function LearningStats(props: Props) {
               )}
             </div>
             <p>
-              Practice results reflect your available Learn history. Stages and recall use all available
-              weeks. Dates use your device time zone.
+              Practice results reflect your available Learn history. Recall uses all available weeks.
+              Dates use your device time zone.
             </p>
           </>
         )}
@@ -654,27 +655,6 @@ export function LearningStats(props: Props) {
                     <ChevronRight />
                   </button>
                 ))}
-              </>
-            ) : sheet.name === 'Progression milestones' ? (
-              <>
-                <p>
-                  Estimate from your latest {profile.count} valid results (up to 20).{' '}
-                  {percent(profile.score)} accuracy, {profile.moderate} moderate and {profile.hard}{' '}
-                  hard. This is a practice indicator, independent of rank and clinical qualification.
-                </p>
-                {stages.map(([name, desc], i) => (
-                  <div key={name} className="line">
-                    <Award />
-                    <div>
-                      <b>
-                        {name}
-                        {profile.count > 0 && i === profile.stage ? ' · Current' : ''}
-                      </b>
-                      <small>{desc}</small>
-                    </div>
-                  </div>
-                ))}
-                {link('Compare difficulty', () => go(2))}
               </>
             ) : (
               <>

@@ -2,13 +2,9 @@ import type { LearnLibraryCase } from '../../../game.types'
 import type { LearnReviewStateByCaseKey } from '../../learn/learn.types'
 
 export type Entry = LearnLibraryCase
-export const stages = [
-  ['Foundation', 'Start with your first three completed cases.'],
-  ['Developing', 'Build consistency across different presentations.'],
-  ['Intermediate', 'At least 7 cases with 68% accuracy.'],
-  ['Advanced', '10 cases, 78% overall, 5 moderate or hard cases and 70% on moderate cases.'],
-  ['Expert', '15 cases, 85% overall, 5 hard cases and 75% on hard cases.'],
-] as const
+export function wardleRank(value: string | null | undefined) {
+  return value?.trim().replace(/_/g, ' ') || null
+}
 export const percent = (n: number | null) => (n == null ? '—' : Math.round(n) + '%')
 export const ratio = (x: number, y: number) => (y ? (100 * x) / y : null)
 export const solved = (rows: Entry[]) => rows.filter((x) => x.playerResult.solved)
@@ -54,26 +50,6 @@ export function history(rows: Entry[]) {
 }
 export function difficulty(x: Entry) {
   return x.case.difficulty?.trim().toLowerCase() || 'unknown'
-}
-// Read-only estimate from Learn history, aligned with AdaptiveDifficultyService.stageFor.
-// The server alone determines the next case.
-export function estimate(historyNewestFirst: Entry[]) {
-  const a = historyNewestFirst.filter(validAttempts).slice(0, 20)
-  const hard = a.filter((x) => difficulty(x) === 'hard'),
-    medium = a.filter((x) => difficulty(x) === 'medium')
-  const score = accuracy(a) ?? 0
-  let stage = 0
-  if (a.length >= 15 && score >= 85 && hard.length >= 5 && (accuracy(hard) ?? 0) >= 75) stage = 4
-  else if (
-    a.length >= 10 &&
-    score >= 78 &&
-    hard.length + medium.length >= 5 &&
-    (accuracy(medium) ?? 0) >= 70
-  )
-    stage = 3
-  else if (a.length >= 7 && score >= 68) stage = 2
-  else if (a.length >= 3) stage = 1
-  return { stage, count: a.length, score: accuracy(a), hard: hard.length, moderate: medium.length }
 }
 export function group(rows: Entry[], label: (x: Entry) => string) {
   const map = new Map<string, Entry[]>()
