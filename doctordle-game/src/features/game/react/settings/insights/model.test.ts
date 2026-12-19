@@ -4,7 +4,7 @@ import {
   history,
   calendar,
   accuracy,
-  estimate,
+  wardleRank,
   group,
   priority,
   recall,
@@ -36,13 +36,12 @@ test('unmeasured values do not become zero', () => {
   assert.equal(attempts([row(1, false)]), null)
   assert.equal(time(59.9), '1m 00s')
 })
-test('stage thresholds respect exposure and the 20 case window', () => {
-  assert.deepEqual(
-    [2, 3, 7, 10].map((n) => estimate(rows(n)).stage),
-    [0, 1, 2, 3],
-  )
-  assert.equal(estimate(rows(20).concat(rows(6).map((_, i) => row(20 + i, true, 'hard')))).stage, 3)
-  assert.equal(estimate(rows(15).map((x, i) => (i < 5 ? row(i, true, 'hard') : x))).stage, 4)
+test('rank comes from the stats report, preserving display names', () => {
+  assert.equal(wardleRank('Senior Registrar'), 'Senior Registrar')
+  assert.equal(wardleRank('  Medical_Officer '), 'Medical Officer')
+})
+test('missing rank never defaults to a practice stage', () => {
+  for (const value of [undefined, null, '', '  ']) assert.equal(wardleRank(value), null)
 })
 test('no priority from sparse, unknown or perfect performance', () => {
   assert.equal(priority(group(rows(6), () => 'Neuro')), undefined)
