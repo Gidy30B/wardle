@@ -15,7 +15,7 @@ import { AccountSettingsScreen } from './screens/AccountSettingsScreen'
 import { LegalSettingsScreen } from './screens/LegalSettingsScreen'
 import { NotificationSettingsScreen } from './screens/NotificationSettingsScreen'
 import { SettingsHomeScreen } from './screens/SettingsHomeScreen'
-import { StatsSettingsScreen } from './screens/StatsSettingsScreen'
+import { LearningStats } from './insights/Dashboard'
 
 export default function SettingsPage({
   currentStreak,
@@ -69,7 +69,8 @@ export default function SettingsPage({
     //   return <AppearanceSettingsScreen onBack={goHome} />
     case 'stats':
       return (
-        <StatsSettingsScreen
+        <LearningStats
+          key={userId}
           onBack={goHome}
           currentStreak={currentStreak}
           bestStreak={bestStreak}
