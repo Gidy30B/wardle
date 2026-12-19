@@ -80,7 +80,7 @@ test('Archive home and recommendation use production Archive components', async 
     await expect(dateDialog).toBeHidden()
   }
   const explore = page.locator('details').filter({ hasText: 'Explore cases' })
-  await explore.locator('summary').click()
+  await expect(explore).toHaveAttribute('open', '')
   await capture(page, 'archive-explore-expanded', testInfo, explore)
 })
 
@@ -108,7 +108,7 @@ test('recommendation and Explore Cases launch their intended assignments', async
   await expect(month).toHaveCount(1)
   await expect(month).toHaveText('December')
   const explore = page.locator('details').filter({ hasText: 'Explore cases' })
-  await explore.locator('summary').click()
+  await expect(explore).toHaveAttribute('open', '')
   const exploreAssignment = explore.getByRole('button', { name: /December case.*Play/ })
   await expect(exploreAssignment).toBeVisible()
   await exploreAssignment.click()
@@ -128,7 +128,7 @@ test('resume presentation and why-this-case remain available', async ({ page }, 
 test('more than thirty Explore Cases results remain incrementally accessible', async ({ page }) => {
   await open(page, 'many-cases')
   const explore = page.locator('details').filter({ hasText: 'Explore cases' })
-  await explore.locator('summary').click()
+  await expect(explore).toHaveAttribute('open', '')
   await expect(explore.getByText('8 of 36')).toBeVisible()
   let previous = 8
   for (let attempt = 0; attempt < 5; attempt += 1) {

@@ -1,4 +1,4 @@
-import { ArrowRight, Info, RotateCw } from 'lucide-react'
+import { ArrowRight, RotateCw } from 'lucide-react'
 import type { ArchiveContinuationCandidate } from '../../game.types'
 
 type ArchiveRecommendationCardProps = {
@@ -39,14 +39,15 @@ export default function ArchiveRecommendationCard({
         ? 'Recommended for you'
         : 'Continue practising'
 
+  const ready = item && !loading && !error && !exhausted && !temporarilyUnavailable
   return (
     <section data-testid="archive-recommendation-hero" className="relative overflow-hidden rounded-[20px] border border-[var(--wardle-color-teal)]/30 bg-[linear-gradient(110deg,rgba(22,56,62,0.94),rgba(21,35,50,0.94))] p-5 shadow-[0_16px_45px_rgba(0,0,0,0.16)] sm:p-6">
       <div className="relative z-[1] max-w-[720px]">
         <p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--wardle-color-teal)]">
-          Archive practice
+          {ready ? heading : 'Archive practice'}
         </p>
         <h2 className="mt-2 text-2xl font-black tracking-[-0.03em] text-white sm:text-[30px]">
-          {loading ? 'Finding your next case' : error ? 'Recommendation unavailable' : exhausted ? 'Archive progress complete' : heading}
+          {loading ? 'Finding your next case' : error ? 'Recommendation unavailable' : exhausted ? 'Archive progress complete' : ready ? item.displayLabel : heading}
         </h2>
 
         {loading ? (
@@ -78,24 +79,23 @@ export default function ArchiveRecommendationCard({
           </>
         ) : (
           <>
-            <p className="mt-2 text-sm font-semibold leading-6 text-white/65">{item.displayLabel}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-white/55">
-              <span className="rounded-full bg-white/10 px-2.5 py-1">{label(item.difficulty)}</span>
-              {item.releaseDate ? <span>{new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(item.releaseDate))}</span> : null}
+            <div className="pulseArt" aria-hidden="true" />
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[#c2dbdf]">
+              <span >{label(item.difficulty)}</span>
+              {item.releaseDate ? <span>· {new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(item.releaseDate))}</span> : null}
               {isResume ? <span className="text-[#ffb86e]">In progress</span> : null}
             </div>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
+            <div className="practiceActions mt-4 flex flex-wrap items-center gap-3">
               <button type="button" onClick={onOpen} className="inline-flex items-center gap-2 rounded-[11px] bg-[var(--wardle-color-mint)] px-4 py-3 text-sm font-black text-[#082628]">
                 {isResume ? 'Resume case' : 'Play next case'} <ArrowRight className="h-4 w-4" />
               </button>
               <button type="button" onClick={onExplain} className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--wardle-color-mint)]">
-                <Info className="h-4 w-4" /> Why this case?
+                Why this case?
               </button>
             </div>
           </>
         )}
       </div>
-      <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-8 h-48 w-48 rounded-full border border-[var(--wardle-color-teal)]/15 bg-[radial-gradient(circle,rgba(83,228,204,0.18),transparent_65%)]" />
     </section>
   )
 }

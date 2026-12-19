@@ -16,20 +16,25 @@ export default function ArchiveProgressStrip({ items, statsReport, statsLoading,
   const accuracy = statsReport?.totals.accuracyPct
 
   const values = [
-    [completed == null ? '—' : String(completed), 'Cases completed'],
-    [accuracy == null ? '—' : `${Math.round(accuracy)}%`, 'Accuracy'],
-    [monthPending ? '—' : String(inProgress), `In progress${monthLabel ? ` · ${monthLabel}` : ''}`],
-    [monthPending ? '—' : String(available), `Unplayed${monthLabel ? ` · ${monthLabel}` : ''}`],
-  ]
+    [available, 'Unplayed'],
+    [inProgress, 'In progress'],
+    [items.filter((item) => item.status === 'completed').length, 'Completed'],
+  ] as const
 
   return (
-    <section aria-label="Archive progress" className="grid grid-cols-2 overflow-hidden rounded-[16px] border border-white/[0.07] bg-white/[0.025] sm:grid-cols-4">
-      {values.map(([value, title], index) => (
-        <div key={title} className={`px-4 py-3 text-center sm:px-3 ${index > 0 ? 'border-t border-white/[0.07] sm:border-l sm:border-t-0' : ''}`}>
-          <strong className={`block text-xl font-black text-white ${statsLoading && index < 2 ? 'animate-pulse text-white/30' : ''}`}>{value}</strong>
-          <span className="mt-1 block text-[10px] font-bold uppercase tracking-[0.08em] text-white/38">{title}</span>
+    <section aria-label="Archive progress" className="practiceCounts grid grid-cols-3">
+      {values.map(([value, title]) => (
+        <div key={title}>
+          <strong>{monthPending ? '—' : value}</strong>
+          <span>{title}<span className="sr-only"> in {monthLabel || 'the selected month'}</span></span>
         </div>
       ))}
+      {!statsLoading && completed != null && (
+        <details className="col-span-3">
+          <summary>Lifetime stats</summary>
+          {completed} completed · {accuracy == null ? '—' : Math.round(accuracy) + '%'} accuracy
+        </details>
+      )}
     </section>
   )
 }

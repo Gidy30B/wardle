@@ -14,7 +14,7 @@ export default function ArchiveExploreCases({
 }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [difficulty, setDifficulty] = useState('all')
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   const [visibleLimit, setVisibleLimit] = useState(8)
   const difficulties = useMemo(() => [...new Set(items.map((item) => item.difficulty).filter(Boolean))].sort(), [items])
   const visible = useMemo(
@@ -35,19 +35,22 @@ export default function ArchiveExploreCases({
       <div className="border-t border-white/[0.06] px-4 pb-4 pt-3">
         <div className="flex flex-wrap gap-2">
           {(['all', 'unplayed', 'in_progress', 'completed'] as Filter[]).map((value) => (
-            <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${filter === value ? 'bg-[var(--wardle-color-teal)]/20 text-[var(--wardle-color-mint)]' : 'bg-white/[0.05] text-white/45'}`}>
+            <button aria-pressed={filter === value} key={value} type="button" onClick={() => setFilter(value)} className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${filter === value ? 'bg-[var(--wardle-color-teal)]/20 text-[var(--wardle-color-mint)]' : 'bg-white/[0.05] text-white/45'}`}>
               {value === 'all' ? 'All' : value === 'in_progress' ? 'Resume' : value === 'unplayed' ? 'Unplayed' : 'Completed'}
             </button>
           ))}
           <select aria-label="Filter archive by difficulty" value={difficulty} onChange={(event) => setDifficulty(event.target.value)} className="rounded-full border border-white/10 bg-white/[0.05] px-3 py-1.5 text-[11px] font-bold text-white/60">
-            <option value="all">All difficulty</option>
+            <option value="all">All difficulties</option>
             {difficulties.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </div>
         <div className="mt-3 grid gap-1">
           {visible.slice(0, visibleLimit).map((item) => (
-            <button key={item.dailyCaseId} type="button" onClick={() => onOpenCase(item.dailyCaseId)} className="flex items-center justify-between gap-3 rounded-[10px] px-2 py-2.5 text-left transition hover:bg-white/[0.05]">
-              <span className="min-w-0 truncate text-sm font-bold text-white/70">{item.displayLabel}</span>
+            <button data-case-row="" key={item.dailyCaseId} type="button" onClick={() => onOpenCase(item.dailyCaseId)} className="flex items-center justify-between gap-3 rounded-[10px] px-2 py-2.5 text-left transition hover:bg-white/[0.05]">
+              {item.releaseDate && <time dateTime={item.releaseDate}>{new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', timeZone:'UTC'}).format(new Date(item.releaseDate))}</time>}
+              <span className="min-w-0 flex-1"><b className="block truncate">{item.displayLabel}</b>
+                {item.difficulty && <small>{item.difficulty.toLowerCase()}</small>}
+              </span>
               <span className="shrink-0 text-[11px] font-semibold text-white/38">{item.status === 'in_progress' ? 'Resume' : item.status === 'completed' ? 'Review' : 'Play'}</span>
             </button>
           ))}
