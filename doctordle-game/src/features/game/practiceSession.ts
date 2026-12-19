@@ -66,8 +66,11 @@ export function writePracticeSession(userId: string | null | undefined, session:
 }
 
 export function recordPracticeCompletion(session: PracticeSession, outcome: PracticeOutcome): PracticeSession {
+  const lastActivity = Date.parse(session.lastActivityAt || session.startedAt)
+  const completedAt = Date.parse(outcome.completedAt)
+  if (!Number.isFinite(lastActivity) || !Number.isFinite(completedAt) || completedAt - lastActivity >= TTL_MS) return emptyPracticeSession(session.ownerUserId, outcome.completedAt)
   if (session.completions.some((item) => item.sessionId === outcome.sessionId)) return session
-  return { ...session, lastActivityAt: outcome.completedAt, completions: [...session.completions, outcome] }
+  return { ...session, lastActivityAt: new Date(Math.max(lastActivity, completedAt)).toISOString(), completions: [...session.completions, outcome] }
 }
 
 export function touchPracticeSession(session: PracticeSession, now = new Date().toISOString()): PracticeSession {

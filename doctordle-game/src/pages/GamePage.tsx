@@ -29,6 +29,7 @@ import {
   writePracticeSession,
   type PracticeSession,
 } from '../features/game/practiceSession'
+import { resolvePlayPresentation } from '../features/game/playPresentation'
 
 function getInitialRouteState(): {
   activeTab: AppGameTab
@@ -146,6 +147,15 @@ export default function GamePage() {
       window.removeEventListener('visibilitychange', touch)
     }
   }, [userId])
+
+  const practiceSessionForUser = practiceHydratedUserRef.current === (userId ?? null)
+    && practiceSession.ownerUserId === (userId ?? null)
+    ? practiceSession
+    : emptyPracticeSession(userId ?? null)
+  const setPracticeGoal = (goal: 1 | 2 | 3 | 4 | 5) => setPracticeSession((current) => {
+    const active = touchPracticeSession(current, new Date().toISOString())
+    return { ...active, ownerUserId: userId ?? null, goal }
+  })
 
   const isArchiveCompletion = archiveCatchUpActive && game.isFinalFeedback && Boolean(game.latestResult)
   useEffect(() => {
@@ -431,13 +441,22 @@ export default function GamePage() {
           onExitArchive: exitArchiveCatchUp,
         }
       : undefined
+  const presentationState = resolvePlayPresentation({
+    isFinalFeedback: game.isFinalFeedback,
+    archiveActive: archiveCatchUpActive,
+    hasContinuation: Boolean(continuationCandidate),
+    recommendationError: Boolean(recommendation.error),
+    temporarilyUnavailable: recommendation.temporarilyUnavailable,
+    exhausted: recommendation.exhausted && game.isBlocked,
+    noDailyScheduled: game.isBlocked && !selectedDailyCaseId && !recommendation.error && !recommendation.temporarilyUnavailable && !recommendation.exhausted,
+  })
   const practiceCard =
-    game.isBlocked && recommendation.exhausted && !archiveCatchUpActive
+    presentationState === 'exhausted' && !archiveCatchUpActive
       ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => setActiveTab('learn'), onViewProgress: () => setActiveTab('learn') }
-      : game.isFinalFeedback && !isResultModalOpen && continuationCandidate
-        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => setPracticeSession((current) => ({ ...current, goal })) }
-      : game.roundViewModel.mode === 'WAITING' && archiveContinuation
-        ? { mode: archiveContinuation.label === 'Resume case' ? 'practice' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => setPracticeSession((current) => ({ ...current, goal })) }
+      : (presentationState === 'daily-completed' || presentationState === 'archive-completed') && !isResultModalOpen && continuationCandidate
+        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSessionForUser, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: setPracticeGoal }
+      : presentationState === 'archive-resume' && archiveContinuation
+        ? { mode: 'practice' as const, candidate: continuationCandidate, session: practiceSessionForUser, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: setPracticeGoal }
         : undefined
 
   return (
@@ -506,8 +525,8 @@ export default function GamePage() {
           archiveContext={archiveGameplayContext}
           practiceCard={practiceCard}
           playerStats={userStats.report}
-          practiceSession={practiceSession}
-          onSetPracticeGoal={(goal) => setPracticeSession((current) => ({ ...current, goal }))}
+          practiceSession={practiceSessionForUser}
+          onSetPracticeGoal={setPracticeGoal}
         />
       ) : null}
 
