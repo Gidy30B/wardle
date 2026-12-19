@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
+import { useUser } from '@clerk/clerk-react'
 import AppBottomNav, { appNavItems, type AppGameTab } from './AppBottomNav'
-import { APP_ICONS } from '../../../theme/icons'
 import WardleLogo from '../../../components/brand/WardleLogo'
-import { getVisibleStreak } from '../../user-progress/streakVisibility'
 import { PwaInstallBanner } from '../../notifications/PwaInstallBanner'
 
 type AppGameShellProps = {
@@ -12,8 +11,6 @@ type AppGameShellProps = {
   children: ReactNode
   showPwaInstallBannerAfterCase: boolean
   pwaInstallResetKey?: number
-  streak: number | null
-  xpTotal: number | null
   organizationName?: string | null
 }
 
@@ -24,11 +21,9 @@ export default function AppGameShell({
   children,
   showPwaInstallBannerAfterCase,
   pwaInstallResetKey,
-  streak,
-  xpTotal,
   organizationName,
 }: AppGameShellProps) {
-  const visibleStreak = getVisibleStreak(streak)
+  const { isLoaded, user } = useUser()
   const contentWidthClass =
     activeTab === 'learn' ? 'max-w-none' : activeTab === 'play' ? 'max-w-[1160px]' : 'max-w-5xl'
 
@@ -67,39 +62,11 @@ export default function AppGameShell({
             })}
           </nav>
 
-          {(visibleStreak != null || xpTotal != null || organizationName) ? (
-            <div className="mt-auto">
-              <div data-sidebar-progress className="xl:group-has-[[data-play-rank]]/shell:hidden rounded-[20px] border border-[rgba(244,162,97,0.24)] bg-[rgba(244,162,97,0.08)] p-4">
-                <p className="font-brand-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--wardle-color-amber)]">
-                  Progress
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  {visibleStreak != null ? (
-                    <div>
-                      <p className="text-lg font-black text-[var(--wardle-color-mint)]">
-                        {visibleStreak}
-                      </p>
-                      <p className="text-[10px] text-white/45">{APP_ICONS.streak} Streak</p>
-                    </div>
-                  ) : null}
-                  <div>
-                    <p className="text-lg font-black text-[var(--wardle-color-mint)]">
-                      {xpTotal != null ? xpTotal : '--'}
-                    </p>
-                    <p className="text-[10px] text-white/45">{APP_ICONS.rank} XP</p>
-                  </div>
-                </div>
-              </div>
-              {organizationName ? (
-                <div className="mt-3 rounded-[14px] border border-[rgba(0,180,166,0.2)] bg-[rgba(0,180,166,0.09)] px-3 py-2">
-                  <p className="truncate text-xs font-bold text-[var(--wardle-color-teal)]">
-                    {organizationName}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-white/42">Organization</p>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          {isLoaded && user ? <button type="button" onClick={() => onChangeTab('settings')} className="mt-auto flex min-w-0 items-center gap-3 rounded-2xl border border-[rgba(0,180,166,0.24)] bg-[#151d2d] p-3 text-left transition hover:border-[rgba(0,180,166,0.55)] hover:text-[var(--wardle-color-teal)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--wardle-color-teal)]" aria-label="Open account settings">
+            {user.imageUrl ? <img src={user.imageUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" /> : <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--wardle-color-teal)]/20 text-sm font-black text-[var(--wardle-color-teal)]">{initials(user.fullName ?? user.firstName ?? user.username)}</span>}
+            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-white">{user.fullName ?? user.firstName ?? user.username ?? 'Account'}</span>{user.username ? <span className="block truncate text-xs text-white/50">@{user.username}</span> : null}{organizationName ? <span className="block truncate text-[11px] text-white/40">{organizationName}</span> : null}</span>
+            <span aria-hidden="true" className="text-lg text-white/40">›</span>
+          </button> : null}
         </aside>
 
         <main className="flex min-w-0 flex-1 basis-0 flex-col overflow-hidden">
@@ -127,4 +94,9 @@ export default function AppGameShell({
       />
     </div>
   )
+}
+
+function initials(value: string | null | undefined) {
+  const parts = value?.trim().split(/\s+/).filter(Boolean) ?? []
+  return (parts.slice(0, 2).map((part) => part[0]).join('') || 'W').toUpperCase()
 }

@@ -479,8 +479,6 @@ export default function GamePage() {
       onChangeTab={navigateToTab}
       showPwaInstallBannerAfterCase={showPwaInstallBannerAfterCase}
       pwaInstallResetKey={pwaInstallResetKey}
-      streak={currentStreak}
-      xpTotal={shellXpTotal}
       organizationName={organizationName}
     >
       {activeTab === 'play' ? (
