@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import GamePlaySection from '../GamePlaySection'
 import type { RoundViewModel } from '../round.types'
 import ReactResultModal from './ReactResultModal'
@@ -41,6 +42,7 @@ type PlayTabPageProps = {
     onPrimary: () => void
     onReview: () => void
     onViewProgress: () => void
+    onSetGoal?: (goal: 1 | 2 | 3 | 4 | 5) => void
   }
 }
 
@@ -68,9 +70,38 @@ export default function PlayTabPage({
   archiveContext,
   practiceCard,
 }: PlayTabPageProps) {
+  const [progressOpen, setProgressOpen] = useState(false)
+  const summary = practiceCard?.session
+    ? {
+        completed: practiceCard.session.completions.length,
+        solved: practiceCard.session.completions.filter((item) => item.solved).length,
+        accuracy: practiceCard.session.completions.length
+          ? Math.round((practiceCard.session.completions.filter((item) => item.solved).length / practiceCard.session.completions.length) * 100)
+          : null,
+      }
+    : null
   return (
     <>
-      {practiceCard ? <PlayPracticeCard {...practiceCard} /> : null}
+      {practiceCard ? <PlayPracticeCard {...practiceCard} onViewProgress={() => setProgressOpen(true)} /> : null}
+      {progressOpen && practiceCard?.session ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="practice-progress-title">
+          <div className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="practice-progress-title" className="text-xl font-black">Practice progress</h2>
+              <button type="button" className="min-h-11 rounded-xl px-3 text-sm font-bold text-white/60" onClick={() => setProgressOpen(false)}>Close</button>
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+              <Metric label="Completed" value={summary?.completed ?? 0} />
+              <Metric label="Solved" value={summary?.solved ?? 0} />
+              <Metric label="Accuracy" value={summary?.accuracy == null ? '—' : `${summary.accuracy}%`} />
+            </div>
+            <div className="mt-5 flex items-center justify-between gap-3"><h3 className="font-bold">Session goal</h3><div className="flex gap-1">{[1, 2, 3, 4, 5].map((goal) => <button key={goal} type="button" aria-pressed={practiceCard.session?.goal === goal} className="min-h-11 min-w-11 rounded-xl border border-white/10 px-2 text-sm font-bold aria-[pressed=true]:border-[var(--wardle-color-teal)] aria-[pressed=true]:text-[var(--wardle-color-teal)]" onClick={() => practiceCard.onSetGoal?.(goal as 1 | 2 | 3 | 4 | 5)}>{goal}</button>)}</div></div>
+            {summary && summary.completed >= practiceCard.session.goal ? <p className="mt-3 rounded-xl bg-[var(--wardle-color-teal)]/10 px-3 py-2 text-sm font-bold text-[var(--wardle-color-teal)]">Goal reached — keep practising if you&apos;d like.</p> : null}
+            <div className="mt-4 divide-y divide-white/10">{practiceCard.session.completions.length ? practiceCard.session.completions.map((item) => <div key={item.sessionId} className="flex items-center justify-between gap-3 py-3 text-sm"><div><p className="font-bold">{item.dailyCaseId}</p><p className="text-xs text-white/50">{item.specialty ?? 'Specialty unavailable'}</p></div><div className="text-right"><p className={item.solved ? 'text-[var(--wardle-color-teal)]' : 'text-orange-300'}>{item.solved ? 'Solved' : 'Missed'}</p><p className="text-xs text-white/50">{item.attempts == null ? 'Attempts unavailable' : `${item.attempts} attempts`}</p></div></div>) : <p className="py-5 text-sm text-white/55">Complete an archive case to start this practice session.</p>}</div>
+            <button type="button" className="mt-4 min-h-11 w-full rounded-xl border border-white/10 px-4 text-sm font-bold text-[var(--wardle-color-teal)]" onClick={() => { setProgressOpen(false); practiceCard.onReview() }}>Open Learning &amp; Stats</button>
+          </div>
+        </div>
+      ) : null}
       <GamePlaySection
         iconSet={iconSet}
         roundViewModel={roundViewModel}
@@ -107,4 +138,8 @@ export default function PlayTabPage({
       />
     </>
   )
+}
+
+function Metric({ label, value }: { label: string; value: string | number }) {
+  return <div className="rounded-xl bg-white/[0.05] px-2 py-3"><strong className="block text-lg">{value}</strong><span className="text-[11px] text-white/50">{label}</span></div>
 }

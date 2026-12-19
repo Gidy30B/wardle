@@ -414,9 +414,9 @@ export default function GamePage() {
     game.isBlocked && recommendation.exhausted && !archiveCatchUpActive
       ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => setActiveTab('learn'), onViewProgress: () => setActiveTab('learn') }
       : game.isFinalFeedback && !isResultModalOpen && continuationCandidate
-        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn') }
+        ? { mode: archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: () => openArchiveCase(continuationCandidate.dailyCaseId), onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => setPracticeSession((current) => ({ ...current, goal })) }
       : game.roundViewModel.mode === 'WAITING' && archiveContinuation
-        ? { mode: archiveContinuation.label === 'Resume case' ? 'practice' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn') }
+        ? { mode: archiveContinuation.label === 'Resume case' ? 'practice' as const : 'daily-completed' as const, candidate: continuationCandidate, session: practiceSession, onPrimary: archiveContinuation.onOpen, onReview: browseArchive, onViewProgress: () => setActiveTab('learn'), onSetGoal: (goal: 1 | 2 | 3 | 4 | 5) => setPracticeSession((current) => ({ ...current, goal })) }
         : undefined
 
   return (
