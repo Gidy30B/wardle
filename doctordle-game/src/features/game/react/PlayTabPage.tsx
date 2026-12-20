@@ -104,7 +104,6 @@ export default function PlayTabPage({
     document.addEventListener('keydown', handleKeyDown)
     return () => { document.removeEventListener('keydown', handleKeyDown); restoreFocusRef.current?.focus() }
   }, [progressOpen])
-  const useRailForPractice = Boolean(playerStats && practiceSession && roundViewModel.mode === 'FINAL_FEEDBACK')
   const progressSession = practiceChallenge
     ? { ownerUserId: practiceChallenge.ownerUserId, startedAt: practiceChallenge.startedAt, lastActivityAt: practiceChallenge.lastActivityAt, goal: practiceChallenge.goal, completions: practiceChallenge.completedOutcomes }
     : practiceCard?.session ?? practiceSession
@@ -156,14 +155,14 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        practicePanel={!useRailForPractice ? (!isResultModalOpen ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /> : null) : null) : null}
+        practicePanel={!isResultModalOpen ? <div className="xl:hidden">{challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /> : null)}</div> : null}
         archiveContinuation={challengePanel || isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}
       />
       </div>
-      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice ? (!isResultModalOpen ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null) : null) : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
+      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={!isResultModalOpen ? <div className="hidden xl:block">{challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null)}</div> : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
       </div>
 
       <ReactResultModal
