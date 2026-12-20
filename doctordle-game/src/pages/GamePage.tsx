@@ -221,10 +221,21 @@ export default function GamePage() {
     ) return
     const completionKey = `${practiceChallenge.challengeId}:${currentArchiveDailyCaseId}:${sessionId}`
     if (lastChallengeCompletionKeyRef.current === completionKey) return
-    lastChallengeCompletionKeyRef.current = completionKey
-    setPracticeChallenge((current) => current && recordPracticeChallengeCompletion(current, {
-      sessionId, dailyCaseId: currentArchiveDailyCaseId, solved: game.latestResult?.gameOverReason === 'correct', attempts: game.latestResult?.attemptsCount ?? game.roundViewModel.attemptsCount ?? null, completedAt: game.latestResult?.completedAt ?? new Date().toISOString(), specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
-    }, new Date().toISOString()))
+    setPracticeChallenge((current) => {
+      if (
+        !current ||
+        current.status !== 'active' ||
+        current.challengeId !== practiceChallenge.challengeId ||
+        current.currentDailyCaseId !== currentArchiveDailyCaseId ||
+        current.currentSessionId !== sessionId
+      ) return current
+
+      const next = recordPracticeChallengeCompletion(current, {
+        sessionId, dailyCaseId: currentArchiveDailyCaseId, solved: game.latestResult?.gameOverReason === 'correct', attempts: game.latestResult?.attemptsCount ?? game.roundViewModel.attemptsCount ?? null, completedAt: game.latestResult?.completedAt ?? new Date().toISOString(), specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
+      }, new Date().toISOString())
+      if (next !== current) lastChallengeCompletionKeyRef.current = completionKey
+      return next
+    })
   }, [currentArchiveDailyCaseId, game.latestResult, game.roundViewModel.attemptsCount, game.roundViewModel.sessionId, isArchiveCompletion, practiceChallenge])
   const shellXpTotal =
     typeof game.roundViewModel.hud.xpTotal === 'number'
