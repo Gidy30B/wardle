@@ -2,7 +2,7 @@ import type { PracticeOutcome } from './practiceSession.ts'
 import { PRACTICE_SESSION_TTL_MS } from './practiceSession.ts'
 
 export type PracticeChallengeStatus = 'idle' | 'starting' | 'active' | 'paused' | 'completed' | 'expired'
-export type PracticeChallengeGoal = 2 | 3 | 4 | 5
+export type PracticeChallengeGoal = 1 | 2 | 3 | 4 | 5
 
 export type PracticeChallenge = {
   challengeId: string

@@ -169,7 +169,7 @@ export default function GamePage() {
   useEffect(() => {
     const goal = pendingChallengeGoalRef.current
     if (!goal || !userId || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId || game.roundViewModel.mode === 'LOADING') return
-    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
+    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [1, 2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
     if (enrolled) setPracticeChallenge(enrolled)
     pendingChallengeGoalRef.current = null
   }, [currentArchiveDailyCaseId, game.roundViewModel.mode, game.roundViewModel.sessionId, userId])
@@ -498,10 +498,7 @@ export default function GamePage() {
       void recommendation.refetch()
       return
     }
-    if (recommendation.practiceAvailability?.eligibleCountCapped === 1) {
-      openArchiveCase(continuationCandidate.dailyCaseId)
-      return
-    }
+    if (recommendation.practiceAvailability?.eligibleCountCapped === 1) goal = 1
     if (continuationCandidate.status === 'in_progress') return
     pendingChallengeGoalRef.current = goal
     openArchiveCase(continuationCandidate.dailyCaseId)
