@@ -87,6 +87,25 @@ test('accepts the newly bound third session after a stale prior result is replay
   assert.equal(completed.completedOutcomes.length, 3)
 })
 
+test('does not consume a completion key when stale feedback is rejected', () => {
+  let challenge = base()
+  challenge = advancePracticeChallenge(challenge, { dailyCaseId: 'case-2', sessionId: 'game-2' }, '2026-12-20T10:01:00.000Z')
+
+  const stale = recordPracticeChallengeCompletion(challenge, {
+    sessionId: 'game-1', dailyCaseId: 'case-1', solved: true, attempts: 2, completedAt: '2026-12-20T10:02:00.000Z',
+  }, '2026-12-20T10:02:00.000Z')
+  assert.equal(stale.completedOutcomes.length, 0)
+
+  const accepted = recordPracticeChallengeCompletion(stale, {
+    sessionId: 'game-2', dailyCaseId: 'case-2', solved: true, attempts: 2, completedAt: '2026-12-20T10:03:00.000Z',
+  }, '2026-12-20T10:03:00.000Z')
+  const duplicate = recordPracticeChallengeCompletion(accepted, {
+    sessionId: 'game-2', dailyCaseId: 'case-2', solved: true, attempts: 2, completedAt: '2026-12-20T10:03:00.000Z',
+  }, '2026-12-20T10:04:00.000Z')
+  assert.equal(accepted.completedOutcomes.length, 1)
+  assert.equal(duplicate.completedOutcomes.length, 1)
+})
+
 test('expires at the boundary before touching and never moves time backwards', () => {
   const challenge = base()
   const atBoundary = touchPracticeChallenge(challenge, '2026-12-20T10:30:00.000Z')
