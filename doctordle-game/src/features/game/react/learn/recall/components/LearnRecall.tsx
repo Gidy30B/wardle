@@ -594,10 +594,15 @@ export function RecallAnswerComposer({
   onRevealNextClue: () => void;
   onCommit: () => void;
 }) {
-  const showOptions = query.trim().length > 0 && matchingOptions.length > 0;
+  const [dismissed, setDismissed] = useState(false);
+  const showOptions = !dismissed && !selectedOption && query.trim().length > 0 && matchingOptions.length > 0;
 
   return (
-    <div className="group-[.recall-mobile]/mobile:p-0 group-[.recall-mobile]/mobile:border-none group-[.recall-mobile]/mobile:shadow-none shrink-0 border-t border-[rgba(0,180,166,0.14)] bg-[#11121e]/95 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-3 shadow-[0_-18px_45px_rgba(0,0,0,0.28)] backdrop-blur">
+    <div
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDismissed(true);
+      }}
+      className="group-[.recall-mobile]/mobile:p-0 group-[.recall-mobile]/mobile:border-none group-[.recall-mobile]/mobile:shadow-none shrink-0 border-t border-[rgba(0,180,166,0.14)] bg-[#11121e]/95 px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-3 shadow-[0_-18px_45px_rgba(0,0,0,0.28)] backdrop-blur">
       {remainingClues > 0 && (
         <button
           type="button"
@@ -622,32 +627,19 @@ export function RecallAnswerComposer({
       )}
 
       {showOptions && (
-        <div className="mb-2 max-h-[var(--recall-list-height,180px)] overflow-y-auto overscroll-contain rounded-[14px] border border-[rgba(0,180,166,0.16)] bg-[#191b2a]">
+        <div data-recall-options="" className="mb-2 max-h-[var(--recall-list-height,180px)] overflow-y-auto overscroll-contain rounded-[14px] border border-[rgba(0,180,166,0.16)] bg-[#191b2a]">
           {matchingOptions.map((option, index) => {
-            const active = selectedOption?.id === option.id;
             return (
               <button
                 key={option.id}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSelectOption(option)}
-                className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition ${
-                  index < matchingOptions.length - 1
-                    ? "border-b border-white/[0.06]"
-                    : ""
-                } ${
-                  active
-                    ? "bg-[rgba(0,180,166,0.13)] text-[var(--wardle-color-mint)]"
-                    : "text-white/56 hover:bg-white/[0.04]"
+                className={`flex w-full items-center px-3.5 py-2.5 text-left hover:bg-white/10 ${
+                  index < matchingOptions.length - 1 ? "border-b border-white/10" : ""
                 }`}
               >
-                <span className="min-w-0 truncate text-[13px] font-bold">
-                  {option.label}
-                </span>
-                {active && (
-                  <span className="shrink-0 rounded-full border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.12)] px-2 py-0.5 font-brand-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[var(--wardle-color-teal)]">
-                    Selected
-                  </span>
-                )}
+                <span className="min-w-0 break-words text-sm font-bold">{option.label}</span>
               </button>
             );
           })}
@@ -655,7 +647,7 @@ export function RecallAnswerComposer({
       )}
 
       <div
-        className={`flex h-[52px] items-stretch overflow-hidden group-[.recall-desk]/desk:h-auto group-[.recall-desk]/desk:flex-col group-[.recall-desk]/desk:gap-3 group-[.recall-desk]/desk:overflow-visible group-[.recall-desk]/desk:border-none group-[.recall-desk]/desk:bg-transparent rounded-[15px] border transition-colors ${
+        data-recall-input="" className={`flex h-[52px] items-stretch overflow-hidden group-[.recall-desk]/desk:h-auto group-[.recall-desk]/desk:flex-col group-[.recall-desk]/desk:gap-3 group-[.recall-desk]/desk:overflow-visible group-[.recall-desk]/desk:border-none group-[.recall-desk]/desk:bg-transparent rounded-[15px] border transition-colors ${
           canCommit
             ? "border-[rgba(0,180,166,0.34)] bg-[rgba(0,180,166,0.06)]"
             : "border-white/[0.09] bg-[#191b2a]"
@@ -663,8 +655,13 @@ export function RecallAnswerComposer({
       >
         <input
           value={query}
-          onChange={(event) => onChangeQuery(event.target.value)}
+          onFocus={() => setDismissed(false)}
+          onChange={(event) => {
+            setDismissed(false);
+            onChangeQuery(event.target.value);
+          }}
           onKeyDown={(event) => {
+            if (event.key === "Escape") setDismissed(true);
             if (event.key === "Enter" && canCommit) onCommit();
           }}
           aria-label="Your diagnosis"
@@ -1365,7 +1362,7 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
       node.style.maxHeight = "";
       node.style.removeProperty("--recall-list-height");
     };
-  }, [desktop]);
+  }, [desktop, reviewing]);
 
   const art = illustration ? (
                 <svg className={longOpening ? "size-12 shrink-0 -rotate-6 text-teal-300" : "w-[25%] shrink-0 sm:w-[28%] -rotate-6 text-teal-300"} aria-hidden="true" viewBox="0 0 180 190" fill="none" stroke="currentColor">
@@ -1374,11 +1371,17 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
                 </svg>
               ) : <SpecialtyIcon specialty={specialty} className={longOpening ? "size-9 shrink-0 text-teal-200/70" : "size-14 shrink-0 sm:size-20 text-teal-200/60"} />;
 
-  const sheet = !reviewing ? (
-    <div className={desktop ? "h-[clamp(420px,68dvh,740px)] min-w-0" : "h-full"}>
-      <RecallClueDeck specialty={specialty} clues={clues} count={count} art={art} onReveal={onReveal} />
-    </div>
-  ) : (
+  if (!reviewing) {
+    return (
+      <div ref={frame} className="min-h-0 flex-1 overflow-hidden">
+        <RecallClueDeck specialty={specialty} clues={clues} count={count} art={art}
+          onReveal={onReveal} desktop={desktop} position={position} total={total}
+          onExit={onExit} composer={panel} />
+      </div>
+    );
+  }
+
+  const sheet = (
           <article className="min-w-0 rounded-3xl border border-teal-200/20 bg-gradient-to-br from-[#163235] to-[#131c28] px-4 pb-2 pt-4 sm:px-7 sm:pb-5 sm:pt-7 shadow-[0_5px_0_#214143,0_10px_0_#13292e]">
             <header className="flex items-center justify-between gap-3 border-b border-teal-100/15 pb-4">
               {longOpening && art}
@@ -1425,20 +1428,12 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
         </header>
         <div ref={scroll} data-recall-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-7 pt-4">
           <div className="mx-auto h-full max-w-xl">
-            {reviewing ? <><div className="mb-3 text-xs font-bold tracking-wider text-teal-200">CASE REVIEW · {count} / {clues.length} CLUES USED</div>{panel}</> : sheet}
+            <div className="mb-3 text-xs font-bold tracking-wider text-teal-200">CASE REVIEW · {count} / {clues.length} CLUES USED</div>{panel}
           </div>
         </div>
         <div data-recall-dock="" className="max-h-[55%] shrink-0 overflow-y-auto overscroll-contain border-t border-teal-200/20 bg-[#11121e] pb-[max(10px,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_#0002]">
           <div className="mx-auto max-w-xl">
-            {reviewing ? ratingBar : (
-              <div className="group/mobile recall-mobile px-3 pt-2">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h2 className="font-bold">Your diagnosis</h2>
-                  <span className="text-xs text-teal-200">{count} of {clues.length} clues</span>
-                </div>
-                {panel}
-              </div>
-            )}
+            {ratingBar}
           </div>
         </div>
       </div>
@@ -1459,15 +1454,11 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
         </header>
         <div className="grid grid-cols-[minmax(0,1.42fr)_minmax(358px,1fr)] items-start gap-6">
           {sheet}
-          <section key={reviewing ? "feedback" : "diagnosis"} className="group/desk recall-desk sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0 rounded-3xl border border-white/10 bg-[#191d2b] p-5 shadow-xl [&_input]:text-base [&_input]:placeholder:text-slate-400 [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal-300 [&_button_span]:text-slate-200 [&_button:disabled]:opacity-60">
+          <section className="group/desk recall-desk sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0 rounded-3xl border border-white/10 bg-[#191d2b] p-5 shadow-xl [&_input]:text-base [&_input]:placeholder:text-slate-400 [&_input:focus]:ring-2 [&_input:focus]:ring-inset [&_input:focus]:ring-teal-300 [&_button_span]:text-slate-200 [&_button:disabled]:opacity-60">
             <div className="mb-4 flex items-center justify-between gap-2 font-brand-mono text-xs uppercase tracking-wider text-teal-200">
-              <span>{reviewing ? "Case review" : "Your diagnosis"}</span>
+              <span>Case review</span>
               <span className="text-slate-300">{count} of {clues.length} clues used</span>
             </div>
-            {!reviewing && <>
-              <h2 className="text-2xl font-bold tracking-tight">What fits best?</h2>
-              <p className="mb-5 mt-2 text-sm text-slate-300">{count < clues.length ? "Try answering before the next clue." : "Choose the most likely diagnosis."}</p>
-            </>}
             <div className="rounded-2xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-teal-200 [&>div]:rounded-2xl [&>div>p]:text-slate-300">{panel}</div>
           </section>
         </div>
