@@ -106,7 +106,6 @@ export default function GamePage() {
   const practiceHydratedUserRef = useRef<string | null>(null)
   const pendingChallengeGoalRef = useRef<PracticeChallengeGoal | null>(null)
   const pendingChallengeAdvanceRef = useRef(false)
-  const lastChallengeCompletionKeyRef = useRef<string | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
@@ -139,7 +138,6 @@ export default function GamePage() {
     setPracticeChallenge(readPracticeChallenge(userId))
     pendingChallengeGoalRef.current = null
     pendingChallengeAdvanceRef.current = false
-    lastChallengeCompletionKeyRef.current = null
   }, [userId])
 
   useEffect(() => {
@@ -219,8 +217,7 @@ export default function GamePage() {
       practiceChallenge.currentDailyCaseId !== currentArchiveDailyCaseId ||
       practiceChallenge.currentSessionId !== sessionId
     ) return
-    const completionKey = `${practiceChallenge.challengeId}:${currentArchiveDailyCaseId}:${sessionId}`
-    if (lastChallengeCompletionKeyRef.current === completionKey) return
+    if (practiceChallenge.completedOutcomes.some((outcome) => outcome.sessionId === sessionId)) return
     setPracticeChallenge((current) => {
       if (
         !current ||
@@ -230,11 +227,10 @@ export default function GamePage() {
         current.currentSessionId !== sessionId
       ) return current
 
-      const next = recordPracticeChallengeCompletion(current, {
+      if (current.completedOutcomes.some((outcome) => outcome.sessionId === sessionId)) return current
+      return recordPracticeChallengeCompletion(current, {
         sessionId, dailyCaseId: currentArchiveDailyCaseId, solved: game.latestResult?.gameOverReason === 'correct', attempts: game.latestResult?.attemptsCount ?? game.roundViewModel.attemptsCount ?? null, completedAt: game.latestResult?.completedAt ?? new Date().toISOString(), specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
       }, new Date().toISOString())
-      if (next !== current) lastChallengeCompletionKeyRef.current = completionKey
-      return next
     })
   }, [currentArchiveDailyCaseId, game.latestResult, game.roundViewModel.attemptsCount, game.roundViewModel.sessionId, isArchiveCompletion, practiceChallenge])
   const shellXpTotal =
