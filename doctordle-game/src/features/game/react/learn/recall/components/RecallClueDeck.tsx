@@ -4,6 +4,7 @@ import type { ClinicalClue } from "../../../../game.types";
 import { CLUE_TYPE_COPY } from "../../learn.constants";
 
 type Props = {
+  review?: { sheet: ReactNode; ratingBar: ReactNode };
   composer: ReactNode;
   desktop: boolean;
   position: number;
@@ -16,7 +17,7 @@ type Props = {
   onReveal: () => void;
 };
 
-export function RecallClueDeck({ clues, count, specialty, art, onReveal, composer, desktop, position, total, onExit }: Props) {
+export function RecallClueDeck({ clues, count, specialty, art, onReveal, composer, review, desktop, position, total, onExit }: Props) {
   // Browsing is independent of the highest clue the player unlocked.
   const [view, setView] = useState<number | null>(null);
   const index = Math.max(0, Math.min(view ?? count - 1, count - 1));
@@ -45,7 +46,7 @@ export function RecallClueDeck({ clues, count, specialty, art, onReveal, compose
       motion.current?.cancel();
       motion.current = null;
     };
-  }, [index]);
+  }, [index, !!review]);
 
   function move(to: number, reveal = false) {
     if (to < 0 || to === index || to >= clues.length || (to >= count && !reveal)) return;
@@ -77,8 +78,9 @@ export function RecallClueDeck({ clues, count, specialty, art, onReveal, compose
           <div className="rc-case">Case {position} / {total}</div>
           <button type="button" className="rc-exit" onClick={onExit} aria-label="Exit recall">×</button>
         </header>
-        <div className="rc-grid"
+        <div className="rc-grid" data-review={review ? "true" : undefined}
       onKeyDown={(event) => {
+        if (review) return;
         if (event.target instanceof HTMLElement && event.target.closest(".rc-composer")) return;
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -86,6 +88,23 @@ export function RecallClueDeck({ clues, count, specialty, art, onReveal, compose
           move(index + (event.key === "ArrowLeft" ? -1 : 1));
         }
       }}>
+      {review ? <>
+        {desktop && <section className="rc-history" data-recall-scroll="" aria-label="Case review" tabIndex={0}>{review.sheet}</section>}
+        <aside className="rc-result" aria-label="Recall feedback">
+          {desktop && <section className="rc-progress" aria-label="Session progress">
+            <div className="rc-caption">Session progress</div>
+            <strong>Case {position} <span>of {total}</span></strong>
+            <div className="rc-meter" aria-hidden="true">
+              <i style={{width: (position / Math.max(1, total)) * 100 + "%"}} />
+            </div>
+          </section>}
+          <div className="rc-feedback" tabIndex={0} data-recall-scroll="">
+            <h2 className="rc-verdict" aria-live="polite">Feedback · {count} / {clues.length} clues used</h2>
+            {composer}
+          </div>
+          <div className="rc-grade" data-recall-dock="">{review.ratingBar}</div>
+        </aside>
+      </> : <>
       <article aria-label="Clinical clues" className="rc-screen" data-clue-deck="">
       <header className="flex shrink-0 items-center gap-2 border-b border-teal-100/15 py-2 sm:py-4">
         {art}
@@ -157,6 +176,7 @@ export function RecallClueDeck({ clues, count, specialty, art, onReveal, compose
           {composer}
         </div>
       </aside>
+      </>}
       </div>
       </div>
     </div>
