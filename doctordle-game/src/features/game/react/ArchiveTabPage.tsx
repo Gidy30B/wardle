@@ -28,7 +28,6 @@ import {
   type ArchiveMonth,
 } from '../archiveDomain'
 import type { ArchiveContinuationCandidate, DailyCaseArchiveItem } from '../game.types'
-import type { UserStatsReport } from '../../user-stats/userStats.types'
 import ArchiveProgressStrip from './archive/ArchiveProgressStrip'
 import ArchiveRecommendationCard from './archive/ArchiveRecommendationCard'
 import ArchiveExploreCases from './archive/ArchiveExploreCases'
@@ -51,8 +50,6 @@ type ArchiveTabPageProps = {
   recommendationExhausted?: boolean
   recommendationTemporarilyUnavailable?: boolean
   onRetryRecommendation?: () => void
-  statsReport?: UserStatsReport | null
-  statsLoading?: boolean
   presentationV2?: boolean
   selectedMonthLabel?: string | null
   globalItems?: DailyCaseArchiveItem[]
@@ -289,8 +286,6 @@ export default function ArchiveTabPage({
   recommendationExhausted = false,
   recommendationTemporarilyUnavailable = false,
   onRetryRecommendation = onRetry,
-  statsReport = null,
-  statsLoading = false,
   presentationV2 = true,
   globalItems = items,
   globalPending = false,
@@ -516,7 +511,7 @@ export default function ArchiveTabPage({
                 setWhyOpen(true)
               }}
             />
-            <ArchiveProgressStrip monthPending={countsPending} items={globalItems} statsReport={statsReport} statsLoading={statsLoading} monthLabel="all months" />
+            <ArchiveProgressStrip monthPending={countsPending} items={globalItems} monthLabel="all months" />
           </div>
         ) : null}
         {!query && !presentationV2 && (nextArchiveCase || (!countsPending && globalItems.length > 0)) ? (

@@ -739,8 +739,6 @@ export default function GamePage() {
           onRetryRecommendation={() => {
             void recommendation.refetch()
           }}
-          statsReport={userStats.report}
-          statsLoading={userStats.loading}
           presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 === 'true'}
           globalItems={archive.globalItems}
           globalPending={archive.globalPending}
