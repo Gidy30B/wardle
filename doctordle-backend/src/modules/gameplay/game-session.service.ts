@@ -52,7 +52,7 @@ export class GameSessionService {
     return this.dailyCasesService.listArchiveMonthsForUser(input);
   }
 
-  getArchiveRecommendation(input: { userId: string; exclusions?: string[] }) {
+  getArchiveRecommendation(input: { userId: string; exclusions?: string[]; intent?: 'fresh-challenge' }) {
     return this.archiveRecommendationService.recommend(input);
   }
 

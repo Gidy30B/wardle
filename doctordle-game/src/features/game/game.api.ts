@@ -26,9 +26,11 @@ import type {
 export async function getArchiveRecommendationApi(
   request: RequestJson,
   exclusions: string[] = [],
+  intent?: 'fresh-challenge',
 ): Promise<ArchiveRecommendationResponse> {
   const params = new URLSearchParams()
   if (exclusions.length) params.set('exclude', exclusions.join(','))
+  if (intent) params.set('intent', intent)
   const query = params.toString()
   return request<ArchiveRecommendationResponse>(
     `/game/archive/recommendation${query ? `?${query}` : ''}`,

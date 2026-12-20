@@ -161,11 +161,13 @@ export class GameController {
   async getArchiveRecommendation(
     @Req() req: AuthenticatedRequest,
     @Query('exclude') exclude?: string,
+    @Query('intent') intent?: string,
   ) {
     const exclusions = exclude ? exclude.split(',') : [];
     return this.gameSessionService.getArchiveRecommendation({
       userId: req.user.id,
       exclusions,
+      intent: intent === 'fresh-challenge' ? 'fresh-challenge' : undefined,
     });
   }
 
