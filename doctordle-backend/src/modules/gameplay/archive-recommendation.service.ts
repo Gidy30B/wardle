@@ -98,8 +98,7 @@ export class ArchiveRecommendationService {
     });
     if (unfinished) return { state: 'available', recommendation: this.map(unfinished, 'resume'), practiceAvailability };
     if (process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED === 'true') {
-      const response = await this.recommendAdaptive({ input, baseWhere });
-      return { ...response, practiceAvailability };
+      return this.recommendAdaptive({ input, baseWhere, practiceAvailability });
     }
     const unplayed = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { none: { userId: input.userId } } }, orderBy, select,
@@ -141,6 +140,7 @@ export class ArchiveRecommendationService {
   private async recommendAdaptive(input: {
     input: { userId: string; exclusions?: string[]; date?: Date | string };
     baseWhere: Prisma.DailyCaseWhereInput;
+    practiceAvailability: PracticeAvailability;
   }): Promise<ArchiveRecommendationResponse> {
     const select = {
       ...adaptiveCandidateSelect,
@@ -200,6 +200,7 @@ export class ArchiveRecommendationService {
             ...this.map(candidate, 'progression'),
             recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION,
           },
+          practiceAvailability: input.practiceAvailability,
         };
       }
     }
@@ -213,7 +214,7 @@ export class ArchiveRecommendationService {
       select,
     });
     if (unknown) {
-      return { state: 'available', recommendation: { ...this.map(unknown, 'fallback'), recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION } };
+      return { state: 'available', recommendation: { ...this.map(unknown, 'fallback'), recommendationVersion: ADAPTIVE_ARCHIVE_RECOMMENDATION_VERSION }, practiceAvailability: input.practiceAvailability };
     }
     if (input.input.exclusions?.length) {
       const withoutExclusions = { ...input.baseWhere };
@@ -228,9 +229,9 @@ export class ArchiveRecommendationService {
         },
         select: { id: true },
       });
-      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
+      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null, practiceAvailability: input.practiceAvailability };
     }
-    return { state: 'exhausted', recommendation: null };
+    return { state: 'exhausted', recommendation: null, practiceAvailability: input.practiceAvailability };
   }
 
   private normalizeExclusions(values: string[]): string[] {

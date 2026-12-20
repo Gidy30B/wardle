@@ -35,7 +35,7 @@ describe('ArchiveRecommendationService', () => {
     const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('case-1', '2025-02-01', null, null));
     const { service } = makeService(findFirst);
     const result = await service.recommend({ userId: 'user-1' });
-    expect(result).toEqual({ state: 'available', recommendation: expect.objectContaining({ dailyCaseId: 'case-1', status: 'unplayed', difficulty: null, recommendationVersion: 'archive-v1' }) });
+    expect(result).toEqual({ state: 'available', recommendation: expect.objectContaining({ dailyCaseId: 'case-1', status: 'unplayed', difficulty: null, recommendationVersion: 'archive-v1' }), practiceAvailability: { state: 'exhausted', eligibleCountCapped: 0 } });
     expect(JSON.stringify(result)).not.toMatch(/diagnosis|clue|answer|explanation/i);
   });
 
