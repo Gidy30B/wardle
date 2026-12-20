@@ -26,6 +26,7 @@ export type LearnOpenIntent = {
   caseId?: string;
   dailyCaseId?: string;
   openLatestPlayedCase: boolean;
+  openRecallQueue?: boolean;
 };
 
 export type DetailTab = "case" | "diagnosis" | "compare";

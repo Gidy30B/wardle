@@ -743,6 +743,14 @@ export default function LearnTabPage({
     studyQueueIndex,
   });
 
+  useEffect(() => {
+    if (!openIntent?.openRecallQueue || libraryLoading || consumedOpenIntentIdRef.current === openIntent.intentId) return;
+    const queueCaseIds = buildAdaptiveRecallQueue(dueReviewCases, reviewStateByCaseKey).map((item) => item.dailyCaseId);
+    consumedOpenIntentIdRef.current = openIntent.intentId;
+    if (queueCaseIds.length) { setStudyQueueCaseIds(queueCaseIds); setStudyQueueIndex(0); setSelectedCaseId(null); setSelectedMobileSpecialty(null); }
+    onOpenIntentConsumed?.(openIntent.intentId);
+  }, [dueReviewCases, libraryLoading, onOpenIntentConsumed, openIntent, reviewStateByCaseKey]);
+
   const selectedMobileSpecialtyCases = useMemo(
     () =>
       selectedMobileSpecialty
