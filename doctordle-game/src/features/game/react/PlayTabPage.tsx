@@ -156,14 +156,14 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        practicePanel={!useRailForPractice ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /> : null) : null}
-        archiveContinuation={isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
+        practicePanel={!useRailForPractice ? (!isResultModalOpen ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /> : null) : null) : null}
+        archiveContinuation={challengePanel || isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}
       />
       </div>
-      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null) : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
+      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice ? (!isResultModalOpen ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null) : null) : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
       </div>
 
       <ReactResultModal
@@ -176,7 +176,8 @@ export default function PlayTabPage({
         onReviewLearning={onReviewLearning}
         onContinue={onContinue}
         archiveCatchUp={archiveCatchUp}
-        archiveContinuation={archiveContinuation}
+        archiveContinuation={challengePanel ? undefined : archiveContinuation}
+        challengePanel={isResultModalOpen ? challengePanel : undefined}
       />
     </>
   )

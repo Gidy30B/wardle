@@ -504,7 +504,7 @@ export default function GamePage() {
     pendingChallengeGoalRef.current = goal
     openArchiveCase(candidate.dailyCaseId)
   }
-  const challengePanel = !isResultModalOpen && (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
+  const challengePanel = (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
     ? <PracticeChallengeCard
         availability={recommendation.practiceAvailability}
         challenge={practiceChallenge}

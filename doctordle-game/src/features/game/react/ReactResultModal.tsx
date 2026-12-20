@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import Button from '../../../components/ui/Button'
 import DesignedShareCard from '../../share/DesignedShareCard'
 import { buildShareCardDataFromRound } from '../../share/shareCardData'
@@ -34,6 +34,7 @@ type ReactResultModalProps = {
     onExitArchive: () => void
   }
   archiveContinuation?: { label: string; resultLabel?: string; onOpen: () => void; onBrowse: () => void }
+  challengePanel?: ReactNode
 }
 
 export default function ReactResultModal({
@@ -47,6 +48,7 @@ export default function ReactResultModal({
   onContinue,
   archiveCatchUp,
   archiveContinuation,
+  challengePanel,
 }: ReactResultModalProps) {
   const shareCardRef = useRef<HTMLDivElement | null>(null)
   const [shareState, setShareState] = useState<ShareUiState>('idle')
@@ -98,6 +100,8 @@ export default function ReactResultModal({
           </div>
         )}
 
+        {challengePanel ? <div className="mt-4">{challengePanel}</div> : null}
+
         {archiveCatchUp?.caughtUp ? (
           <div className="mt-4 rounded-[14px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.07)] px-4 py-3">
             <p className="text-sm font-black text-[var(--wardle-color-teal)]">
@@ -110,23 +114,23 @@ export default function ReactResultModal({
         ) : null}
 
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {archiveCatchUp?.nextLabel ? (
+          {!challengePanel && archiveCatchUp?.nextLabel ? (
             <Button type="button" onClick={archiveCatchUp.onNextArchiveCase}>
               {iconSet.play} Next archive case
             </Button>
-          ) : archiveCatchUp && !archiveCatchUp.nextLabel ? (
+          ) : !challengePanel && archiveCatchUp && !archiveCatchUp.nextLabel ? (
             <Button type="button" onClick={archiveCatchUp.onBackToArchive}>
               Back to Archive
             </Button>
-          ) : archiveContinuation ? (
+          ) : !challengePanel && archiveContinuation ? (
             <Button type="button" onClick={archiveContinuation.onOpen}>
               {iconSet.play} {archiveContinuation.resultLabel ?? archiveContinuation.label}
             </Button>
-          ) : (
+          ) : !challengePanel ? (
             <Button type="button" variant="secondary" onClick={onContinue}>
               {iconSet.play} Continue
             </Button>
-          )}
+          ) : null}
           <Button type="button" onClick={handleShare} disabled={shareButtonDisabled}>
             {shareState === 'shared'
               ? `${iconSet.rank} Shared`
