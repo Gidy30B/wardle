@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   buildArchiveCalendarMonth,
+  collectArchiveItems,
+  searchArchiveItems,
   excludeArchiveAssignments,
   getArchiveMonthsForYear,
   getArchiveYears,
@@ -301,5 +303,36 @@ describe('archive year and month navigation helpers', () => {
       excludeArchiveAssignments(selectedItems, ['daily-continue']),
       [],
     )
+  })
+})
+
+describe('all-month archive', () => {
+  it('finds older assignments beyond page one and counts duplicates once', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => archiveItem({ dailyCaseId: 'new-' + i }))
+    const older = archiveItem({ dailyCaseId: 'old', releaseDate: '2025-01-03', displayLabel: 'Case 917', status: 'in_progress' })
+    const items = await collectArchiveItems(async cursor => cursor
+      ? { items: [first[0], older], nextCursor: null }
+      : { items: first, nextCursor: 'page-two' })
+    assert.equal(items.length, 101)
+    assert.deepEqual(searchArchiveItems(items, '917'), [older])
+    assert.deepEqual(searchArchiveItems(items, '2025-01'), [older])
+    assert.equal(getNextArchiveCase(items, [])?.dailyCaseId, 'old')
+  })
+
+  it('does not silently return incomplete totals on a cursor loop or error', async () => {
+    await assert.rejects(collectArchiveItems(async () => ({ items: [], nextCursor: 'loop' })), /did not advance/)
+    await assert.rejects(collectArchiveItems(async cursor => {
+      if (cursor) throw new Error('offline')
+      return { items: [archiveItem()], nextCursor: 'more' }
+    }), /offline/)
+  })
+
+  it('searches by the authoritative case number across the global inventory', () => {
+    const result = searchArchiveItems([
+      archiveItem({ dailyCaseId: 'case-917', casePublicNumber: 917, displayLabel: 'Clinical archive case' }),
+      archiveItem({ dailyCaseId: 'case-42', casePublicNumber: 42 }),
+    ], '917')
+
+    assert.deepEqual(result.map((item) => item.dailyCaseId), ['case-917'])
   })
 })

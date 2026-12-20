@@ -55,6 +55,9 @@ type ArchiveTabPageProps = {
   statsLoading?: boolean
   presentationV2?: boolean
   selectedMonthLabel?: string | null
+  globalItems?: DailyCaseArchiveItem[]
+  globalPending?: boolean
+  globalError?: boolean
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -289,7 +292,9 @@ export default function ArchiveTabPage({
   statsReport = null,
   statsLoading = false,
   presentationV2 = true,
-  selectedMonthLabel = null,
+  globalItems = items,
+  globalPending = false,
+  globalError = false,
 }: ArchiveTabPageProps) {
   const [localQuery, setLocalQuery] = useState('')
   const months = useMemo(
@@ -318,8 +323,8 @@ export default function ArchiveTabPage({
   const nextArchiveCase = continuationItem ?? null
   const query = localQuery.trim()
   const searchResults = useMemo(
-    () => searchArchiveItems(items, query),
-    [items, query],
+    () => searchArchiveItems(globalItems, query),
+    [globalItems, query],
   )
   const currentMonth =
     months.find((month) => month.key === selectedMonthKey) ?? latestMonth
@@ -432,9 +437,9 @@ export default function ArchiveTabPage({
     return () => legacyDesktopQuery.removeListener(syncResponsiveSearchState)
   }, [])
 
-  const monthPending = items.length === 0 && (loading || Boolean(error))
-  const catchUpCount = items.filter((item) => item.status !== 'completed').length
-  const completedCount = items.filter((item) => item.status === 'completed').length
+  const countsPending = globalPending || globalError
+  const catchUpCount = globalItems.filter((item) => item.status !== 'completed').length
+  const completedCount = globalItems.filter((item) => item.status === 'completed').length
 
   return (
     <section data-practice={presentationV2 || undefined} className="flex min-h-0 w-full flex-col overflow-hidden">
@@ -448,7 +453,7 @@ export default function ArchiveTabPage({
           Catch up
         </h1>
         <p className="mt-1 text-sm font-semibold text-white/38">
-          {monthPending ? '—' : catchUpCount} available · {monthPending ? '—' : completedCount} completed
+          {countsPending ? '—' : catchUpCount} available · {countsPending ? '—' : completedCount} completed
         </p>
 
         <label className="mt-4 flex h-11 w-full min-w-0 max-w-full items-center gap-2 rounded-[13px] border border-white/[0.09] bg-white/[0.035] px-3 transition focus-within:border-[var(--wardle-color-teal)]/40 focus-within:ring-2 focus-within:ring-[rgba(0,180,166,0.18)]">
@@ -466,7 +471,7 @@ export default function ArchiveTabPage({
                 setDateSheetOpen(false)
               }
             }}
-            placeholder="Search case number or date"
+            placeholder="Search all months by case number or date"
             className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-white/78 outline-none placeholder:text-white/28"
           />
           {localQuery ? (
@@ -511,15 +516,20 @@ export default function ArchiveTabPage({
                 setWhyOpen(true)
               }}
             />
-            <ArchiveProgressStrip monthPending={monthPending} items={items} statsReport={statsReport} statsLoading={statsLoading} monthLabel={currentMonth ? `${getMonthName(currentMonth.year, currentMonth.month)} ${currentMonth.year}` : selectedMonthLabel} />
+            <ArchiveProgressStrip monthPending={countsPending} items={globalItems} statsReport={statsReport} statsLoading={statsLoading} monthLabel="all months" />
           </div>
         ) : null}
-        {!query && !presentationV2 && (nextArchiveCase || (!error && !loading && items.length > 0)) ? (
+        {!query && !presentationV2 && (nextArchiveCase || (!countsPending && globalItems.length > 0)) ? (
           <div className="mb-4">
             <LegacyArchiveContinuation item={nextArchiveCase} onOpen={onContinueArchive} onPlayToday={onPlayToday} />
           </div>
         ) : null}
-        {!currentMonth || (query && (error || (loading && !items.length))) ? (
+        {globalError && <p role="alert" className="mb-3 text-sm text-orange-200">Couldn’t update all months. <button type="button" className="underline" onClick={onRetry}>Retry</button></p>}
+        {query ? (
+          globalPending ? <p role="status">Searching all months…</p> :
+          globalError && !searchResults.length ? null :
+          <SearchResults items={searchResults} query={query} onOpenCase={onOpenCase} />
+        ) : !currentMonth ? (
           <ArchiveEmptyState
             title={
               error
@@ -553,12 +563,6 @@ export default function ArchiveTabPage({
                   ? () => onSelectMonth((olderMonth ?? newerMonth)!.key)
                   : onPlayToday
             }
-          />
-        ) : query ? (
-          <SearchResults
-            items={searchResults}
-            query={query}
-            onOpenCase={onOpenCase}
           />
         ) : (
           <div className="practiceBody grid min-w-0 gap-4 pb-6">
@@ -681,7 +685,7 @@ export default function ArchiveTabPage({
                 onAction={olderMonth || newerMonth ? () => onSelectMonth((olderMonth ?? newerMonth)!.key) : onPlayToday}
               />
             ) : null}
-            {presentationV2 && items.length > 0 ? <ArchiveExploreCases items={items} monthLabel={selectedMonthLabel} onOpenCase={onOpenCase} /> : null}
+            {presentationV2 && globalItems.length > 0 ? <ArchiveExploreCases items={globalItems} monthLabel="All months" onOpenCase={onOpenCase} /> : null}
 
             <div className="hidden sm:block">
               <ArchiveRewardNote />
@@ -727,8 +731,8 @@ function LegacyArchiveContinuation({
   if (!item) {
     return (
       <section className="rounded-[18px] border border-[rgba(0,180,166,0.18)] bg-[rgba(0,180,166,0.055)] px-4 py-4">
-        <p className="text-lg font-black text-[var(--wardle-color-mint)]">No more playable cases in this month</p>
-        <p className="mt-1 text-sm leading-6 text-white/42">Browse another archive month or review your completed cases.</p>
+        <p className="text-lg font-black text-[var(--wardle-color-mint)]">No more playable cases in the archive</p>
+        <p className="mt-1 text-sm leading-6 text-white/42">Browse the calendar to review completed cases.</p>
         {onPlayToday ? <button type="button" onClick={onPlayToday} className="mt-3 rounded-[12px] border border-[rgba(0,180,166,0.28)] bg-[rgba(0,180,166,0.11)] px-4 py-2.5 text-sm font-black text-[var(--wardle-color-teal)]">Play today's case</button> : null}
       </section>
     )

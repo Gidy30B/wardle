@@ -466,7 +466,10 @@ export default function GamePage() {
   const continuationCandidate = useMemo<ArchiveContinuationCandidate | null>(() => {
     const item = recommendation.recommendation
     if (!recommendation.enabled) {
-      const fallback = getNextArchiveCase(archive.items, recommendationExclusions)
+      const fallbackItems = import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION === 'false'
+        ? archive.items
+        : archive.globalItems
+      const fallback = getNextArchiveCase(fallbackItems, recommendationExclusions)
       return fallback && fallback.status !== 'completed'
         ? { dailyCaseId: fallback.dailyCaseId, displayLabel: fallback.displayLabel, difficulty: fallback.difficulty, status: fallback.status, releaseDate: fallback.releaseDate, track: fallback.track, recommendationReason: 'progression', recommendationVersion: 'archive-v1' }
         : null
@@ -480,7 +483,7 @@ export default function GamePage() {
       recommendationReason: item.recommendationReason,
       recommendationVersion: item.recommendationVersion,
     }
-  }, [recommendation.enabled, recommendation.recommendation, archive.items, recommendationExclusions])
+  }, [recommendation.enabled, recommendation.recommendation, archive.items, archive.globalItems, recommendationExclusions])
   const waitingFallback = game.roundViewModel.mode === 'WAITING' && recommendation.enabled
     ? recommendation.error
       ? { label: 'Retry', onOpen: () => { void recommendation.refetch() }, onBrowse: browseArchive }
@@ -739,7 +742,9 @@ export default function GamePage() {
           statsReport={userStats.report}
           statsLoading={userStats.loading}
           presentationV2={import.meta.env.VITE_ARCHIVE_EXPERIENCE_V2 === 'true'}
-          selectedMonthLabel={archive.selectedMonthKey}
+          globalItems={archive.globalItems}
+          globalPending={archive.globalPending}
+          globalError={archive.globalError}
         />
       ) : null}
     </AppGameShell>

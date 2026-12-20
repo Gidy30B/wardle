@@ -339,6 +339,7 @@ export function searchArchiveItems(
 
   return sortArchiveItems(items).filter((item) =>
     [
+      item.casePublicNumber == null ? '' : String(item.casePublicNumber),
       item.displayLabel,
       item.trackDisplayLabel,
       item.releaseDate,
@@ -348,4 +349,21 @@ export function searchArchiveItems(
       .toLowerCase()
       .includes(normalizedQuery),
   )
+}
+
+// Publish totals only once the entire eligible archive has loaded.
+export async function collectArchiveItems(
+  fetchPage: (cursor?: string) => Promise<{ items: DailyCaseArchiveItem[]; nextCursor?: string | null }>,
+) {
+  const cases = new Map<string, DailyCaseArchiveItem>()
+  const seen = new Set<string>()
+  let cursor: string | undefined
+  do {
+    const page = await fetchPage(cursor)
+    for (const item of page.items) cases.set(item.dailyCaseId, item)
+    cursor = page.nextCursor || undefined
+    if (cursor && seen.has(cursor)) throw new Error('Archive pagination did not advance')
+    if (cursor) seen.add(cursor)
+  } while (cursor)
+  return sortArchiveItems([...cases.values()])
 }
