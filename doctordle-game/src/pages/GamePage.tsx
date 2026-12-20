@@ -4,6 +4,8 @@ import { useGameEngine } from '../features/game/useGameEngine'
 import { useDailyCaseArchive } from '../features/game/useDailyCaseArchive'
 import { useArchiveRecommendation } from '../features/game/useArchiveRecommendation'
 import { getNextArchiveCase } from '../features/game/archiveDomain'
+import PracticeChallengeCard from '../features/game/react/PracticeChallengeCard'
+import { enrollPracticeChallenge, readPracticeChallenge, recordPracticeChallengeCompletion, writePracticeChallenge, type PracticeChallenge, type PracticeChallengeGoal } from '../features/game/practiceChallenge'
 import { useArchiveLaunchGuard } from '../features/game/useArchiveLaunchGuard'
 import type { ArchiveContinuationCandidate } from '../features/game/game.types'
 import { useLearnLibrary } from '../features/game/useLearnLibrary'
@@ -100,7 +102,9 @@ export default function GamePage() {
   const [blockedArchiveVersion, setBlockedArchiveVersion] = useState(0)
   const [currentArchiveDailyCaseId, setCurrentArchiveDailyCaseId] = useState<string | null>(null)
   const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession(userId ?? null))
+  const [practiceChallenge, setPracticeChallenge] = useState<PracticeChallenge | null>(null)
   const practiceHydratedUserRef = useRef<string | null>(null)
+  const pendingChallengeGoalRef = useRef<PracticeChallengeGoal | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
@@ -125,12 +129,17 @@ export default function GamePage() {
   useEffect(() => {
     practiceHydratedUserRef.current = userId ?? null
     setPracticeSession(readPracticeSession(userId))
+    setPracticeChallenge(readPracticeChallenge(userId))
+    pendingChallengeGoalRef.current = null
   }, [userId])
 
   useEffect(() => {
     if (practiceHydratedUserRef.current !== (userId ?? null)) return
     writePracticeSession(userId, practiceSession)
   }, [practiceSession, userId])
+  useEffect(() => {
+    if (practiceChallenge && practiceHydratedUserRef.current === (userId ?? null) && practiceChallenge.ownerUserId === userId) writePracticeChallenge(userId, practiceChallenge)
+  }, [practiceChallenge, userId])
 
   useEffect(() => {
     if (!userId) return
@@ -157,6 +166,13 @@ export default function GamePage() {
     const active = touchPracticeSession(current, new Date().toISOString())
     return { ...active, ownerUserId: userId ?? null, goal }
   })
+  useEffect(() => {
+    const goal = pendingChallengeGoalRef.current
+    if (!goal || !userId || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId || game.roundViewModel.mode === 'LOADING') return
+    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
+    if (enrolled) setPracticeChallenge(enrolled)
+    pendingChallengeGoalRef.current = null
+  }, [currentArchiveDailyCaseId, game.roundViewModel.mode, game.roundViewModel.sessionId, userId])
 
   const isArchiveCompletion = archiveCatchUpActive
     && game.isFinalFeedback
@@ -173,6 +189,12 @@ export default function GamePage() {
       specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
     }))
   }, [currentArchiveDailyCaseId, game.latestResult, game.roundViewModel.attemptsCount, game.roundViewModel.sessionId, isArchiveCompletion])
+  useEffect(() => {
+    if (!practiceChallenge || practiceChallenge.status !== 'active' || !isArchiveCompletion || !game.latestResult || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId) return
+    setPracticeChallenge((current) => current && recordPracticeChallengeCompletion(current, {
+      sessionId: game.roundViewModel.sessionId!, dailyCaseId: currentArchiveDailyCaseId, solved: game.latestResult?.gameOverReason === 'correct', attempts: game.latestResult?.attemptsCount ?? game.roundViewModel.attemptsCount ?? null, completedAt: game.latestResult?.completedAt ?? new Date().toISOString(), specialty: game.latestResult?.case?.diagnosis?.specialty ?? null,
+    }, new Date().toISOString()))
+  }, [currentArchiveDailyCaseId, game.latestResult, game.roundViewModel.attemptsCount, game.roundViewModel.sessionId, isArchiveCompletion, practiceChallenge])
   const shellXpTotal =
     typeof game.roundViewModel.hud.xpTotal === 'number'
       ? game.roundViewModel.hud.xpTotal
@@ -471,6 +493,28 @@ export default function GamePage() {
             onSetGoal: setPracticeGoal,
           }
         : undefined
+  const startPracticeChallenge = (goal: PracticeChallengeGoal) => {
+    if (!continuationCandidate) return
+    if (recommendation.practiceAvailability?.eligibleCountCapped === 1) {
+      openArchiveCase(continuationCandidate.dailyCaseId)
+      return
+    }
+    if (continuationCandidate.status === 'in_progress') return
+    pendingChallengeGoalRef.current = goal
+    openArchiveCase(continuationCandidate.dailyCaseId)
+  }
+  const challengePanel = !isResultModalOpen && (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
+    ? <PracticeChallengeCard
+        availability={recommendation.practiceAvailability}
+        challenge={practiceChallenge}
+        loading={recommendation.isLoading}
+        onStart={startPracticeChallenge}
+        onContinue={() => practiceChallenge && openArchiveCase(practiceChallenge.currentDailyCaseId)}
+        onViewProgress={() => navigateToTab('learn')}
+        onRetry={() => { void recommendation.refetch() }}
+        onRecall={() => navigateToTab('learn')}
+      />
+    : undefined
 
   return (
     <AppGameShell
@@ -539,6 +583,7 @@ export default function GamePage() {
           playerStats={userStats.report}
           practiceSession={practiceSessionForUser}
           onSetPracticeGoal={setPracticeGoal}
+          challengePanel={challengePanel}
         />
       ) : null}
 
