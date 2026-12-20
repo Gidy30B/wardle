@@ -21,6 +21,7 @@ export function useArchiveRecommendation(exclusions: string[] = []) {
   return {
     ...query,
     recommendation: query.data?.state === 'available' ? query.data.recommendation : null,
+    practiceAvailability: query.data?.practiceAvailability,
     exhausted: query.data?.state === 'exhausted',
     temporarilyUnavailable: query.data?.state === 'temporarily_unavailable',
     enabled: import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION !== 'false',

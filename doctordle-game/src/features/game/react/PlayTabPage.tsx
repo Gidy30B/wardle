@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import GamePlaySection from '../GamePlaySection'
 import type { RoundViewModel } from '../round.types'
 import ReactResultModal from './ReactResultModal'
 import type { AppIconSet } from '../../../theme/icons'
 import PlayPracticeCard from './PlayPracticeCard'
 import type { PracticeSession } from '../practiceSession'
+import type { PracticeChallenge } from '../practiceChallenge'
 import type { ArchiveContinuationCandidate } from '../game.types'
 import PlayProgressRail from './PlayProgressRail'
 import type { UserStatsReport } from '../../user-stats/userStats.types'
@@ -50,6 +51,8 @@ type PlayTabPageProps = {
   playerStats?: UserStatsReport | null
   practiceSession?: PracticeSession
   onSetPracticeGoal?: (goal: 1 | 2 | 3 | 4 | 5) => void
+  challengePanel?: ReactNode
+  practiceChallenge?: PracticeChallenge | null
 }
 
 export default function PlayTabPage({
@@ -79,6 +82,8 @@ export default function PlayTabPage({
   playerStats,
   practiceSession,
   onSetPracticeGoal,
+  challengePanel,
+  practiceChallenge,
 }: PlayTabPageProps) {
   const [progressOpen, setProgressOpen] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -100,7 +105,9 @@ export default function PlayTabPage({
     return () => { document.removeEventListener('keydown', handleKeyDown); restoreFocusRef.current?.focus() }
   }, [progressOpen])
   const useRailForPractice = Boolean(playerStats && practiceSession && roundViewModel.mode === 'FINAL_FEEDBACK')
-  const progressSession = practiceCard?.session ?? practiceSession
+  const progressSession = practiceChallenge
+    ? { ownerUserId: practiceChallenge.ownerUserId, startedAt: practiceChallenge.startedAt, lastActivityAt: practiceChallenge.lastActivityAt, goal: practiceChallenge.goal, completions: practiceChallenge.completedOutcomes }
+    : practiceCard?.session ?? practiceSession
   const summary = progressSession
     ? {
         completed: progressSession.completions.length,
@@ -124,7 +131,7 @@ export default function PlayTabPage({
               <Metric label="Solved" value={summary?.solved ?? 0} />
               <Metric label="Accuracy" value={summary?.accuracy == null ? '—' : `${summary.accuracy}%`} />
             </div>
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">Session goal</h3><div className="flex gap-1">{[1, 2, 3, 4, 5].map((goal) => <button key={goal} type="button" aria-pressed={progressSession.goal === goal} className="min-h-11 min-w-10 rounded-xl border border-white/10 px-2 text-sm font-bold aria-[pressed=true]:border-[var(--wardle-color-teal)] aria-[pressed=true]:text-[var(--wardle-color-teal)]" onClick={() => (practiceCard?.onSetGoal ?? onSetPracticeGoal)?.(goal as 1 | 2 | 3 | 4 | 5)}>{goal}</button>)}</div></div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">Session goal</h3>{practiceChallenge ? <p className="text-sm font-bold text-[var(--wardle-color-teal)]">{progressSession.goal} cases fixed</p> : <div className="flex gap-1">{[1, 2, 3, 4, 5].map((goal) => <button key={goal} type="button" aria-pressed={progressSession.goal === goal} className="min-h-11 min-w-10 rounded-xl border border-white/10 px-2 text-sm font-bold aria-[pressed=true]:border-[var(--wardle-color-teal)] aria-[pressed=true]:text-[var(--wardle-color-teal)]" onClick={() => (practiceCard?.onSetGoal ?? onSetPracticeGoal)?.(goal as 1 | 2 | 3 | 4 | 5)}>{goal}</button>)}</div>}</div>
             {summary && summary.completed >= progressSession.goal ? <p className="mt-3 rounded-xl bg-[var(--wardle-color-teal)]/10 px-3 py-2 text-sm font-bold text-[var(--wardle-color-teal)]">Goal reached — keep practising if you&apos;d like.</p> : null}
             <div className="mt-4 divide-y divide-white/10">{progressSession.completions.length ? progressSession.completions.map((item, index) => <div key={item.sessionId} className="flex items-center justify-between gap-3 py-3 text-sm"><div><p className="font-bold">Practice case {index + 1}</p><p className="text-xs text-white/50">{item.specialty ?? 'Specialty unavailable'}</p></div><div className="text-right"><p className={item.solved ? 'text-[var(--wardle-color-teal)]' : 'text-orange-300'}>{item.solved ? 'Solved' : 'Missed'}</p><p className="text-xs text-white/50">{item.attempts == null ? 'Attempts unavailable' : `${item.attempts} attempts`}</p></div></div>) : <p className="py-5 text-sm text-white/55">Complete an archive case to start this practice session.</p>}</div>
             <button type="button" className="mt-4 min-h-11 w-full rounded-xl border border-white/10 px-4 text-sm font-bold text-[var(--wardle-color-teal)]" onClick={() => { setProgressOpen(false); onOpenLearningStats() }}>Open Learning &amp; Stats</button>
@@ -149,14 +156,14 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        practicePanel={practiceCard ? <div className={useRailForPractice ? "xl:hidden" : undefined}><PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /></div> : null}
+        practicePanel={challengePanel ?? (practiceCard ? <div className={useRailForPractice ? "xl:hidden" : undefined}><PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /></div> : null)}
         archiveContinuation={isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
         onOpenExplanation={() => undefined}
       />
       </div>
-      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice && practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
+      {playerStats && practiceSession ? <PlayProgressRail stats={playerStats} session={practiceSession} practicePanel={useRailForPractice ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail onViewProgress={() => setProgressOpen(true)} /> : null) : null} onViewProgress={() => setProgressOpen(true)} onSetGoal={onSetPracticeGoal ?? (() => undefined)} /> : null}
       </div>
 
       <ReactResultModal

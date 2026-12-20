@@ -1,0 +1,8 @@
+<svg class="practice-challenge-art" viewBox="0 0 110 112" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="14" y="10" width="73" height="92" rx="8" fill="#E7F7F1" stroke="#8FD6C5" stroke-width="2"/>
+  <path d="M25 25H76M25 34H62M25 49H76M25 58H76M25 67H58M25 82H76" stroke="#8FB7B1" stroke-width="2" stroke-linecap="round"/>
+  <path d="M25 76H34L38 65L43 87L48 72L52 76H76" stroke="#1B7774" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 20L91 31V91C91 96.523 86.523 101 81 101H78V20Z" fill="#C9E9DF" stroke="#8FD6C5" stroke-width="2"/>
+  <path d="M78 20V31H91" stroke="#8FD6C5" stroke-width="2"/>
+  <circle cx="25" cy="25" r="3" fill="#D9A441"/>
+</svg>

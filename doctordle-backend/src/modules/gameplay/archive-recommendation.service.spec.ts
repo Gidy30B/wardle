@@ -16,9 +16,9 @@ describe('ArchiveRecommendationService', () => {
     delete process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED;
   });
 
-  const makeService = (findFirst: jest.Mock, findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'free' })) => {
-    const prisma = { user: { findUnique }, dailyCase: { findFirst } } as never;
-    return { service: new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService()), prisma: prisma as { dailyCase: { findFirst: jest.Mock } } };
+  const makeService = (findFirst: jest.Mock, findUnique = jest.fn().mockResolvedValue({ subscriptionTier: 'free' }), findMany = jest.fn().mockResolvedValue([])) => {
+    const prisma = { user: { findUnique }, dailyCase: { findFirst, findMany } } as never;
+    return { service: new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService()), prisma: prisma as { dailyCase: { findFirst: jest.Mock; findMany: jest.Mock } } };
   };
 
   it('returns the newest unfinished assignment before unplayed work', async () => {
@@ -35,7 +35,7 @@ describe('ArchiveRecommendationService', () => {
     const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('case-1', '2025-02-01', null, null));
     const { service } = makeService(findFirst);
     const result = await service.recommend({ userId: 'user-1' });
-    expect(result).toEqual({ state: 'available', recommendation: expect.objectContaining({ dailyCaseId: 'case-1', status: 'unplayed', difficulty: null, recommendationVersion: 'archive-v1' }) });
+    expect(result).toEqual({ state: 'available', recommendation: expect.objectContaining({ dailyCaseId: 'case-1', status: 'unplayed', difficulty: null, recommendationVersion: 'archive-v1' }), practiceAvailability: { state: 'exhausted', eligibleCountCapped: 0 } });
     expect(JSON.stringify(result)).not.toMatch(/diagnosis|clue|answer|explanation/i);
   });
 
@@ -49,14 +49,14 @@ describe('ArchiveRecommendationService', () => {
   it('returns temporary unavailability when exclusions hide an eligible case', async () => {
     const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'hidden' });
     const { service } = makeService(findFirst);
-    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'temporarily_unavailable', recommendation: null });
+    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'temporarily_unavailable', recommendation: null, practiceAvailability: { state: 'exhausted', eligibleCountCapped: 0 } });
     expect(findFirst).toHaveBeenCalledTimes(3);
   });
 
   it('returns exhausted only when the unrestricted eligible pool is empty', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
     const { service } = makeService(findFirst);
-    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'exhausted', recommendation: null });
+    await expect(service.recommend({ userId: 'user-1', exclusions: ['hidden-1'] })).resolves.toEqual({ state: 'exhausted', recommendation: null, practiceAvailability: { state: 'exhausted', eligibleCountCapped: 0 } });
   });
 
   it.each([
@@ -88,6 +88,16 @@ describe('ArchiveRecommendationService', () => {
     await service.recommend({ userId: 'user-1' });
     expect(findFirst).toHaveBeenCalledTimes(2);
     expect(findFirst.mock.calls.every(([query]) => query.orderBy || query.select?.id)).toBe(true);
+  });
+
+  it('returns capped fresh practice availability without exposing candidates', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('one', '2024-01-01'));
+    const findMany = jest.fn().mockResolvedValue([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }, { id: 'f' }]);
+    const { service } = makeService(findFirst, undefined, findMany);
+    const result = await service.recommend({ userId: 'user-1' });
+    expect(result).toMatchObject({ practiceAvailability: { state: 'available', eligibleCountCapped: 5 } });
+    expect(JSON.stringify(result)).not.toMatch(/"id":"[a-f]"/);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5, select: { id: true } }));
   });
 
   it('uses the opt-in adaptive path and preserves the response contract', async () => {
@@ -148,7 +158,7 @@ describe('ArchiveRecommendationService', () => {
     } as never;
     const service = new ArchiveRecommendationService(prisma, new AdaptiveDifficultyService(), new SpecialtyPerformanceProfileService(), new SpecialtyCandidateRankingService());
     await expect(service.recommend({ userId: 'user-1', exclusions: ['unfinished-1'] })).resolves.toEqual({
-      state: 'temporarily_unavailable', recommendation: null,
+      state: 'temporarily_unavailable', recommendation: null, practiceAvailability: { state: 'exhausted', eligibleCountCapped: 0 },
     });
   });
 
