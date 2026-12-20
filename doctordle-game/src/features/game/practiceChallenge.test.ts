@@ -106,6 +106,23 @@ test('does not consume a completion key when stale feedback is rejected', () => 
   assert.equal(duplicate.completedOutcomes.length, 1)
 })
 
+test('reconciles three bound assignments exactly once after stale feedback at each transition', () => {
+  let challenge = enrollPracticeChallenge({ ownerUserId: 'user-1', challengeId: 'challenge-3', goal: 3, supportedGoals: [1, 2, 3], dailyCaseId: 'case-a', sessionId: 'session-a', now: '2026-12-20T11:00:00.000Z' })!
+  const assignments = [['case-a', 'session-a'], ['case-b', 'session-b'], ['case-c', 'session-c']] as const
+
+  assignments.forEach(([dailyCaseId, sessionId], index) => {
+    if (index > 0) challenge = advancePracticeChallenge(challenge, { dailyCaseId, sessionId }, `2026-12-20T11:0${index}:00.000Z`)
+    const stale = recordPracticeChallengeCompletion(challenge, { dailyCaseId: `stale-${dailyCaseId}`, sessionId: `stale-${sessionId}`, solved: false, attempts: 1, completedAt: `2026-12-20T11:1${index}:00.000Z` }, `2026-12-20T11:1${index}:00.000Z`)
+    assert.equal(stale.completedOutcomes.length, index)
+    challenge = recordPracticeChallengeCompletion(stale, { dailyCaseId, sessionId, solved: index !== 1, attempts: index + 2, completedAt: `2026-12-20T11:2${index}:00.000Z` }, `2026-12-20T11:2${index}:00.000Z`)
+    const duplicate = recordPracticeChallengeCompletion(challenge, { dailyCaseId, sessionId, solved: index !== 1, attempts: index + 2, completedAt: `2026-12-20T11:2${index}:00.000Z` }, `2026-12-20T11:2${index}:01.000Z`)
+    assert.equal(duplicate.completedOutcomes.length, index + 1)
+  })
+
+  assert.equal(challenge.completedOutcomes.length, 3)
+  assert.equal(challenge.status, 'completed')
+})
+
 test('expires at the boundary before touching and never moves time backwards', () => {
   const challenge = base()
   const atBoundary = touchPracticeChallenge(challenge, '2026-12-20T10:30:00.000Z')
