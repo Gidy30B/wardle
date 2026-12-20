@@ -118,6 +118,7 @@ export default function GamePage() {
     [currentArchiveDailyCaseId, blockedArchiveVersion],
   )
   const recommendation = useArchiveRecommendation(recommendationExclusions)
+  const freshChallengeRecommendation = useArchiveRecommendation(recommendationExclusions, 'fresh-challenge')
   const leaderboard = useLeaderboard(leaderboardMode)
   const learnLibrary = useLearnLibrary()
   const organizations = useUserOrganizations()
@@ -494,24 +495,24 @@ export default function GamePage() {
           }
         : undefined
   const startPracticeChallenge = (goal: PracticeChallengeGoal) => {
-    if (!continuationCandidate) {
-      void recommendation.refetch()
+    const candidate = freshChallengeRecommendation.recommendation
+    if (!candidate) {
+      void freshChallengeRecommendation.refetch()
       return
     }
-    if (recommendation.practiceAvailability?.eligibleCountCapped === 1) goal = 1
-    if (continuationCandidate.status === 'in_progress') return
+    if (freshChallengeRecommendation.practiceAvailability?.eligibleCountCapped === 1) goal = 1
     pendingChallengeGoalRef.current = goal
-    openArchiveCase(continuationCandidate.dailyCaseId)
+    openArchiveCase(candidate.dailyCaseId)
   }
   const challengePanel = !isResultModalOpen && (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
     ? <PracticeChallengeCard
         availability={recommendation.practiceAvailability}
         challenge={practiceChallenge}
-        loading={recommendation.isLoading}
+        loading={freshChallengeRecommendation.isLoading}
         onStart={startPracticeChallenge}
         onContinue={() => practiceChallenge && openArchiveCase(practiceChallenge.currentDailyCaseId)}
         onViewProgress={() => navigateToTab('learn')}
-        onRetry={() => { void recommendation.refetch() }}
+        onRetry={() => { void freshChallengeRecommendation.refetch() }}
         onRecall={() => {
           learnOpenIntentCounterRef.current += 1
           setLearnOpenIntent({ intentId: `practice-recall:${learnOpenIntentCounterRef.current}`, source: 'result-modal', openLatestPlayedCase: false, openRecallQueue: true })
