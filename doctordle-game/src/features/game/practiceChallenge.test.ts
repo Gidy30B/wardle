@@ -29,6 +29,33 @@ test('keeps goal fixed and records solved and missed outcomes once', () => {
   assert.equal(twice.goal, 3)
 })
 
+test('advances a three-case challenge without recreating ownership or goal', () => {
+  let challenge = base()
+  const assignments = [
+    ['case-1', 'game-1'],
+    ['case-2', 'game-2'],
+    ['case-3', 'game-3'],
+  ] as const
+
+  for (let index = 0; index < assignments.length; index += 1) {
+    const [dailyCaseId, sessionId] = assignments[index]
+    if (index > 0) challenge = advancePracticeChallenge(challenge, { dailyCaseId, sessionId }, `2026-12-20T10:0${index}:00.000Z`)
+    challenge = recordPracticeChallengeCompletion(challenge, {
+      dailyCaseId,
+      sessionId,
+      solved: index !== 1,
+      attempts: index + 2,
+      completedAt: `2026-12-20T10:1${index}:00.000Z`,
+    }, `2026-12-20T10:1${index}:00.000Z`)
+  }
+
+  assert.equal(challenge.challengeId, 'challenge-1')
+  assert.equal(challenge.ownerUserId, 'user-1')
+  assert.equal(challenge.goal, 3)
+  assert.equal(challenge.status, 'completed')
+  assert.deepEqual(challenge.completedOutcomes.map((item) => [item.dailyCaseId, item.sessionId]), assignments)
+})
+
 test('rejects wrong assignment or session and ignores delayed prior challenges', () => {
   const challenge = base()
   const wrong = recordPracticeChallengeCompletion(challenge, { sessionId: 'old', dailyCaseId: 'case-1', solved: true, attempts: 1, completedAt: '2026-12-20T10:01:00.000Z' }, '2026-12-20T10:01:00.000Z')
