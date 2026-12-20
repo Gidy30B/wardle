@@ -1,3 +1,4 @@
+import { RecallClueDeck } from "./RecallClueDeck";
 import { useEffect, useRef, useMemo, useState, type ReactNode } from "react";
 import { SpecialtyIcon } from "../../../specialties/SpecialtyIcon";
 import { coerceStructuredExplanation } from "../../../../gameExplanation";
@@ -1337,26 +1338,11 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
   const illustration = deskIllustrations[specialty.toLowerCase()];
   const count = Math.min(shown, clues.length);
   const scroll = useRef<HTMLDivElement>(null);
-  const current = useRef<HTMLDivElement>(null);
   const opening = clues[0]?.value || "No presentation available";
-  const longOpening = opening.length > 120 || opening.includes("\n");
+  const longOpening = !reviewing || opening.length > 120 || opening.includes("\n");
   useEffect(() => {
-    const pane = scroll.current;
-    if (!pane) return;
-    if (reviewing || shown <= 1) {
-      pane.scrollTop = 0;
-      return;
-    }
-    const clue = current.current;
-    if (!clue) return;
-    const bounds = pane.getBoundingClientRect();
-    const row = clue.getBoundingClientRect();
-    // Preserve reading context for short clues. Align long clues at their start.
-    if (row.top < bounds.top || row.bottom > bounds.bottom) {
-      pane.scrollTop += row.top - bounds.top - 8;
-    }
-    clue.focus({ preventScroll: true });
-  }, [shown, reviewing]);
+    scroll.current?.scrollTo(0, 0);
+  }, [reviewing]);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = frame.current;
@@ -1388,7 +1374,11 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
                 </svg>
               ) : <SpecialtyIcon specialty={specialty} className={longOpening ? "size-9 shrink-0 text-teal-200/70" : "size-14 shrink-0 sm:size-20 text-teal-200/60"} />;
 
-  const sheet = (
+  const sheet = !reviewing ? (
+    <div className={desktop ? "h-[clamp(420px,68dvh,740px)] min-w-0" : "h-full"}>
+      <RecallClueDeck specialty={specialty} clues={clues} count={count} art={art} onReveal={onReveal} />
+    </div>
+  ) : (
           <article className="min-w-0 rounded-3xl border border-teal-200/20 bg-gradient-to-br from-[#163235] to-[#131c28] px-4 pb-2 pt-4 sm:px-7 sm:pb-5 sm:pt-7 shadow-[0_5px_0_#214143,0_10px_0_#13292e]">
             <header className="flex items-center justify-between gap-3 border-b border-teal-100/15 pb-4">
               {longOpening && art}
@@ -1406,8 +1396,8 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
               {!longOpening && art}
             </div>
             <div aria-live="polite">
-              {clues.slice(1, reviewing ? clues.length : count).map((clue, index) => (
-                <div key={clue.id} ref={index + 2 === count ? current : undefined}
+              {clues.slice(1).map((clue, index) => (
+                <div key={clue.id}
                   tabIndex={-1} data-recall-clue={index + 2}
                   className="border-t border-teal-100/15 py-5 focus:outline-none">
                   <h3 className="font-brand-mono text-xs font-bold uppercase tracking-widest text-teal-200">
@@ -1417,15 +1407,6 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
                 </div>
               ))}
             </div>
-            {!reviewing && count < clues.length && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-white/20 py-4">
-                <span className="text-sm text-slate-300">{count} of {clues.length} clues</span>
-                <button type="button" onClick={onReveal} aria-label={"Reveal clue " + (count + 1)}
-                  className="min-h-11 rounded-xl border border-teal-200/30 bg-teal-200/10 px-4 font-bold text-teal-200 hover:bg-teal-200/20">
-                  Reveal clue {count + 1} +
-                </button>
-              </div>
-            )}
           </article>
   );
 
@@ -1443,7 +1424,7 @@ function RecallWorkspace({ desktop, ratingBar, specialty, position, total, clues
           </div>
         </header>
         <div ref={scroll} data-recall-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-7 pt-4">
-          <div className="mx-auto max-w-xl">
+          <div className="mx-auto h-full max-w-xl">
             {reviewing ? <><div className="mb-3 text-xs font-bold tracking-wider text-teal-200">CASE REVIEW · {count} / {clues.length} CLUES USED</div>{panel}</> : sheet}
           </div>
         </div>
