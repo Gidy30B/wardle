@@ -64,7 +64,7 @@ export function AdaptiveRecallQueueController({
   if (!item) return null;
 
   return (
-    <div className="fixed inset-0 z-[2147483647] isolate flex h-[100dvh] min-h-0 w-screen min-w-0 flex-col overflow-hidden bg-[var(--wardle-color-charcoal)] lg:hidden">
+    <div className="fixed inset-0 z-[2147483647] isolate flex h-[100dvh] min-h-0 w-screen min-w-0 flex-col overflow-hidden bg-[var(--wardle-color-charcoal)]">
       <DiagnosisRecallSurface
         key={item.dailyCaseId}
         item={item}

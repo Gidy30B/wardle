@@ -21,7 +21,7 @@ export type LearnTabPageProps = {
 
 export type LearnOpenIntent = {
   intentId: string;
-  source: "result-modal";
+  source: "result-modal" | "practice-challenge";
   sessionId?: string;
   caseId?: string;
   dailyCaseId?: string;

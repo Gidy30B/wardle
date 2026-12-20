@@ -527,9 +527,21 @@ export default function GamePage() {
   })
   const waitingForDaily = presentationState === 'no-daily' && !archiveCatchUpActive
   const completed = presentationState === 'daily-completed' || presentationState === 'archive-completed'
+  const openPracticeRecall = () => {
+    setIsResultModalOpen(false)
+    learnOpenIntentCounterRef.current += 1
+    setLearnOpenIntent({
+      intentId: 'practice-recall:' + learnOpenIntentCounterRef.current,
+      source: 'practice-challenge',
+      openLatestPlayedCase: false,
+      openRecallQueue: true,
+    })
+    setActiveTab('learn')
+    window.history.pushState(null, '', '/')
+  }
   const practiceCard =
     presentationState === 'exhausted' && !archiveCatchUpActive && !selectedDailyCaseId
-      ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: () => navigateToTab('learn'), onViewProgress: () => navigateToTab('learn') }
+      ? { mode: 'exhausted' as const, onPrimary: browseArchive, onReview: openPracticeRecall, onViewProgress: () => navigateToTab('learn') }
       : (waitingForDaily || completed) && !isResultModalOpen && continuationCandidate
         ? {
             mode: waitingForDaily ? 'practice' as const : archiveCatchUpActive ? 'archive-completed' as const : 'daily-completed' as const,
@@ -563,19 +575,13 @@ export default function GamePage() {
   }
   const challengePanel = (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
     ? <PracticeChallengeCard
-        availability={recommendation.practiceAvailability}
+        availability={freshChallengeRecommendation.practiceAvailability}
         challenge={practiceChallenge}
         loading={freshChallengeRecommendation.isLoading}
         onStart={startPracticeChallenge}
         onContinue={() => { void continuePracticeChallenge() }}
-        onViewProgress={() => navigateToTab('learn')}
         onRetry={() => { void freshChallengeRecommendation.refetch() }}
-        onRecall={() => {
-          learnOpenIntentCounterRef.current += 1
-          setLearnOpenIntent({ intentId: `practice-recall:${learnOpenIntentCounterRef.current}`, source: 'result-modal', openLatestPlayedCase: false, openRecallQueue: true })
-          setActiveTab('learn')
-          window.history.pushState(null, '', '/')
-        }}
+        onRecall={openPracticeRecall}
       />
     : undefined
 

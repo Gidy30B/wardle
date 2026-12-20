@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { LearnLibraryCase } from "../../game.types";
@@ -743,13 +744,21 @@ export default function LearnTabPage({
     studyQueueIndex,
   });
 
+  const [emptyRecall, setEmptyRecall] = useState(false);
   useEffect(() => {
-    if (!openIntent?.openRecallQueue || libraryLoading || consumedOpenIntentIdRef.current === openIntent.intentId) return;
-    const queueCaseIds = buildAdaptiveRecallQueue(dueReviewCases, reviewStateByCaseKey).map((item) => item.dailyCaseId);
+    if (!openIntent?.openRecallQueue || libraryLoading || libraryError ||
+        consumedOpenIntentIdRef.current === openIntent.intentId) return;
+    const ids = buildAdaptiveRecallQueue(dueReviewCases, reviewStateByCaseKey)
+      .map((item) => item.dailyCaseId);
     consumedOpenIntentIdRef.current = openIntent.intentId;
-    if (queueCaseIds.length) { setStudyQueueCaseIds(queueCaseIds); setStudyQueueIndex(0); setSelectedCaseId(null); setSelectedMobileSpecialty(null); }
+    setEmptyRecall(ids.length === 0);
+    setStudyQueueCaseIds(ids.length ? ids : null);
+    setStudyQueueIndex(0);
+    setSelectedCaseId(null);
+    setSelectedMobileSpecialty(null);
+    setActiveTab("case");
     onOpenIntentConsumed?.(openIntent.intentId);
-  }, [dueReviewCases, libraryLoading, onOpenIntentConsumed, openIntent, reviewStateByCaseKey]);
+  }, [dueReviewCases, libraryLoading, libraryError, onOpenIntentConsumed, openIntent, reviewStateByCaseKey]);
 
   const selectedMobileSpecialtyCases = useMemo(
     () =>
@@ -845,20 +854,43 @@ export default function LearnTabPage({
     }));
   };
 
-  return (
-    <>
-      {/* ── Mobile ── */}
-      <main className="flex h-full min-h-0 w-full max-w-full flex-1 basis-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[var(--wardle-color-charcoal)] pb-8 lg:hidden">
-        {studyQueueCaseIds && studyQueueCases.length > 0 ? (
-          <AdaptiveRecallQueueController
+  // The full-screen console must be outside the mobile-only Learn container.
+  if (studyQueueCaseIds && studyQueueCases.length > 0) {
+    return createPortal(
+      <AdaptiveRecallQueueController
             queue={studyQueueCases}
             reviewStateByCaseKey={reviewStateByCaseKey}
             studyQueueIndex={studyQueueIndex}
             onChangeIndex={setStudyQueueIndex}
             onExit={exitStudyQueue}
             onUpdateReviewState={updateReviewState}
-          />
-        ) : selectedMobileSpecialty ? (
+          />,
+      document.body,
+    );
+  }
+  if (openIntent?.openRecallQueue || emptyRecall) {
+    return (
+      <main className="grid min-h-0 flex-1 place-items-center overflow-auto p-5 text-center text-white">
+        <section className="max-w-sm rounded-3xl border border-teal-300/20 bg-[#151d2d] p-6">
+          <h2 className="text-xl font-black">Practice Recall</h2>
+          <p role="status" className="my-4 text-slate-300">
+            {libraryError ? "Couldn’t load your review queue." : emptyRecall ? "No cases are due for review right now." : "Opening your review queue…"}
+          </p>
+          {libraryError && <button type="button" className="min-h-11 px-4 text-teal-200" onClick={onRetryLibrary}>Retry</button>}
+          <button type="button" className="min-h-11 px-4 font-bold text-teal-200" onClick={() => {
+            if (openIntent) onOpenIntentConsumed?.(openIntent.intentId);
+            setEmptyRecall(false);
+          }}>Browse Learn</button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      {/* ── Mobile ── */}
+      <main className="flex h-full min-h-0 w-full max-w-full flex-1 basis-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[var(--wardle-color-charcoal)] pb-8 lg:hidden">
+        {selectedMobileSpecialty ? (
           <MobileSpecialtyCasesScreen
             specialtyLabel={
               selectedMobileSpecialtySummary?.label ??
