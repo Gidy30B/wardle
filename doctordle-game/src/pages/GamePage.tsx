@@ -84,6 +84,15 @@ function buildLearnLibraryWithStats<T extends { performanceSummary?: unknown }>(
   } as T
 }
 
+type PendingChallengeLaunch = {
+  token: string
+  ownerUserId: string
+  expectedDailyCaseId: string
+  goal?: PracticeChallengeGoal
+  challengeId?: string
+  intent: 'enroll' | 'advance'
+}
+
 export default function GamePage() {
   const { userId } = useAuth()
   const initialRouteRef = useRef(getInitialRouteState())
@@ -104,8 +113,7 @@ export default function GamePage() {
   const [practiceSession, setPracticeSession] = useState<PracticeSession>(() => emptyPracticeSession(userId ?? null))
   const [practiceChallenge, setPracticeChallenge] = useState<PracticeChallenge | null>(null)
   const practiceHydratedUserRef = useRef<string | null>(null)
-  const pendingChallengeGoalRef = useRef<PracticeChallengeGoal | null>(null)
-  const pendingChallengeAdvanceRef = useRef(false)
+  const pendingChallengeLaunchRef = useRef<PendingChallengeLaunch | null>(null)
   const lastResultModalKeyRef = useRef<string | null>(null)
   const learnOpenIntentCounterRef = useRef(0)
   const lastArchiveTerminalRef = useRef<string | null>(null)
@@ -136,8 +144,7 @@ export default function GamePage() {
     practiceHydratedUserRef.current = userId ?? null
     setPracticeSession(readPracticeSession(userId))
     setPracticeChallenge(readPracticeChallenge(userId))
-    pendingChallengeGoalRef.current = null
-    pendingChallengeAdvanceRef.current = false
+    pendingChallengeLaunchRef.current = null
   }, [userId])
 
   useEffect(() => {
@@ -174,21 +181,23 @@ export default function GamePage() {
     return { ...active, ownerUserId: userId ?? null, goal }
   })
   useEffect(() => {
-    if (pendingChallengeAdvanceRef.current) {
-      if (!userId || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId || game.roundViewModel.mode === 'LOADING') return
-      setPracticeChallenge((current) => current && advancePracticeChallenge(current, {
-        dailyCaseId: currentArchiveDailyCaseId,
-        sessionId: game.roundViewModel.sessionId!,
-      }, new Date().toISOString()))
-      pendingChallengeAdvanceRef.current = false
+    const pending = pendingChallengeLaunchRef.current
+    const hydrated = game.hydratedSession
+    if (!pending || !userId || pending.ownerUserId !== userId || !hydrated || !hydrated.active) return
+    if (pending.expectedDailyCaseId !== hydrated.dailyCaseId || hydrated.dailyCaseId !== currentArchiveDailyCaseId) return
+    if (pending.intent === 'advance') {
+      if (!practiceChallenge || practiceChallenge.challengeId !== pending.challengeId || practiceChallenge.status !== 'active') return
+      setPracticeChallenge((current) => current && advancePracticeChallenge(current, { dailyCaseId: hydrated.dailyCaseId, sessionId: hydrated.sessionId }, new Date().toISOString()))
+      pendingChallengeLaunchRef.current = null
       return
     }
-    const goal = pendingChallengeGoalRef.current
-    if (!goal || !userId || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId || game.roundViewModel.mode === 'LOADING') return
-    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [1, 2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
-    if (enrolled) setPracticeChallenge(enrolled)
-    pendingChallengeGoalRef.current = null
-  }, [currentArchiveDailyCaseId, game.roundViewModel.mode, game.roundViewModel.sessionId, userId])
+    if (!pending.goal) return
+    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal: pending.goal, supportedGoals: [1, 2, 3, 4, 5], dailyCaseId: hydrated.dailyCaseId, sessionId: hydrated.sessionId, now: new Date().toISOString() })
+    if (enrolled) {
+      setPracticeChallenge(enrolled)
+      pendingChallengeLaunchRef.current = null
+    }
+  }, [currentArchiveDailyCaseId, game.hydratedSession, practiceChallenge, userId])
 
   const isArchiveCompletion = archiveCatchUpActive
     && game.isFinalFeedback
@@ -534,24 +543,23 @@ export default function GamePage() {
         : undefined
   const startPracticeChallenge = (goal: PracticeChallengeGoal) => {
     const candidate = freshChallengeRecommendation.recommendation
-    if (!candidate) {
+    if (!candidate || !userId) {
       void freshChallengeRecommendation.refetch()
       return
     }
     if (freshChallengeRecommendation.practiceAvailability?.eligibleCountCapped === 1) goal = 1
-    pendingChallengeGoalRef.current = goal
+    pendingChallengeLaunchRef.current = { token: crypto.randomUUID(), ownerUserId: userId!, expectedDailyCaseId: candidate.dailyCaseId, goal, intent: 'enroll' }
     openArchiveCase(candidate.dailyCaseId)
   }
   const continuePracticeChallenge = async () => {
-    if (!practiceChallenge || practiceChallenge.status !== 'active' || practiceChallenge.completedOutcomes.length >= practiceChallenge.goal || pendingChallengeAdvanceRef.current) return
-    pendingChallengeAdvanceRef.current = true
+    if (!practiceChallenge || practiceChallenge.status !== 'active' || practiceChallenge.completedOutcomes.length >= practiceChallenge.goal || pendingChallengeLaunchRef.current) return
     const result = await freshChallengeRecommendation.refetch()
     const candidate = result.data?.recommendation
     if (!candidate) {
-      pendingChallengeAdvanceRef.current = false
       return
     }
-    if (!openArchiveCase(candidate.dailyCaseId)) pendingChallengeAdvanceRef.current = false
+    pendingChallengeLaunchRef.current = { token: crypto.randomUUID(), ownerUserId: practiceChallenge.ownerUserId, expectedDailyCaseId: candidate.dailyCaseId, challengeId: practiceChallenge.challengeId, intent: 'advance' }
+    if (!openArchiveCase(candidate.dailyCaseId)) pendingChallengeLaunchRef.current = null
   }
   const challengePanel = (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
     ? <PracticeChallengeCard

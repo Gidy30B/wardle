@@ -66,6 +66,14 @@ export type GameRewardState = {
 
 export type FinalFeedbackSource = 'live_finish' | 'hydrated_completed'
 
+export type HydratedGameplaySession = {
+  requestedDailyCaseId: string | null
+  dailyCaseId: string
+  sessionId: string
+  generation: number
+  active: boolean
+}
+
 type SessionTimingState = {
   startedAt: string
   completedAt: string | null
@@ -230,6 +238,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
   const [registryError, setRegistryError] = useState<string | null>(null)
   const [highlightedSuggestionIndex, setHighlightedSuggestionIndex] = useState(0)
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [hydratedSession, setHydratedSession] = useState<HydratedGameplaySession | null>(null)
   const [sessionTiming, setSessionTiming] = useState<SessionTimingState>(null)
   const [caseData, setCaseData] = useState<GameCase | null>(null)
   const [clueIndex, setClueIndex] = useState(0)
@@ -386,6 +395,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         }
 
         if (session.state === 'waiting') {
+          setHydratedSession(null)
           clearGameplayState()
           setError(null)
           setMode({ type: 'WAITING', nextCaseAt: new Date(session.nextCaseAt) })
@@ -393,6 +403,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         }
 
         if (session.state === 'completed') {
+          setHydratedSession({ requestedDailyCaseId: targetDailyCaseId, dailyCaseId: session.dailyCaseId, sessionId: session.sessionId, generation, active: false })
           const completedResult: GameResult = {
             score: session.score,
             attemptsCount: session.attemptsCount,
@@ -441,6 +452,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
         }
 
         setSessionId(session.sessionId)
+        setHydratedSession({ requestedDailyCaseId: targetDailyCaseId, dailyCaseId: session.dailyCaseId, sessionId: session.sessionId, generation, active: true })
         setSessionTiming(
           session.startedAt
             ? {
@@ -514,6 +526,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
     submitRequestRef.current = false
     submitGenerationRef.current = -1
     clearGameplayState()
+    setHydratedSession(null)
     setError(null)
     setMode({ type: 'LOADING' })
   }, [clearGameplayState, targetDailyCaseId])
@@ -1105,6 +1118,7 @@ export function useGameEngine(input: { dailyCaseId?: string | null } = {}) {
   return {
     mode,
     sessionId,
+    hydratedSession,
     caseData,
     clueIndex,
     guess,
