@@ -20,9 +20,14 @@ export type ArchiveRecommendationStatus = 'unplayed' | 'in_progress';
 export type ArchiveRecommendationReason = 'resume' | 'progression' | 'fallback';
 
 export type ArchiveRecommendationResponse =
-  | { state: 'available'; recommendation: ArchiveRecommendation }
-  | { state: 'exhausted'; recommendation: null }
-  | { state: 'temporarily_unavailable'; recommendation: null };
+  | { state: 'available'; recommendation: ArchiveRecommendation; practiceAvailability: PracticeAvailability }
+  | { state: 'exhausted'; recommendation: null; practiceAvailability: PracticeAvailability }
+  | { state: 'temporarily_unavailable'; recommendation: null; practiceAvailability: PracticeAvailability };
+
+export type PracticeAvailability = {
+  state: 'available' | 'exhausted' | 'temporarily_unavailable';
+  eligibleCountCapped: 0 | 1 | 2 | 3 | 4 | 5 | null;
+};
 
 export type ArchiveRecommendation = {
   dailyCaseId: string;
@@ -86,18 +91,20 @@ export class ArchiveRecommendationService {
       ? { ...adaptiveCandidateSelect, sessions: { ...adaptiveCandidateSelect.sessions, where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } }
       : { ...archiveV1Select, sessions: { ...archiveV1Select.sessions, where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } };
     const orderBy = [{ date: 'desc' as const }, { track: 'asc' as const }, { sequenceIndex: 'asc' as const }, { id: 'desc' as const }];
+    const practiceAvailability = await this.getPracticeAvailability(baseWhere, input.userId);
     const unfinished = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { some: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
       orderBy, select,
     });
-    if (unfinished) return { state: 'available', recommendation: this.map(unfinished, 'resume') };
+    if (unfinished) return { state: 'available', recommendation: this.map(unfinished, 'resume'), practiceAvailability };
     if (process.env.ADAPTIVE_ARCHIVE_RECOMMENDATIONS_ENABLED === 'true') {
-      return this.recommendAdaptive({ input, baseWhere });
+      const response = await this.recommendAdaptive({ input, baseWhere });
+      return { ...response, practiceAvailability };
     }
     const unplayed = await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { none: { userId: input.userId } } }, orderBy, select,
     });
-    if (unplayed) return { state: 'available', recommendation: this.map(unplayed, 'progression') };
+    if (unplayed) return { state: 'available', recommendation: this.map(unplayed, 'progression'), practiceAvailability };
     if (exclusions.length) {
       const withoutExclusions = { ...baseWhere };
       delete withoutExclusions.id;
@@ -108,9 +115,27 @@ export class ArchiveRecommendationService {
         ] },
         select: { id: true },
       });
-      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null };
+      if (anyEligible) return { state: 'temporarily_unavailable', recommendation: null, practiceAvailability };
     }
-    return { state: 'exhausted', recommendation: null };
+    return { state: 'exhausted', recommendation: null, practiceAvailability };
+  }
+
+  private async getPracticeAvailability(
+    baseWhere: Prisma.DailyCaseWhereInput,
+    userId: string,
+  ): Promise<PracticeAvailability> {
+    try {
+      const candidates = await this.prisma.dailyCase.findMany({
+        where: { ...baseWhere, sessions: { none: { userId } } },
+        select: { id: true },
+        orderBy: [{ date: 'desc' }, { track: 'asc' }, { sequenceIndex: 'asc' }, { id: 'desc' }],
+        take: 5,
+      });
+      const count = Math.min(candidates.length, 5) as 0 | 1 | 2 | 3 | 4 | 5;
+      return { state: count === 0 ? 'exhausted' : 'available', eligibleCountCapped: count };
+    } catch {
+      return { state: 'temporarily_unavailable', eligibleCountCapped: null };
+    }
   }
 
   private async recommendAdaptive(input: {

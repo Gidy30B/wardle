@@ -156,8 +156,13 @@ export type ArchiveRecommendation = {
 }
 
 export type ArchiveRecommendationResponse =
-  | { state: 'available'; recommendation: ArchiveRecommendation }
-  | { state: 'exhausted' | 'temporarily_unavailable'; recommendation: null }
+  | { state: 'available'; recommendation: ArchiveRecommendation; practiceAvailability?: PracticeAvailability }
+  | { state: 'exhausted' | 'temporarily_unavailable'; recommendation: null; practiceAvailability?: PracticeAvailability }
+
+export type PracticeAvailability = {
+  state: 'available' | 'exhausted' | 'temporarily_unavailable'
+  eligibleCountCapped: 0 | 1 | 2 | 3 | 4 | 5 | null
+}
 
 export type ArchiveContinuationCandidate = Pick<ArchiveRecommendation, 'dailyCaseId' | 'displayLabel' | 'difficulty' | 'status'> & {
   releaseDate?: string | null
