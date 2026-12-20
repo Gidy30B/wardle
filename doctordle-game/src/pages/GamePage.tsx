@@ -494,7 +494,10 @@ export default function GamePage() {
           }
         : undefined
   const startPracticeChallenge = (goal: PracticeChallengeGoal) => {
-    if (!continuationCandidate) return
+    if (!continuationCandidate) {
+      void recommendation.refetch()
+      return
+    }
     if (recommendation.practiceAvailability?.eligibleCountCapped === 1) {
       openArchiveCase(continuationCandidate.dailyCaseId)
       return
@@ -512,7 +515,12 @@ export default function GamePage() {
         onContinue={() => practiceChallenge && openArchiveCase(practiceChallenge.currentDailyCaseId)}
         onViewProgress={() => navigateToTab('learn')}
         onRetry={() => { void recommendation.refetch() }}
-        onRecall={() => navigateToTab('learn')}
+        onRecall={() => {
+          learnOpenIntentCounterRef.current += 1
+          setLearnOpenIntent({ intentId: `practice-recall:${learnOpenIntentCounterRef.current}`, source: 'result-modal', openLatestPlayedCase: false, openRecallQueue: true })
+          setActiveTab('learn')
+          window.history.pushState(null, '', '/')
+        }}
       />
     : undefined
 
