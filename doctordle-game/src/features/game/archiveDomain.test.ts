@@ -326,4 +326,13 @@ describe('all-month archive', () => {
       return { items: [archiveItem()], nextCursor: 'more' }
     }), /offline/)
   })
+
+  it('searches by the authoritative case number across the global inventory', () => {
+    const result = searchArchiveItems([
+      archiveItem({ dailyCaseId: 'case-917', casePublicNumber: 917, displayLabel: 'Clinical archive case' }),
+      archiveItem({ dailyCaseId: 'case-42', casePublicNumber: 42 }),
+    ], '917')
+
+    assert.deepEqual(result.map((item) => item.dailyCaseId), ['case-917'])
+  })
 })

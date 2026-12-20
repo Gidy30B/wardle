@@ -339,6 +339,7 @@ export function searchArchiveItems(
 
   return sortArchiveItems(items).filter((item) =>
     [
+      item.casePublicNumber == null ? '' : String(item.casePublicNumber),
       item.displayLabel,
       item.trackDisplayLabel,
       item.releaseDate,
