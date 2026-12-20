@@ -64,6 +64,29 @@ test('rejects wrong assignment or session and ignores delayed prior challenges',
   assert.equal(recordPracticeChallengeCompletion(advanced, { sessionId: 'game-1', dailyCaseId: 'case-1', solved: true, attempts: 1, completedAt: '2026-12-20T10:03:00.000Z' }, '2026-12-20T10:03:00.000Z').completedOutcomes.length, 0)
 })
 
+test('accepts the newly bound third session after a stale prior result is replayed', () => {
+  let challenge = base()
+  challenge = recordPracticeChallengeCompletion(challenge, {
+    sessionId: 'game-1', dailyCaseId: 'case-1', solved: true, attempts: 2, completedAt: '2026-12-20T10:01:00.000Z',
+  }, '2026-12-20T10:01:00.000Z')
+  challenge = advancePracticeChallenge(challenge, { dailyCaseId: 'case-2', sessionId: 'game-2' }, '2026-12-20T10:02:00.000Z')
+  challenge = recordPracticeChallengeCompletion(challenge, {
+    sessionId: 'game-2', dailyCaseId: 'case-2', solved: false, attempts: 4, completedAt: '2026-12-20T10:03:00.000Z',
+  }, '2026-12-20T10:03:00.000Z')
+  challenge = advancePracticeChallenge(challenge, { dailyCaseId: 'case-3', sessionId: 'game-3' }, '2026-12-20T10:04:00.000Z')
+
+  const stale = recordPracticeChallengeCompletion(challenge, {
+    sessionId: 'game-2', dailyCaseId: 'case-2', solved: false, attempts: 4, completedAt: '2026-12-20T10:03:00.000Z',
+  }, '2026-12-20T10:04:01.000Z')
+  assert.equal(stale.completedOutcomes.length, 2)
+
+  const completed = recordPracticeChallengeCompletion(challenge, {
+    sessionId: 'game-3', dailyCaseId: 'case-3', solved: true, attempts: 3, completedAt: '2026-12-20T10:05:00.000Z',
+  }, '2026-12-20T10:05:00.000Z')
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.completedOutcomes.length, 3)
+})
+
 test('expires at the boundary before touching and never moves time backwards', () => {
   const challenge = base()
   const atBoundary = touchPracticeChallenge(challenge, '2026-12-20T10:30:00.000Z')
