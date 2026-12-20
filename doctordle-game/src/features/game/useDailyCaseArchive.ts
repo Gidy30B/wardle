@@ -6,7 +6,7 @@ import {
   getDailyCaseArchiveApi,
   getDailyCaseArchiveMonthsApi,
 } from './game.api'
-import { getArchiveNavigationMonthKeys } from './archiveDomain'
+import { collectArchiveItems, getArchiveNavigationMonthKeys } from './archiveDomain'
 
 const ARCHIVE_STATUS = 'all' as const
 const MONTH_PAGE_SIZE = 100
@@ -44,6 +44,20 @@ export function useDailyCaseArchive(archiveVisible = false) {
   }, [availableMonths, latestMonthKey, selectedMonthKey])
 
   const entitlement = metadataQuery.data?.entitlement ?? 'unknown'
+  // The calendar retains its fast, month-keyed cache. Discovery has a separate
+  // account-scoped snapshot whose key never depends on the selected month.
+  const globalKey = ['game', 'archive', 'all-months', ARCHIVE_STATUS, entitlement, userScope] as const
+  const needsGlobal = archiveVisible || import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION === 'false'
+  const globalQuery = useQuery({
+    queryKey: globalKey,
+    enabled: needsGlobal && Boolean(user && metadataQuery.data),
+    queryFn: ({ signal }) => collectArchiveItems(async cursor => {
+      signal.throwIfAborted()
+      return getDailyCaseArchiveApi(request, { status: ARCHIVE_STATUS, limit: MONTH_PAGE_SIZE, cursor })
+    }),
+    staleTime: 60_000,
+    retry: 1,
+  })
   const monthOptions = useMemo(() => (key: string | null) => {
     const [year, month] = key ? key.split('-').map(Number) : [0, 0]
     return infiniteQueryOptions({
@@ -80,10 +94,10 @@ export function useDailyCaseArchive(archiveVisible = false) {
   }, [archiveVisible, availableMonths, client, monthOptions, monthQuery.isSuccess, selectedMonthKey])
 
   useEffect(() => {
-    if (monthQuery.hasNextPage && !monthQuery.isFetchingNextPage) {
+    if (monthQuery.hasNextPage && !monthQuery.isFetching && !monthQuery.isError) {
       void monthQuery.fetchNextPage()
     }
-  }, [monthQuery.fetchNextPage, monthQuery.hasNextPage, monthQuery.isFetchingNextPage])
+  }, [monthQuery.fetchNextPage, monthQuery.hasNextPage, monthQuery.isFetching, monthQuery.isError])
 
   const items = useMemo(() => {
     const byId = new Map(
@@ -95,6 +109,7 @@ export function useDailyCaseArchive(archiveVisible = false) {
   }, [monthQuery.data])
 
   const refetch = async () => {
+    void client.invalidateQueries({ queryKey: globalKey, exact: true })
     const metadataResult = await metadataQuery.refetch()
     const monthResult = await monthQuery.refetch()
     return {
@@ -112,6 +127,9 @@ export function useDailyCaseArchive(archiveVisible = false) {
     selectedMonthKey,
     selectMonth: setSelectedMonthKey,
     items,
+    globalItems: globalQuery.data ?? [],
+    globalPending: globalQuery.isPending && !metadataQuery.isError,
+    globalError: globalQuery.isError || (metadataQuery.isError && !globalQuery.data),
     loading:
       metadataQuery.isPending ||
       (Boolean(selectedMonthKey) &&

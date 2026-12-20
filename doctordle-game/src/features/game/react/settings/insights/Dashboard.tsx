@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { SettingsShell } from '../components/SettingsShell'
 import { SettingsBackHeader } from '../components/SettingsBackHeader'
-import { StatsSettingsScreen } from '../screens/StatsSettingsScreen'
+import type { StatsSettingsScreen } from '../screens/StatsSettingsScreen'
 import { DiagnosisRecallSurface } from '../../learn/recall/components'
 import { SpecialtyIcon } from '../../specialties/SpecialtyIcon'
 import {
@@ -125,7 +125,6 @@ export function LearningStats(props: Props) {
     [weeks, setWeeks] = useState(8),
     [sort, order] = useState(0),
     [share, showShare] = useState(0)
-  const [lifetime, setLifetime] = useState(false)
   const [sheet, open] = useState<{ name: string; rows?: Entry[] } | null>(null)
   const [queue, setQueue] = useState<Entry[]>([]),
     [index, setIndex] = useState(0)
@@ -199,7 +198,6 @@ export function LearningStats(props: Props) {
     close()
     setTab(n)
   }
-  if (lifetime) return <StatsSettingsScreen {...props} onBack={() => setLifetime(false)} />
   const link = (text: string, action: () => void) => (
     <button className="inlineLink" onClick={action}>
       {text}
@@ -325,14 +323,12 @@ export function LearningStats(props: Props) {
       </div>
     </div>
   )
-  const total = props.statsReport?.totals.casesCompleted
   return (
     <SettingsShell>
       <SettingsBackHeader title="Learning & Stats" onBack={props.onBack} />
       <div className="wardleInsights">
-        <div className="spread tools">
-          {link('Lifetime report', () => setLifetime(true))}
-          {tab !== 4 && (
+        {tab !== 4 && (
+          <div className="spread tools">
             <select
               aria-label="Practice history period"
               value={weeks}
@@ -344,8 +340,8 @@ export function LearningStats(props: Props) {
                 </option>
               ))}
             </select>
-          )}
-        </div>
+          </div>
+        )}
         <nav
           ref={tabBarRef}
           aria-label="Learning stats sections"
@@ -388,18 +384,11 @@ export function LearningStats(props: Props) {
           <section className="panel">
             <h2>{error ? 'History unavailable' : 'Your practice history starts here'}</h2>
             <p>
-              Completed cases from Learn power these charts. Your lifetime report is available
-              separately.
+              Completed cases from Learn power these charts.
             </p>
           </section>
         ) : (
           <>
-            {total != null && total > all.length && (
-              <p>
-                Charts cover {all.length} sessions available in Learn. Your lifetime report has {total}{' '}
-                completed cases.
-              </p>
-            )}
             <div className="matrix" key={tab + '-' + weeks}>
               {tab === 0 && (
                 <>
@@ -614,20 +603,6 @@ export function LearningStats(props: Props) {
               {tab === 5 && rows.length > 0 && (
                 <>
                   <Activity range={range} inspect={inspect} />
-                  <section className="panel">
-                    <h2>Lifetime activity</h2>
-                    {[
-                      ['Current streak', props.currentStreak ?? progress?.currentStreak],
-                      ['Best streak', props.bestStreak ?? progress?.bestStreak],
-                      ['Total XP', progress?.xpTotal ?? props.xpTotal],
-                      ['Rank', rank],
-                    ].map(([label, v]) => (
-                      <div className="line" key={label}>
-                        {label}
-                        <strong>{v ?? '—'}</strong>
-                      </div>
-                    ))}
-                  </section>
                   <section className="panel wide">
                     <h2>Weekly results</h2>
                     {[...range.periods].reverse().map((w) => (
@@ -698,10 +673,6 @@ export function LearningStats(props: Props) {
                     inspect(least.name, least.items),
                   )}
                 {link('Recall queue · ' + due.length + ' ready', () => go(4))}
-                {link('Lifetime weak areas', () => {
-                  close()
-                  setLifetime(true)
-                })}
               </>
             )}
           </Sheet>
