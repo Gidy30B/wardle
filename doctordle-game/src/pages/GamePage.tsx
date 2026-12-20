@@ -584,6 +584,7 @@ export default function GamePage() {
           practiceSession={practiceSessionForUser}
           onSetPracticeGoal={setPracticeGoal}
           challengePanel={challengePanel}
+          practiceChallenge={practiceChallenge}
         />
       ) : null}
 
