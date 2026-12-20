@@ -156,7 +156,7 @@ export default function PlayTabPage({
         onSubmit={onSubmit}
         onContinue={onContinue}
         onReload={onReload}
-        practicePanel={challengePanel ?? (practiceCard ? <div className={useRailForPractice ? "xl:hidden" : undefined}><PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /></div> : null)}
+        practicePanel={!useRailForPractice ? challengePanel ?? (practiceCard ? <PlayPracticeCard {...practiceCard} hasRail={Boolean(playerStats && practiceSession)} onViewProgress={() => setProgressOpen(true)} /> : null) : null}
         archiveContinuation={isResultModalOpen || archiveContext || practiceCard ? undefined : archiveContinuation}
         archiveContext={archiveContext}
         onOpenMenu={() => undefined}
