@@ -31,6 +31,21 @@ describe('ArchiveRecommendationService', () => {
     expect(findFirst).toHaveBeenCalledTimes(1);
   });
 
+  it('skips unfinished assignments for an explicit fresh challenge recommendation', async () => {
+    const findFirst = jest.fn().mockResolvedValue(candidate('fresh-case', '2026-01-01'));
+    const { service } = makeService(findFirst);
+
+    const result = await service.recommend({ userId: 'user-1', intent: 'fresh-challenge' });
+
+    expect(result).toMatchObject({
+      state: 'available',
+      recommendation: { dailyCaseId: 'fresh-case', status: 'unplayed' },
+    });
+    expect(findFirst.mock.calls[0][0].where).toEqual(expect.objectContaining({
+      sessions: { none: { userId: 'user-1' } },
+    }));
+  });
+
   it('maps an unplayed candidate without diagnosis or spoiler fields', async () => {
     const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(candidate('case-1', '2025-02-01', null, null));
     const { service } = makeService(findFirst);

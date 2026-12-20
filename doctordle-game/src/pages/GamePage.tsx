@@ -118,6 +118,7 @@ export default function GamePage() {
     [currentArchiveDailyCaseId, blockedArchiveVersion],
   )
   const recommendation = useArchiveRecommendation(recommendationExclusions)
+  const freshChallengeRecommendation = useArchiveRecommendation(recommendationExclusions, 'fresh-challenge')
   const leaderboard = useLeaderboard(leaderboardMode)
   const learnLibrary = useLearnLibrary()
   const organizations = useUserOrganizations()
@@ -169,7 +170,7 @@ export default function GamePage() {
   useEffect(() => {
     const goal = pendingChallengeGoalRef.current
     if (!goal || !userId || !currentArchiveDailyCaseId || !game.roundViewModel.sessionId || game.roundViewModel.mode === 'LOADING') return
-    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
+    const enrolled = enrollPracticeChallenge({ ownerUserId: userId, challengeId: crypto.randomUUID(), goal, supportedGoals: [1, 2, 3, 4, 5], dailyCaseId: currentArchiveDailyCaseId, sessionId: game.roundViewModel.sessionId, now: new Date().toISOString() })
     if (enrolled) setPracticeChallenge(enrolled)
     pendingChallengeGoalRef.current = null
   }, [currentArchiveDailyCaseId, game.roundViewModel.mode, game.roundViewModel.sessionId, userId])
@@ -494,25 +495,30 @@ export default function GamePage() {
           }
         : undefined
   const startPracticeChallenge = (goal: PracticeChallengeGoal) => {
-    if (!continuationCandidate) return
-    if (recommendation.practiceAvailability?.eligibleCountCapped === 1) {
-      openArchiveCase(continuationCandidate.dailyCaseId)
+    const candidate = freshChallengeRecommendation.recommendation
+    if (!candidate) {
+      void freshChallengeRecommendation.refetch()
       return
     }
-    if (continuationCandidate.status === 'in_progress') return
+    if (freshChallengeRecommendation.practiceAvailability?.eligibleCountCapped === 1) goal = 1
     pendingChallengeGoalRef.current = goal
-    openArchiveCase(continuationCandidate.dailyCaseId)
+    openArchiveCase(candidate.dailyCaseId)
   }
-  const challengePanel = !isResultModalOpen && (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
+  const challengePanel = (waitingForDaily || completed || game.isWaiting) && recommendation.enabled
     ? <PracticeChallengeCard
         availability={recommendation.practiceAvailability}
         challenge={practiceChallenge}
-        loading={recommendation.isLoading}
+        loading={freshChallengeRecommendation.isLoading}
         onStart={startPracticeChallenge}
         onContinue={() => practiceChallenge && openArchiveCase(practiceChallenge.currentDailyCaseId)}
         onViewProgress={() => navigateToTab('learn')}
-        onRetry={() => { void recommendation.refetch() }}
-        onRecall={() => navigateToTab('learn')}
+        onRetry={() => { void freshChallengeRecommendation.refetch() }}
+        onRecall={() => {
+          learnOpenIntentCounterRef.current += 1
+          setLearnOpenIntent({ intentId: `practice-recall:${learnOpenIntentCounterRef.current}`, source: 'result-modal', openLatestPlayedCase: false, openRecallQueue: true })
+          setActiveTab('learn')
+          window.history.pushState(null, '', '/')
+        }}
       />
     : undefined
 

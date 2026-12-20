@@ -5,7 +5,7 @@ import { useApi } from '../../lib/api'
 import { getArchiveRecommendationApi } from './game.api'
 import { normalizeRecommendationExclusions } from './archiveRecommendationDomain'
 
-export function useArchiveRecommendation(exclusions: string[] = []) {
+export function useArchiveRecommendation(exclusions: string[] = [], intent?: 'fresh-challenge') {
   const { request } = useApi()
   const { user, isLoaded } = useUser()
   const normalized = useMemo(
@@ -13,8 +13,8 @@ export function useArchiveRecommendation(exclusions: string[] = []) {
     [exclusions.join('|')],
   )
   const query = useQuery({
-    queryKey: ['game', 'archive', 'recommendation', user?.id ?? 'anonymous', 'archive-v1', normalized],
-    queryFn: () => getArchiveRecommendationApi(request, normalized),
+    queryKey: ['game', 'archive', 'recommendation', user?.id ?? 'anonymous', 'archive-v1', intent ?? 'default', normalized],
+    queryFn: () => getArchiveRecommendationApi(request, normalized, intent),
     enabled: isLoaded && Boolean(user) && import.meta.env.VITE_GLOBAL_ARCHIVE_RECOMMENDATION !== 'false',
     staleTime: 30_000,
   })

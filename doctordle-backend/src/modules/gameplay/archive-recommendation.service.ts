@@ -72,6 +72,7 @@ export class ArchiveRecommendationService {
     userId: string;
     exclusions?: string[];
     date?: Date | string;
+    intent?: 'fresh-challenge';
   }): Promise<ArchiveRecommendationResponse> {
     const exclusions = this.normalizeExclusions(input.exclusions ?? []);
     const cutoff = normalizeDailyDate(input.date);
@@ -92,7 +93,7 @@ export class ArchiveRecommendationService {
       : { ...archiveV1Select, sessions: { ...archiveV1Select.sessions, where: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } };
     const orderBy = [{ date: 'desc' as const }, { track: 'asc' as const }, { sequenceIndex: 'asc' as const }, { id: 'desc' as const }];
     const practiceAvailability = await this.getPracticeAvailability(baseWhere, input.userId);
-    const unfinished = await this.prisma.dailyCase.findFirst({
+    const unfinished = input.intent === 'fresh-challenge' ? null : await this.prisma.dailyCase.findFirst({
       where: { ...baseWhere, sessions: { some: { userId: input.userId, NOT: { status: 'completed', completedAt: { not: null } } } } },
       orderBy, select,
     });
