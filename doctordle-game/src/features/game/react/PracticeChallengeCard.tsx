@@ -1,0 +1,31 @@
+import pulse from './archive/pulse.svg'
+import React from 'react'
+import Button from '../../../components/ui/Button'
+import type { PracticeAvailability } from '../game.types'
+import type { PracticeChallenge, PracticeChallengeGoal } from '../practiceChallenge'
+import { resolvePracticeChallengeSize } from '../practiceChallengeDomain'
+
+type Props = {
+  availability?: PracticeAvailability | null
+  challenge?: PracticeChallenge | null
+  loading?: boolean
+  onStart: (goal: PracticeChallengeGoal) => void
+  onContinue: () => void
+  onViewProgress: () => void
+  onRetry?: () => void
+  onRecall?: () => void
+}
+
+export default function PracticeChallengeCard({ availability, challenge, loading, onStart, onContinue, onViewProgress, onRetry, onRecall }: Props) {
+  const resolved = resolvePracticeChallengeSize(availability)
+  const [selected, setSelected] = React.useState<PracticeChallengeGoal>((resolved.defaultGoal ?? 3) as PracticeChallengeGoal)
+  const summary = challenge ? `${challenge.completedOutcomes.length} of ${challenge.goal} cases completed` : null
+  if (loading || resolved.state === 'unknown') return <section className="w-full rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white" aria-label="Checking practice availability"><div className="h-3 w-36 animate-pulse rounded bg-white/10" /><div className="mt-4 h-7 w-64 animate-pulse rounded bg-white/10" /></section>
+  if (resolved.state === 'temporarily-unavailable') return <section className="w-full rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white"><p className="text-sm font-bold">Practice availability is temporarily unavailable.</p>{onRetry ? <Button type="button" className="mt-4" onClick={onRetry}>Retry</Button> : null}</section>
+  if (resolved.state === 'exhausted') return <section className="w-full rounded-3xl border border-white/10 bg-[#151d2d] p-5 text-white"><p className="font-brand-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--wardle-color-teal)]">Archive complete</p><h2 className="mt-2 text-2xl font-black">All caught up</h2><p className="mt-1 text-sm text-white/60">Keep your diagnostic skills fresh with Practice Recall.</p>{onRecall ? <Button type="button" className="mt-4" onClick={onRecall}>Practice Recall</Button> : null}</section>
+  if (resolved.singleCase) return <Card><p className="eyebrow">PRACTICE CHALLENGE</p><h2>One case left</h2><p>Play the remaining eligible archive case.</p><Button type="button" onClick={() => onStart(2)}>Play remaining case →</Button></Card>
+  if (challenge && challenge.status === 'active') return <Card><p className="eyebrow">CHALLENGE IN PROGRESS</p><h2>{summary}</h2><div className="mt-4 flex gap-2">{Array.from({ length: challenge.goal }, (_, index) => <span key={index} className={`grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${challenge.completedOutcomes[index] ? challenge.completedOutcomes[index].solved ? 'bg-[var(--wardle-color-teal)] text-black' : 'bg-amber-400 text-black' : index === challenge.completedOutcomes.length ? 'ring-2 ring-[var(--wardle-color-teal)]' : 'bg-white/10 text-white/50'}`}>{challenge.completedOutcomes[index] ? challenge.completedOutcomes[index].solved ? '✓' : '×' : index + 1}</span>)}</div><div className="mt-4 flex flex-wrap gap-3"><Button type="button" onClick={onContinue}>Continue challenge</Button><button type="button" className="min-h-11 rounded-xl px-3 text-sm font-bold text-[var(--wardle-color-teal)]" onClick={onViewProgress}>View progress</button></div></Card>
+  return <Card><img src={pulse} alt="" className="pointer-events-none absolute right-0 top-0 w-1/3 opacity-40" /><p className="eyebrow">PRACTICE CHALLENGE</p><h2>Ready for a clinical challenge?</h2><p>Sharpen your diagnostic skills with cases selected for you.</p><div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Challenge size">{resolved.goals.map((goal) => <button key={goal} type="button" aria-pressed={selected === goal} className="min-h-11 min-w-16 rounded-xl border border-white/15 px-3 text-sm font-bold aria-[pressed=true]:border-[var(--wardle-color-teal)] aria-[pressed=true]:text-[var(--wardle-color-teal)]" onClick={() => setSelected(goal)}>{goal} cases</button>)}</div><Button type="button" className="mt-4" onClick={() => onStart(selected)}>Start {selected}-case challenge →</Button></Card>
+}
+
+function Card({ children }: { children: React.ReactNode }) { return <section className="relative isolate w-full overflow-hidden rounded-3xl border border-[var(--wardle-color-teal)]/30 bg-[linear-gradient(112deg,#123c40,#122936)] p-5 text-white shadow-xl">{children}</section> }
